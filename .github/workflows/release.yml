@@ -1,0 +1,18 @@
+name: Prepare Windows release for review
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_tag:
+        description: "Select an existing version tag as the run ref and retype it here, for example v0.1.0"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    uses: ./.github/workflows/ci.yml
+    with:
+      review_tag: ${{ inputs.confirm_tag }}

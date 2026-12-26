@@ -1,0 +1,227 @@
+name: Windows verification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      review_tag:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      REVIEW_TAG: ${{ inputs.review_tag }}
+    steps:
+      - name: Check out the full history without retaining credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the selected release tag
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          $tag = $env:REVIEW_TAG
+          $version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$' -or
+              $env:GITHUB_REF -cne "refs/tags/$tag" -or $tag -cne "v$version") {
+            throw "Select the existing package version tag and type its exact name."
+          }
+          $tagCommit = git rev-parse --verify "refs/tags/$tag^{commit}"
+          if ($LASTEXITCODE -ne 0 -or $tagCommit -cne (git rev-parse HEAD)) {
+            throw "The checked-out commit does not match the selected tag."
+          }
+
+      - name: Set up the Python test host
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13.15"
+          architecture: x64
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.19.0"
+          architecture: x64
+          package-manager-cache: false
+
+      - name: Check version agreement and scan all reachable Git history
+        run: |
+          if ((git rev-parse --is-shallow-repository) -cne "false") {
+            throw "The history scan requires a full clone."
+          }
+          @'
+          import json
+          from pathlib import Path
+          from blackbox import __version__
+          package = json.loads(Path("package.json").read_text(encoding="utf-8"))
+          lock = json.loads(Path("package-lock.json").read_text(encoding="utf-8"))
+          if len({package["version"], lock["version"], lock["packages"][""]["version"], __version__}) != 1:
+              raise SystemExit("Package, lockfile and service versions must match.")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Version check failed." }
+          python acceptance/check_release.py
+
+      - name: Verify local documentation links and source archive checks
+        run: |
+          python -B acceptance/check_docs.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Documentation self-test failed." }
+          python -B acceptance/check_docs.py
+          if ($LASTEXITCODE -ne 0) { throw "Documentation verification failed." }
+          python -B -m unittest acceptance.test_source_archive
+
+      - name: Exercise source tests on temporary projects
+        run: python -m unittest discover -s tests -t .
+
+      - name: Verify the standalone service and crash recovery
+        run: python acceptance/run.py --report acceptance/results/windows-source.json
+
+      - name: Install locked desktop dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Type-check the desktop
+        run: npm run typecheck
+
+      - name: Test historical file comparisons
+        run: npm run test:ui
+
+      - name: Verify local IPC framing, failure handling and shutdown
+        run: node --test acceptance/bridge.test.cjs
+
+      - name: Build the renderer
+        run: npm run ui
+
+      - name: Exercise the built renderer in Electron
+        run: npm run test:desktop
+
+      - name: Build the x64 per-user Windows installer
+        run: npm run build
+
+      - name: Inspect the Windows installer and verify its isolated runtime
+        run: python acceptance/check_package.py
+
+      - name: Check packaged license texts against pinned notices
+        run: python -B scripts/check_licenses.py --packaged
+
+      - name: Build the portable ZIP from verified files
+        run: npm run portable
+
+      - name: Check the final ZIP against the unpacked application
+        run: python acceptance/check_package.py --portable --static-only
+
+      - name: Verify the embedded service with an isolated project
+        run: >-
+          python acceptance/run.py
+          --packaged-python release/win-unpacked/resources/runtime/python.exe
+          --report acceptance/results/windows-packaged.json
+
+      - name: Check source integrity after packaging
+        run: |
+          git diff --quiet --no-ext-diff HEAD --
+          if ($LASTEXITCODE -ne 0) { throw "The source checkout changed during verification." }
+
+      - name: Export and rebuild the actual source ZIP without Git
+        id: source_zip
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'abx-source.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'abx-rebuild'
+          python -B scripts/source.py --output $archive
+          if ($LASTEXITCODE -ne 0) { throw "Could not export a clean source ZIP." }
+          $sha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          New-Item -ItemType Directory -Path $extract -ErrorAction Stop | Out-Null
+          python -I -B -m zipfile -e $archive $extract
+          if ($LASTEXITCODE -ne 0) { throw "Could not extract the source ZIP." }
+          $entries = @(Get-ChildItem -LiteralPath $extract -Force)
+          if ($entries.Count -ne 1 -or !$entries[0].PSIsContainer) { throw "Unexpected ZIP layout." }
+
+          # This step alone has a restricted PATH. Keep checkout tools and any
+          # dependencies previously installed in the workspace out of the build.
+          $env:PATH = @(
+            (Split-Path -Parent (Get-Command python.exe -CommandType Application | Select-Object -First 1 -ExpandProperty Source))
+            (Split-Path -Parent (Get-Command node.exe -CommandType Application | Select-Object -First 1 -ExpandProperty Source))
+            (Join-Path $env:SystemRoot 'System32')
+            (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0')
+            $env:SystemRoot
+            $PSHOME
+          ) -join ';'
+          Push-Location -LiteralPath $entries[0].FullName
+          try {
+            if ((Test-Path -LiteralPath '.git') -or !(Test-Path -LiteralPath 'SOURCE-MANIFEST.json') -or
+                (Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+              throw "The build must use the extracted manifest without Git."
+            }
+            npm.cmd ci --prefer-offline --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw "Source ZIP dependency installation failed." }
+            npm.cmd run build
+            if ($LASTEXITCODE -ne 0) { throw "Source ZIP installer build failed." }
+            npm.cmd run portable
+            if ($LASTEXITCODE -ne 0) { throw "Source ZIP portable build failed." }
+            python -B scripts/check_licenses.py --packaged
+            if ($LASTEXITCODE -ne 0) { throw "Source ZIP notice verification failed." }
+            $result = python -B acceptance/check_package.py --portable --static-only
+            if ($LASTEXITCODE -ne 0) { throw "Source ZIP package verification failed." }
+            $audit = ConvertFrom-Json -InputObject ($result -join '')
+            if ($audit.result -cne 'PASS' -or $audit.source -cne 'source-manifest') {
+              throw "The rebuilt package was not verified against the source manifest."
+            }
+          } finally {
+            Pop-Location
+          }
+          "sha256=$sha" >> $env:GITHUB_OUTPUT
+
+      - name: Assemble the selected build for review
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
+        env:
+          VERIFIED_SOURCE_SHA256: ${{ steps.source_zip.outputs.sha256 }}
+        run: |
+          $version = $env:REVIEW_TAG.Substring(1)
+          $review = Join-Path $env:RUNNER_TEMP 'blackbox-review'
+          New-Item -ItemType Directory -Path $review -ErrorAction Stop | Out-Null
+          $setup = "Agent-Blackbox-$version-x64-Setup.exe"
+          Copy-Item -LiteralPath (Join-Path release $setup) -Destination $review -ErrorAction Stop
+          $portable = "Agent-Blackbox-$version-x64-Portable.zip"
+          Copy-Item -LiteralPath (Join-Path release $portable) -Destination $review -ErrorAction Stop
+          Copy-Item -LiteralPath 'acceptance/results/windows-source.json','acceptance/results/windows-packaged.json' -Destination $review -ErrorAction Stop
+          $archive = Join-Path $review "Agent-Blackbox-$version-source.zip"
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'abx-source.zip') -Destination $archive -ErrorAction Stop
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -cne $env:VERIFIED_SOURCE_SHA256) {
+            throw "The review ZIP differs from the verified source archive."
+          }
+          $build = [ordered]@{
+            tag = $env:REVIEW_TAG
+            commit = (git rev-parse HEAD)
+            node = (node --version)
+            npm = (npm --version)
+            python = (python --version)
+            lock_sha256 = (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+          [IO.File]::WriteAllText((Join-Path $review 'BUILD.json'), ($build | ConvertTo-Json))
+          $sums = Get-ChildItem -LiteralPath $review -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          $sums | Set-Content -LiteralPath (Join-Path $review 'SHA256SUMS') -Encoding ascii
+          $sums
+
+      - name: Store this candidate in the workflow run for seven days
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Agent-Blackbox-${{ inputs.review_tag }}-windows-x64-review
+          path: ${{ runner.temp }}/blackbox-review/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
