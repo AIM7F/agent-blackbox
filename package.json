@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "Local project history, recovery and isolated coding-agent collaboration",
   "private": true,
+  "author": "Agent Blackbox contributors",
   "license": "Apache-2.0",
   "main": "desktop/main.cjs",
   "scripts": {
@@ -11,6 +12,7 @@
     "ui": "vite build",
     "dev": "npm run ui && electron .",
     "test": "python -m unittest discover -s tests -t .",
+    "test:ui": "node --max-old-space-size=96 --test ui/src/diff.test.mjs",
     "acceptance": "python acceptance/run.py",
     "prepare:runtime": "python scripts/runtime.py",
     "build": "npm run typecheck && npm run ui && npm run prepare:runtime && electron-builder --win nsis --x64 --publish never",
@@ -46,6 +48,7 @@
       "oneClick": true,
       "perMachine": false,
       "allowElevation": false,
+      "packElevateHelper": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false

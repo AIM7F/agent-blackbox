@@ -1,0 +1,398 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ArrowRightLeft, Check, ChevronDown, CircleCheck, ClipboardList, Code2, FlaskConical, FolderOpen,
+  GitMerge, Hand, Pause, Play, Plus, RefreshCw, RotateCcw, ScanSearch, Square,
+} from 'lucide-react'
+import { api } from './api'
+import type { Profile, Run, Task, TaskAction } from './api'
+import { agentAvailable, profileKey, profileName, projectProfile, readableError, useApp, useOperation, useProject } from './app-context'
+import { agentName, useLanguage } from './locale'
+import { AgentMark, Alert, Badge, Confirm, Select, Spinner } from './shared'
+import type { Tone } from './shared'
+import { Changes } from './changes'
+
+function isWorking(run: Run) {
+  return ['running', 'collecting', 'queued', 'committing', 'pausing', 'stopping'].includes(run.status)
+    || run.tasks.some(task => task.status === 'running' || task.status === 'collecting')
+}
+
+function useRunLabels() {
+  const { t } = useLanguage()
+  const labels: Record<string, [string, Tone]> = {
+    queued: [t('等待执行', 'Queued'), 'plain'],
+    running: [t('执行中', 'Running'), 'working'],
+    collecting: [t('收集成果', 'Collecting'), 'working'],
+    paused: [t('已暂停', 'Paused'), 'warn'],
+    stopped: [t('已停止', 'Stopped'), 'plain'],
+    failed: [t('执行失败', 'Failed'), 'bad'],
+    blocked: [t('待处理', 'Needs attention'), 'warn'],
+    review: [t('独立审查', 'In review'), 'plain'],
+    manual: [t('人工接管', 'Manual'), 'warn'],
+    done: [t('任务已结束', 'Finished'), 'good'],
+    ready: [t('可合并', 'Ready to integrate'), 'good'],
+    committing: [t('合并中', 'Integrating'), 'working'],
+    integrated: [t('已合并', 'Integrated'), 'good'],
+  }
+  const roles: Record<string, string> = {
+    implementation: t('开发功能', 'Implement'),
+    tests: t('编写测试', 'Write tests'),
+    review: t('独立审查', 'Independent review'),
+  }
+  const issues: Record<string, string> = {
+    quota: t('当前代理额度不足或受到服务限制。请等待额度恢复。', 'The provider reports a quota or service limit. Wait for it to reset.'),
+    access: t('请检查代理的登录状态与权限。', 'Check the agent’s sign-in and permissions.'),
+    offline: t('无法连接代理服务。请检查网络，再重试。', 'Could not reach the provider. Check connectivity before retrying.'),
+    configuration: t('代理配置不可用。请检查所选环境。', 'The selected agent environment is unavailable. Check its configuration.'),
+    permissions: t('无法访问独立副本。请检查该目录的读取权限。', 'The workspace could not be read. Check its folder permissions.'),
+    scope: t('此任务改动了分工范围之外的文件。请重新分配或人工接管。', 'Changes fall outside this task’s file scope. Reassign or take over the task.'),
+    excluded: t('有文件超出保护范围，或排除规则已更改。请检查任务目录。', 'A file is outside coverage or exclusions changed. Inspect the task folder.'),
+    no_changes: t('没有观察到可合并的文件修改。请检查代理输出。', 'No eligible file changes were observed. Check the agent output.'),
+    review_write: t('审查代理修改了副本，审查结果无效。请重新审查。', 'The reviewer changed its copy. Run a fresh review.'),
+    timeout: t('任务超时，已停止本次尝试。可重试或改派。', 'The task timed out. Retry or reassign it.'),
+    output_limit: t('输出超过安全限制。请缩小任务范围后重试。', 'Output exceeded the safety limit. Narrow the request before retrying.'),
+    workspace: t('无法准备独立副本。请检查剩余空间和工程目录。', 'Could not prepare the workspace. Check available space and the project folder.'),
+    worker: t('代理意外退出，已保留任务副本。', 'The worker exited unexpectedly. Its workspace was retained.'),
+    interrupted: t('进程意外结束，可从保留的工作继续。', 'The process ended early. Continue from the saved work.'),
+    failed: t('代理没有完成任务。请检查输出或重新分配。', 'The agent could not finish. Check its output or reassign the task.'),
+  }
+  return {
+    role: (id: string) => roles[id] ?? id,
+    badge: (status: string) => {
+      const [label, tone] = labels[status] ?? [t('状态未知', 'Unknown'), 'plain']
+      return <Badge tone={tone}>{label}</Badge>
+    },
+    issue: (task: Task) => issues[task.error ?? ''] ?? task.detail,
+  }
+}
+
+function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: () => void }) {
+  const { state, refresh, go } = useApp()
+  const project = useProject()
+  const { t } = useLanguage()
+  const [goal, setGoal] = useState('')
+  const op = useOperation()
+  const available = state.profiles.filter(p => agentAvailable(state, p.id))
+  const preferredKey = profileKey(projectProfile(project))
+  const preferred = available.find(p => profileKey(p) === preferredKey) ?? (project.profile ? undefined : available.find(p => !p.profile))
+  const [selected, setSelected] = useState<string[] | null>(null)
+  const pool = selected ?? (preferred ? [profileKey(preferred)] : [])
+  const selectedAgents = available.filter(p => pool.includes(profileKey(p)))
+  const multiple = selectedAgents.length > 1
+  const toggle = (profile: Profile) => {
+    const key = profileKey(profile)
+    const otherProviders = selectedAgents.filter(p => p.id !== profile.id).map(profileKey)
+    setSelected(pool.includes(key) ? otherProviders : [...otherProviders, key])
+  }
+  const launch = () => op.run(async () => {
+    const result = await api.start(project.id, goal.trim(), selectedAgents)
+    await refresh()
+    onStart(result)
+  })
+  return <section className="card padded stack composer">
+    <div className="card-head">
+      <div>
+        <h2>{t('启动多代理协作', 'Start a team run')}</h2>
+        <p>{t('自动分配开发与测试任务，在独立副本中进行，最后单独审查。', 'Development and testing run in separate copies, followed by an independent review.')}</p>
+      </div>
+      {cancel && <button className="text-button compact" disabled={op.busy} onClick={cancel}>{t('返回进度', 'Back to progress')}</button>}
+    </div>
+    {!available.length ? <Alert tone="plain">
+      {t('暂无可启动的代理。文件保护和离线恢复仍可使用。', 'No agents are enabled. File protection and offline recovery are available.')}
+      {' '}<button className="inline-link" onClick={() => go({ page: 'settings' })}>{t('查看代理设置', 'Agent settings')}</button>
+    </Alert> : <>
+      <textarea rows={3} maxLength={16000} className="goal-input" placeholder={t('描述你要完成的任务，以及怎样算完成…', 'Describe the goal and what success looks like…')}
+        aria-label={t('总体需求', 'Project request')} data-testid="run-goal" value={goal} disabled={op.busy} onChange={e => setGoal(e.target.value)} />
+      <div className="row between wrap">
+        <div role="group" aria-label={t('参与协作的代理', 'Participating agents')} className="agent-chips">
+          {available.map(profile => {
+            const chosen = pool.includes(profileKey(profile))
+            return <button key={profileKey(profile)} aria-pressed={chosen} disabled={op.busy} onClick={() => toggle(profile)}
+              data-testid={'team-' + profile.id + '-' + profile.label}>
+              <AgentMark id={profile.id} small /><span>{profileName(profile)}</span>
+              {chosen && <Check size={14} />}
+            </button>
+          })}
+        </div>
+        <button className="button primary" disabled={op.busy || !goal.trim() || !selectedAgents.length || !project.active || Boolean(project.error)}
+          onClick={launch} data-testid="start-run">
+          {op.busy ? <Spinner /> : <Play size={15} />}{t('启动协作', 'Start collaboration')}
+        </button>
+      </div>
+      {!project.active || project.error ? <Alert>{t('请先恢复工程保护。', 'Restore project protection first.')}</Alert>
+        : !selectedAgents.length ? <Alert>{t('请至少选择一个代理。', 'Select at least one agent.')}</Alert>
+          : <p className="hint">
+            {multiple ? t('只在所选环境间协作。', 'Only selected environments participate. ')
+              : t('一个代理也能分工协作。', 'One agent can run multiple workers. ')}
+            {t('启动即授权代理使用工程文件和摘要，可能向服务商发送内容并消耗额度。合并需确认。',
+              'Starting shares project files and context with selected agents. Provider usage may apply. Merging requires your approval.')}
+          </p>}
+    </>}
+    {op.error && <Alert tone="bad">{op.error}</Alert>}
+  </section>
+}
+
+function Activity({ task }: { task: Task }) {
+  const { t, time, number } = useLanguage()
+  const activity = task.activity
+  if (!activity || !['running', 'collecting'].includes(task.status)) return null
+  const labels: Record<string,string> = {
+    launch: t('正在启动', 'Launching'), connected: t('已连接', 'Connected'),
+    thinking: t('处理中', 'Processing'), command: t('执行命令', 'Command'),
+    tool: t('使用工具', 'Using a tool'), message: t('收到回复', 'Reply received'),
+    completed: t('正在收集成果', 'Collecting results'), error: t('出现错误', 'Error observed'),
+    waiting: t('等待响应', 'Waiting'), output: t('收到输出', 'Output received'),
+  }
+  return <span className="activity">
+    {labels[activity.kind] ?? t('最近活动', 'Latest event')} · {time(activity.at, true)}
+    {' · '}{t('命令 ', 'Commands ')}{number(activity.commands)}
+  </span>
+}
+
+type TaskCommand = { action: TaskAction; task?: Task }
+type Control = (action: TaskAction, task?: Task, profile?: Profile) => void
+
+function Receipts({ task }: { task: Task }) {
+  const { t } = useLanguage()
+  const records = task.evidence
+  if (!records?.length) return null
+  const kinds: Record<string, string> = {
+    command: t('命令记录', 'Command'),
+    test: t('测试记录', 'Test'),
+    result: t('执行结果', 'Result'),
+    error: t('执行错误', 'Error'),
+  }
+  return <details>
+    <summary>{t('命令与执行证据', 'Command evidence')} · {records.length}</summary>
+    <p className="hint">{t('来自代理工具记录。仅有成功退出记录，不足以证明测试通过。',
+      'These are recorded tool events. A successful exit alone cannot establish a passing test.')}</p>
+    <div className="receipts code-panel">
+      {records.map((entry, index) => <div className="receipt" key={index}>
+        <div className="row wrap">
+          <strong>{kinds[entry.kind ?? ''] ?? t('执行记录', 'Execution record')}</strong>
+          <span className="hint">{entry.exit_code == null ? t('结果未知', 'Exit unknown') : t('退出值 ', 'Exit ') + entry.exit_code}</span>
+          {entry.truncated && <Badge tone="warn">{t('内容不完整', 'Partial output')}</Badge>}
+        </div>
+        {entry.command && <pre dir="ltr">{entry.command}</pre>}
+        {entry.text && <pre className="receipt-result" dir="auto">{entry.text}</pre>}
+      </div>)}
+    </div>
+  </details>
+}
+
+function TaskItem({ task, editable, busy, canReassign, request }: {
+  task: Task; editable: boolean; busy: boolean; canReassign: boolean; request: (command: TaskCommand) => void
+}) {
+  const { t, time } = useLanguage()
+  const { role, badge, issue } = useRunLabels()
+  const Icon = task.id === 'review' ? ScanSearch : task.id === 'tests' ? FlaskConical : Code2
+  const manual = task.status === 'manual'
+  const problem = task.status === 'failed' || task.status === 'blocked'
+  const profile = task.label && task.label !== 'Default' && task.label !== task.agent && task.label !== agentName(task.agent)
+    ? agentName(task.agent) + ' · ' + task.label : agentName(task.agent)
+  return <details className="task-item">
+    <summary>
+      <span className="task-mark"><Icon size={18} /></span>
+      <span className="grow">
+        <strong>{role(task.id)}</strong>
+        <span className="task-agent">{profile}{task.attempt > 1 && t(` · 第 ${task.attempt} 次`, ` · Attempt ${task.attempt}`)}</span>
+      </span>
+      <Activity task={task} />
+      {badge(task.status)}<ChevronDown size={16} />
+    </summary>
+    <div className="task-body stack tight">
+      {task.depends.length > 0 && <p className="hint">{t('依赖', 'Depends on')} · {task.depends.map(role).join(' / ')}</p>}
+      {task.acceptance && <p className="small-text break"><strong>{t('验收条件', 'Acceptance')} · </strong>{task.acceptance}</p>}
+      {task.started_at && <p className="hint">{time(task.started_at)}{task.finished_at ? ' → ' + time(task.finished_at) : ''}</p>}
+      {problem && <Alert tone="bad">{issue(task) || t('任务中断，请检查后重试。', 'Task interrupted. Check before retrying.')}</Alert>}
+      {manual && <Alert>{t('请只编辑此任务的独立副本。完成后点“提交人工修改”。', 'Edit only this task’s workspace, then submit the manual changes.')}</Alert>}
+      {task.files.length > 0 && <div><strong className="small-text">{t('修改文件', 'Changed files')}</strong>
+        <ul className="paths">{task.files.map(path => <li key={path} dir="ltr">{path}</li>)}</ul>
+      </div>}
+      <Receipts task={task} />
+      {task.output && <details><summary>{t('代理输出 · 仅供参考', 'Agent output · reported only')}</summary>
+        <pre className="code-panel">{task.output}</pre></details>}
+      {editable && <div className="actions">
+        {!manual && <button className="button compact" disabled={busy} onClick={() => request({action:'retry',task})}>
+          <RotateCcw size={14} />{t('重试', 'Retry')}
+        </button>}
+        {canReassign && <button className="button compact" disabled={busy} onClick={() => request({action:'reassign',task})}>
+          <ArrowRightLeft size={14} />{t('重新分配', 'Reassign')}
+        </button>}
+        {task.id !== 'review' && <button className="button compact" disabled={busy} onClick={() => request({action:manual ? 'complete':'takeover',task})}>
+          {manual ? <Check size={14} /> : <Hand size={14} />}{manual ? t('提交人工修改', 'Submit manual edits') : t('人工接管', 'Take over')}
+        </button>}
+      </div>}
+    </div>
+  </details>
+}
+
+function RunPanel({ run, onUpdated, newRun, runs, selectRun }: {
+  run: Run; onUpdated: (run: Run) => void; newRun: () => void; runs: Run[]; selectRun: (id: string) => void
+}) {
+  const { state, refresh } = useApp()
+  const project = useProject()
+  const { t, time } = useLanguage()
+  const { badge, role } = useRunLabels()
+  const op = useOperation()
+  const [command, setCommand] = useState<TaskCommand>()
+  const [choice, setChoice] = useState('')
+  const [comparing, setComparing] = useState(false)
+  const terminal = run.status === 'integrated' || run.status === 'committing'
+  const paused = run.status === 'paused' || run.status === 'stopped'
+  const active = runs.find(isWorking)
+  const otherActive = active && active.id !== run.id
+  const ready = run.status === 'ready' && run.review?.tests === 'passed' && run.review?.verdict === 'approve'
+  const editable = !terminal && !run.integrated_files?.length && !otherActive && project.active
+  const reviewer = run.tasks.find(task => task.id === 'review')
+  const reviewAgain = editable && !paused && !ready && !active && reviewer && ['done','failed'].includes(reviewer.status)
+  const retryingReview = command?.action === 'retry' && command.task?.id === 'review'
+  const reviewAction = t('重新审查', 'Review again')
+  const eligible = state.profiles.filter(profile => agentAvailable(state, profile.id)
+    && run.authorized?.some(a => a.id === profile.id && a.label === profile.label))
+  function choices(task?: Task) {
+    return eligible.filter(p => !task || ((task.error !== 'quota' || p.id !== task.agent)
+      && !(task.agent === p.id && task.label === p.label)))
+  }
+  const alternatives = choices(command?.task)
+  const target = alternatives.find(p => profileKey(p) === choice) ?? alternatives[0]
+  const request = (cmd: TaskCommand) => { setChoice(''); op.clear(); setCommand(cmd) }
+  const close = () => { op.clear(); setCommand(undefined) }
+  const control: Control = (action, task, profile) => {
+    void op.run(async () => {
+      const result = await api.control(project.id, run.id, action, task?.id, profile)
+      onUpdated(result)
+      close()
+      await refresh()
+    })
+  }
+  const dialogs: Record<TaskAction, [string, string]> = {
+    pause: [t('暂停协作', 'Pause collaboration'), t('会结束当前工作进程。进度和独立副本将保留，继续时重新启动未结束的任务。', 'Current workers will close. Progress and working copies are kept. Unfinished tasks restart when you continue.')],
+    resume: [t('继续协作', 'Resume collaboration'), t('将用已授权的代理继续未完成的任务，可能使用账户额度。', 'Authorized agents will continue unfinished tasks. This may use your quota.')],
+    stop: [t('停止协作', 'Stop collaboration'), t('只会停止这次协作的工作进程。保留任务队列和已完成成果。', 'Only workers for this run will stop. The queue and completed work are kept.')],
+    takeover: [t('人工接管任务', 'Take over this task'), t('将停止该任务和相关审查。请在隔离的任务目录中完成编辑。', 'This stops the task and dependent review. Edit only in the isolated task folder.')],
+    complete: [t('提交人工修改', 'Submit manual changes'), t('将收集独立副本中的修改，准备重新审查。', 'Changes in the isolated copy will be collected for review.')],
+    retry: [t('重试任务', 'Retry task'), t('将结束这项任务的当前尝试，并在保留的进度上继续。可能使用现有额度。', 'The current attempt will end. A fresh attempt will use retained progress and may count toward your quota.')],
+    reassign: [t('重新分配任务', 'Reassign task'), t('允许所选环境在已有成果上继续。当前尝试及相关审查会停止，可能使用新额度。', 'The selected environment will continue the saved work. The current attempt and dependent review will stop. This may consume quota.')],
+  }
+  return <section className="card padded stack run-panel">
+    <div className="card-head">
+      <div className="row"><h2>{t('协作进度', 'Team progress')}</h2>{badge(run.status)}</div>
+      <div className="actions">
+        {runs.length > 1 && <Select value={run.id} onChange={selectRun} label={t('切换协作', 'Choose run')}>
+          {runs.map(item => <option key={item.id} value={item.id}>{time(item.at)} · {item.goal.slice(0, 36)}</option>)}
+        </Select>}
+        {!active && <button className="button compact" onClick={newRun}><Plus size={15} />{t('新建协作', 'New run')}</button>}
+        {otherActive && <button className="button compact" onClick={() => selectRun(active.id)}>{t('查看进行中的协作', 'View active run')}</button>}
+      </div>
+    </div>
+    <div>
+      <p className="run-goal">{run.goal}</p>
+      <div className="hint">{time(run.at)} · {t('已结束任务', 'Tasks finished')} {run.tasks.filter(task => task.status === 'done').length}/{run.tasks.length}</div>
+    </div>
+    {run.conflicts.length > 0 && <Alert tone="bad">
+      <strong>{t('有重叠或越界修改，请接管对应任务或重试。', 'Conflicting or out-of-scope changes. Take over or retry the affected tasks.')}</strong>
+      <pre>{run.conflicts.join('\n')}</pre>
+    </Alert>}
+    {paused && <Alert>{t('队列和成果已保留。继续后将启动未完成的任务。', 'Queue and results saved. Resume to restart unfinished work.')}</Alert>}
+    <div className="task-list">
+      {run.tasks.map(task => <div key={task.id}>
+        <TaskItem task={task} busy={op.busy} editable={editable} canReassign={choices(task).length > 0} request={request} />
+        {task.status === 'manual' && <button className="button compact manual-button" disabled={op.busy}
+          onClick={() => op.run(() => api.openWorkspace(project.id,run.id,task.id))}>
+          <FolderOpen size={15} />{t('打开任务目录', 'Open task folder')}
+        </button>}
+      </div>)}
+    </div>
+    {run.review && run.review.verdict !== 'pending' && <Alert tone={ready || run.status === 'integrated' ? 'good' : 'warn'}>
+      <strong>{run.review.verdict === 'approve' ? t('审查通过', 'Review approved')
+        : run.review.verdict === 'changes_requested' ? t('审查要求修改', 'Changes requested') : t('审查待核实', 'Review unverified')}</strong>
+      {' · '}{run.review.tests === 'passed' ? t('已观察到测试通过', 'Passing test evidence observed')
+        : run.review.tests === 'failed' ? t('测试失败', 'Tests failed') : t('没有观察到测试通过的证据', 'No verified test pass')}
+      {run.review.tests === 'unverified' && <p>{t('需要可识别的测试命令、正常退出和实际通过的用例。代理自述不会作为验证依据。',
+        'Verification requires a recognized test command, a successful exit and observed passing cases. Agent claims alone do not qualify.')}</p>}
+      {(run.review.reason || run.review.reviewed_files.length > 0) && <details className="review-reason">
+        <summary>{t('审查意见与文件', 'Review notes and files')}</summary>
+        {run.review.reason && <p>{run.review.reason}</p>}
+        {run.review.reviewed_files.length > 0 && <ul className="paths">{run.review.reviewed_files.map(path => <li key={path}>{path}</li>)}</ul>}
+      </details>}
+      {!ready && !terminal && <p>{t('可展开上方任务修订成果，再进行审查。', 'Expand the tasks above to revise the work before reviewing it again.')}</p>}
+    </Alert>}
+    {op.error && !command && <Alert tone="bad">{op.error}</Alert>}
+    {!terminal && !otherActive && <div className="actions">
+      {reviewAgain && <button className="button primary" data-testid="review-again" disabled={op.busy}
+        onClick={() => request({ action:'retry', task:reviewer })}><ScanSearch size={16} />{reviewAction}</button>}
+      {paused ? <button className="button primary" disabled={op.busy} onClick={() => request({action:'resume'})} data-testid="resume-run">
+        <Play size={15} />{t('继续协作', 'Resume run')}
+      </button> : <>
+        {!ready && <button className="button compact" disabled={op.busy} onClick={() => request({action:'pause'})} data-testid="pause-run">
+          <Pause size={14} />{t('暂停协作', 'Pause run')}
+        </button>}
+        <button className="button compact destructive" disabled={op.busy} onClick={() => request({action:'stop'})} data-testid="stop-run">
+          <Square size={14} />{t('停止协作', 'Stop run')}
+        </button>
+      </>}
+      {run.changes > 0 && <button className={ready ? 'button primary' : 'button'} disabled={op.busy}
+        onClick={() => setComparing(true)} data-testid="review-run">
+        {ready ? <GitMerge size={16} /> : <ClipboardList size={16} />}
+        {ready ? t('审查并合并', 'Review & integrate') : t('查看修改', 'View changes')} · {run.changes}
+      </button>}
+    </div>}
+    {run.status === 'integrated' && <div className="row small-text"><CircleCheck size={17} />{t('已合并文件。可在工程时间线查看备份。', 'Changes integrated. A backup is on the timeline.')}</div>}
+    {command && <Confirm title={retryingReview ? reviewAction : dialogs[command.action][0]}
+      confirm={retryingReview ? reviewAction : dialogs[command.action][0]} onClose={close}
+      busy={op.busy} danger={command.action === 'stop'} error={op.error}
+      onConfirm={() => control(command.action, command.task, command.action === 'reassign' ? target : undefined)}>
+      {command.task && <strong>{role(command.task.id)} · {agentName(command.task.agent)}</strong>}
+      <p>{retryingReview ? t('只重新启动独立审查代理，核对已有成果和测试执行记录。可能使用现有额度。',
+        'Rerun the independent reviewer on the saved work and check its test evidence. This may use your quota.') : dialogs[command.action][1]}</p>
+      {command.action === 'reassign' && target && <Select value={profileKey(target)} onChange={setChoice} label={t('改派代理', 'Reassign to')}>
+        {alternatives.map(profile => <option key={profileKey(profile)} value={profileKey(profile)}>{profileName(profile)}</option>)}
+      </Select>}
+    </Confirm>}
+    {comparing && <Changes source={{ type:'proposal', id:run.id, at:run.at, blocked:!ready }}
+      onClose={() => setComparing(false)} onApplied={() => { setComparing(false); onUpdated(run) }} />}
+  </section>
+}
+
+export function Collaboration({ initialRun }: { initialRun?: string }) {
+  const project = useProject()
+  const { t, language } = useLanguage()
+  const [runs, setRuns] = useState<Run[]>()
+  const [selected, setSelected] = useState(initialRun ?? '')
+  const [composing, setComposing] = useState(false)
+  const [error, setError] = useState('')
+  const count = useRef(0)
+  const load = useCallback(async () => {
+    const ticket = ++count.current
+    try {
+      const data = await api.runs(project.id)
+      if (ticket === count.current) { setRuns(data); setError('') }
+    } catch (e) {
+      if (ticket === count.current) setError(readableError(e, t))
+    }
+  }, [project.id, language])
+  const working = runs?.some(isWorking)
+  useEffect(() => {
+    void load()
+    const visible = () => { if (!document.hidden) void load() }
+    const timer = working ? window.setInterval(visible, 3100) : undefined
+    document.addEventListener('visibilitychange', visible)
+    return () => {
+      ++count.current
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', visible)
+    }
+  }, [load, working])
+  function updated(next: Run) {
+    setRuns(previous => [next, ...(previous ?? []).filter(item => item.id !== next.id)])
+    setSelected(next.id)
+    setComposing(false)
+    void load()
+  }
+  const run = runs?.find(item => item.id === selected) ?? runs?.find(isWorking) ?? runs?.[0]
+  if (error) return <Alert tone="bad">{error}{' '}<button className="inline-link" onClick={load}><RefreshCw size={13} /> {t('重试', 'Retry')}</button></Alert>
+  if (!runs) return <div className="row hint"><Spinner />{t('正在读取协作记录…', 'Loading team history…')}</div>
+  if (!run || (composing && !working)) return <Composer onStart={updated} cancel={run ? () => setComposing(false) : undefined} />
+  return <RunPanel key={run.id} run={run} runs={runs} selectRun={setSelected} onUpdated={updated} newRun={() => setComposing(true)} />
+}
+

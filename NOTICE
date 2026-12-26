@@ -1,0 +1,8 @@
+Agent Blackbox
+Copyright 2026 Agent Blackbox contributors
+
+Agent Blackbox is an independent project. References to third-party agents
+identify supported integrations and do not imply endorsement.
+Distributed builds include components under their own licenses.
+See resources/notices, resources/runtime/LICENSE.txt, LICENSE.electron.txt
+and LICENSES.chromium.html in the Windows installation.

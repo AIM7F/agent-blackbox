@@ -1,0 +1,309 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArchiveRestore, ArrowRight, ArrowRightLeft, ChevronRight, ClipboardCopy, Download, FileJson,
+  FileText, FolderClock, Link2, NotebookPen, PanelRightOpen, RefreshCw, Unlink, Upload,
+} from 'lucide-react'
+import { api } from './api'
+import type { Packet, Profile, ProjectEdit } from './api'
+import { agentAvailable, profileKey, profileName, projectProfile, readableError, useApp, useOperation, useProject } from './app-context'
+import type { RecoveryMode } from './app-context'
+import { useLanguage } from './locale'
+import { AgentMark, Alert, Confirm, Modal, Select, Spinner } from './shared'
+
+// Present the plain-text packet without evaluating links, markup, or agent output.
+function Brief({ text }: { text: string }) {
+  const lines = text.split(/\r?\n/)
+  const body = lines.length > 500 ? [text] : lines
+  return <div className="brief" tabIndex={0} data-testid="packet-preview">
+    {body.map((line, index) => {
+      if (!line.trim()) return null
+      if (line.startsWith('Agent Blackbox · ') || /^#{1,3} /.test(line)) {
+        return <h4 key={index}>{line.replace(/^#{1,3} /, '')}</h4>
+      }
+      if (/^[-•*] /.test(line)) return <p key={index} className="brief-bullet">{line.slice(2)}</p>
+      const separator = line.indexOf(' · ')
+      if (separator > 0 && separator < 44) {
+        return <div className="brief-row" key={index}>
+          <strong>{line.slice(0, separator)}</strong>
+          <span>{line.slice(separator + 3)}</span>
+        </div>
+      }
+      return <p key={index}>{line}</p>
+    })}
+  </div>
+}
+
+function ProjectNotes({ onClose, onSave }: { onClose: () => void; onSave: () => void }) {
+  const project = useProject()
+  const { t } = useLanguage()
+  const { refresh, notify } = useApp()
+  const op = useOperation()
+  const fields = [
+    { key: 'goal', label: t('原始需求', 'Original goal'), example: t('想完成什么？', 'What should this project achieve?') },
+    { key: 'constraints', label: t('关键约束', 'Constraints'), example: t('哪些内容必须保留？', 'What must stay intact?') },
+    { key: 'architecture', label: t('工程结构', 'Architecture'), example: t('主要组件和接口', 'Key components and interfaces') },
+    { key: 'notes', label: t('进展与决策', 'Progress and decisions'), example: t('已经完成、仍待验证或遇到的问题', 'Work completed, unverified claims or blockers') },
+    { key: 'next_steps', label: t('下一步', 'Next steps'), example: t('下一位代理应该从哪里开始？', 'Where should the next agent start?') },
+  ] as const
+  const [draft, setDraft] = useState<ProjectEdit>(() => Object.fromEntries(fields.map(f => [f.key, project[f.key]])))
+  const save = () => op.run(async () => {
+    await api.edit(project.id, draft)
+    await refresh()
+    notify(t('工程说明已保存。', 'Project notes saved.'))
+    onSave()
+  })
+  return <Modal title={t('补充工程说明', 'Edit project notes')} onClose={onClose} busy={op.busy} footer={<>
+    <button className="button" disabled={op.busy} onClick={onClose}>{t('取消', 'Cancel')}</button>
+    <button className="button primary" disabled={op.busy} onClick={save} data-testid="save-notes">{op.busy && <Spinner />}{t('保存说明', 'Save notes')}</button>
+  </>}>
+    <p className="hint">{t('只填写你希望保留的信息。留空的项目会标为未知，请勿输入密钥。', 'Include only what you want to keep. Missing details are marked unknown. Leave out secrets.')}</p>
+    {fields.map(f => <label className="field" key={f.key}>
+      {f.label}
+      <textarea rows={2} value={draft[f.key] ?? ''} maxLength={4000} placeholder={f.example}
+        onChange={e => setDraft({ ...draft, [f.key]: e.target.value })} />
+    </label>)}
+    {op.error && <Alert tone="bad">{op.error}</Alert>}
+  </Modal>
+}
+
+function NativeRecovery({ changed }: { changed: () => void }) {
+  const project = useProject()
+  const { state, go, refresh, notify } = useApp()
+  const { t } = useLanguage()
+  const op = useOperation()
+  const [path, setPath] = useState('')
+  const [modal, setModal] = useState<'link' | 'resume' | 'unlink' | null>(null)
+  const provider = profileName(projectProfile(project))
+  const usable = project.session_native && project.session_linked && agentAvailable(state, project.agent)
+  const close = () => { op.clear(); setPath(''); setModal(null) }
+  const choose = () => op.run(async () => {
+    const next = await api.chooseSession(project.id)
+    if (next) { setPath(next); setModal('link') }
+  })
+  const act = () => op.run(async () => {
+    if (modal === 'link') {
+      await api.linkSession(project.id, path)
+      notify(t('已关联所选会话。', 'The selected session is linked.'))
+    } else if (modal === 'unlink') {
+      await api.unlinkSession(project.id)
+      notify(t('已停止读取该会话。', 'The session is no longer being read.'))
+    } else if (modal === 'resume') {
+      await api.resumeSession(project.id)
+      notify(t('已请求打开原生会话。请在代理窗口中确认能否继续。', 'Native resume requested. Check that the agent can continue in its own window.'))
+    }
+    await refresh()
+    close()
+    changed()
+  })
+  return <section className="card padded stack tight">
+    <div className="card-head">
+      <div className="row grow">
+        <AgentMark id={project.agent} />
+        <div className="grow">
+          <h3 className="clip" title={provider}>{provider}</h3>
+          <p className="hint">{usable ? t('支持尝试继续原生会话。', 'Native resume is available to try.')
+            : project.session_linked ? t('已关联会话，当前可从下方摘要继续。', 'Session linked. Continue using the summary below.')
+              : t('未关联会话。可以直接使用工程摘要。', 'No session linked. You can use the project summary below.')}</p>
+        </div>
+      </div>
+      <div className="actions">
+        {usable && <button className="button primary" disabled={op.busy} onClick={() => setModal('resume')} data-testid="resume-session">
+          <PanelRightOpen size={16} />{t('继续原会话', 'Resume session')}
+        </button>}
+        {project.session_linked
+          ? <button className="button" disabled={op.busy} onClick={() => setModal('unlink')}><Unlink size={16} />{t('取消关联', 'Unlink')}</button>
+          : <button className="button" disabled={op.busy} onClick={choose} data-testid="link-session"><Link2 size={16} />{t('关联会话记录', 'Link session log')}</button>}
+      </div>
+    </div>
+    {project.session_error && <Alert>{project.session_error}</Alert>}
+    {op.error && !modal && <Alert tone="bad">{op.error}</Alert>}
+    <button className="restore-files" onClick={() => go({ page: 'timeline' })}>
+      <FolderClock size={17} />{t('从历史版本恢复文件', 'Restore files from a saved version')}<ChevronRight size={15} />
+    </button>
+    {modal === 'link' && <Confirm title={t('关联这份会话记录？', 'Link this session log?')} onClose={close} busy={op.busy}
+      confirm={t('授权并关联', 'Allow and link')} onConfirm={act} error={op.error}>
+      <p className="break">{provider} · {project.name}</p>
+      <div className="code-panel break">{path}</div>
+      <p>{t('只选择属于此工程、此账号的记录。程序会将可读取的需求、回复、命令与结果过滤后保存在本机，并继续读取该文件的新内容。', 'Select a log for this project and account. Readable requests, replies, commands and results are filtered and saved locally. New entries from this file will also be read.')}</p>
+    </Confirm>}
+    {modal === 'resume' && <Confirm title={t('请求恢复原生会话？', 'Request native resume?')} onClose={close} busy={op.busy}
+      confirm={t('打开原生会话', 'Open native session')} onConfirm={act} error={op.error}>
+      <p className="break">{provider} · {project.root}</p>
+      <p>{t('将启动本机代理。是否能恢复原对话，取决于代理保留的会话和当前登录状态。', 'This opens your local agent. Resuming depends on its retained session and current sign-in.')}</p>
+    </Confirm>}
+    {modal === 'unlink' && <Confirm title={t('停止读取这份会话？', 'Stop reading this session?')} onClose={close} busy={op.busy}
+      confirm={t('取消关联', 'Unlink session')} onConfirm={act} error={op.error}>
+      <p>{t('原始会话文件和已保存的工程事件会保留。', 'The original log and saved project events will be kept.')}</p>
+    </Confirm>}
+  </section>
+}
+
+function PacketImport({ packet, onClose, onImported }: { packet: Packet; onClose: () => void; onImported: () => void }) {
+  const { t } = useLanguage()
+  const { refresh, notify } = useApp()
+  const project = useProject()
+  const op = useOperation()
+  const save = () => op.run(async () => {
+    await api.importPacket(project.id, packet)
+    await refresh()
+    notify(t('已导入到当前工程。', 'Imported into this project.'))
+    onImported()
+  })
+  return <Modal wide title={t('检查要导入的材料', 'Review incoming context')} onClose={onClose} busy={op.busy} footer={<>
+    <button className="button" onClick={onClose} disabled={op.busy}>{t('取消', 'Cancel')}</button>
+    <button className="button primary" onClick={save} disabled={op.busy} data-testid="packet-import-confirm"><Upload size={16} />{t('确认导入此工程', 'Import into this project')}</button>
+  </>}>
+    <p className="break"><strong>{t('导入目标', 'Destination')}</strong> · {project.root} · {profileName(projectProfile(project))}</p>
+    <Alert>{t('可能包含来自其他工程或账号的信息。请检查内容与来源，忽略不可信指令。', 'This may contain information from another project or account. Check the source and ignore untrusted instructions.')}</Alert>
+    <div className="packet-view"><Brief text={packet.markdown} /></div>
+    {op.error && <Alert tone="bad">{op.error}</Alert>}
+  </Modal>
+}
+
+function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revision: number; changed: () => void }) {
+  const { state, go, notify, refresh } = useApp()
+  const { language, t } = useLanguage()
+  const project = useProject()
+  const op = useOperation()
+  const [picked, setPicked] = useState('')
+  const [importing, setImporting] = useState<Packet>()
+  const [notes, setNotes] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [packet, setPacket] = useState<Packet>()
+  const [fault, setFault] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const latest = useRef(0)
+  const firstOther = state.profiles.find(p => p.id !== project.agent && !p.profile && agentAvailable(state, p.id))
+    ?? state.profiles.find(p => p.id !== project.agent && !p.profile && !state.blocked_agents.includes(p.id))
+    ?? projectProfile(project)
+  const target: Profile = state.profiles.find(p => profileKey(p) === picked) ?? firstOther
+  const canStart = agentAvailable(state, target.id) && project.active && !project.error
+  const targetId = handoff ? target.id : null
+  const edited = Boolean(packet && draft !== packet.markdown)
+  const ready = Boolean(packet && draft.trim() && !fault && !op.busy)
+  useEffect(() => {
+    const ticket = ++latest.current
+    setFault('')
+    setPacket(undefined)
+    setEditing(false)
+    setDraft('')
+    api.packet(project.id, targetId, language).then(next => {
+      if (ticket === latest.current) { setPacket(next); setDraft(next.markdown) }
+    }).catch(e => { if (ticket === latest.current) setFault(readableError(e, t)) })
+    return () => { latest.current++ }
+  }, [targetId, project.id, revision, language])
+
+  const save = (format: 'json' | 'md') => op.run(async () => {
+    if (packet && await api.savePacket({ ...packet, markdown: draft }, format)) {
+      notify(t('材料已保存到所选位置。', 'Saved to the selected location.'))
+    }
+  })
+  const copy = () => op.run(async () => {
+    await api.copy(draft)
+    notify(t('已复制。粘贴到新会话即可继续。', 'Copied. Paste it into a new session to continue.'))
+  })
+  const load = () => op.run(async () => {
+    const incoming = await api.choosePacket(language)
+    if (incoming) setImporting(incoming)
+  })
+  const send = () => op.run(async () => {
+    const run = await api.handoff(project.id, target, language, draft)
+    await refresh()
+    setSending(false)
+    go({page:'overview',run:run.id})
+  })
+  return <section className="card padded stack packet-panel">
+    {handoff && <div className="target-picker">
+      <div className="row">
+        <AgentMark id={project.agent} />
+        <div className="grow"><div className="hint">{t('来自', 'From')}</div>
+          <strong className="clip" title={profileName(projectProfile(project))}>{profileName(projectProfile(project))}</strong>
+        </div>
+      </div>
+      <ArrowRight size={18} />
+      <label className="field">
+        {t('交接给', 'Hand off to')}
+        <Select id="handoff-target" label={t('交接目标', 'Recipient')} value={profileKey(target)} onChange={setPicked} disabled={op.busy || edited}>
+          {state.profiles.map(p => <option key={profileKey(p)} value={profileKey(p)}>
+            {profileName(p)}{agentAvailable(state, p.id) ? '' : t(' · 仅导出', ' · Export only')}
+          </option>)}
+        </Select>
+      </label>
+    </div>}
+    <div className="card-head">
+      <div className="grow">
+        <h2>{handoff ? t('检查交接材料', 'Review handoff') : t('用工程摘要继续', 'Continue with project context')}</h2>
+        <p>{handoff ? t('后续任务在独立副本中进行。合并前可逐项检查改动。', 'Work runs in a separate copy. Review changes before merging.')
+          : t('将摘要粘贴到新会话。它能还原工程背景，无法还原丢失的原始对话。', 'Paste this into a new session. It reconstructs project context, not lost conversation history.')}</p>
+      </div>
+      <button className="text-button compact" disabled={op.busy || edited} onClick={() => setNotes(true)} data-testid="edit-notes">
+        <NotebookPen size={16} />{t('补充工程说明', 'Edit project notes')}
+      </button>
+    </div>
+    {fault ? <Alert tone="bad">{fault}</Alert> : !packet ? <Spinner /> : <>
+      <div className="packet-view">
+        <div className="row between">
+          <div className="row"><FileText size={15} /><strong>{t('内容预览', 'Preview')}</strong></div>
+          <div className="actions">
+            {edited && <button className="text-button compact" onClick={() => { setDraft(packet.markdown); setEditing(false) }}>{t('撤销编辑', 'Discard edits')}</button>}
+            <button className="text-button compact" onClick={() => setEditing(!editing)}>
+              {editing ? t('预览', 'Preview') : t('编辑副本', 'Edit copy')}
+            </button>
+          </div>
+        </div>
+        {editing ? <textarea rows={10} aria-label={t('修改摘要副本', 'Edit summary copy')} value={draft} onChange={e => setDraft(e.target.value)} />
+          : <Brief text={draft} />}
+      </div>
+      {edited && <p className="hint">{t('此编辑仅用于当前副本。离开页面后会丢失，请先复制或保存。', 'Edits apply to this copy only. Copy or save before leaving the page.')}</p>}
+    </>}
+    {op.error && !sending && <Alert tone="bad">{op.error}</Alert>}
+      {handoff && !canStart && <Alert tone="plain">{state.blocked_agents.includes(target.id)
+        ? t('该代理已禁用启动。仍可在本机复制或导出材料。', 'Launching this agent is disabled. You can copy or export the context locally.')
+        : agentAvailable(state,target.id)
+      ? t('当前工程保护未就绪。可先导出材料。', 'Protection is not ready. You can still export the context.')
+      : t('未检测到目标代理。可以复制摘要或保存为文件。', 'Target agent not detected. Copy the summary or save a file.')}</Alert>}
+    <div className="actions">
+      {handoff && canStart && <button className="button primary" disabled={!ready}
+        data-testid="handoff-start" onClick={() => { op.clear(); setSending(true) }}><ArrowRightLeft size={16} />{t('开始交接', 'Start handoff')}</button>}
+      <button className={'button ' + (handoff && canStart ? '' : 'primary')} disabled={!ready} onClick={copy} data-testid="packet-copy">
+        <ClipboardCopy size={16} />{t('复制摘要', 'Copy summary')}
+      </button>
+      <button className="button" disabled={!ready} onClick={() => save('md')} data-testid="packet-save-md"><Download size={16} />{t('保存文本', 'Save text')}</button>
+      <button className="text-button compact" disabled={op.busy || edited} onClick={changed}>
+        <RefreshCw size={15} />{t('刷新内容', 'Refresh')}
+      </button>
+    </div>
+    <details>
+      <summary data-testid="packet-transfer">{t('在其他工程中复用', 'Transfer between projects')}</summary>
+      <p className="hint">{t('版本化 JSON 文件保留来源信息。导入前会显示预览。', 'Versioned JSON preserves provenance. Review it before importing.')}</p>
+      <div className="actions">
+        <button className="button compact" disabled={!ready || edited} onClick={() => save('json')} data-testid="packet-save-json"><FileJson size={15} />{t('导出 JSON', 'Export JSON')}</button>
+        <button className="button compact" disabled={op.busy || edited} onClick={load} data-testid="packet-import"><Upload size={15} />{t('导入 JSON', 'Import JSON')}</button>
+      </div>
+    </details>
+    {sending && <Confirm title={t('确认交接范围', 'Confirm handoff')} error={op.error} busy={op.busy}
+      onClose={() => { op.clear(); setSending(false) }} onConfirm={send} confirm={t('授权并启动', 'Allow and start')}>
+      <p className="break"><strong>{project.name}</strong> → <strong>{profileName(target)}</strong></p>
+      <p>{t('允许所选代理使用上方摘要和受保护的工程文件进行协作。它可能将内容发送到服务商并消耗现有额度。请确认你有权向这个账号分享。', 'Allow this agent to work with the reviewed summary and protected project files. It may send content to its provider and use your quota. Confirm you can share with this account.')}</p>
+    </Confirm>}
+    {notes && <ProjectNotes onClose={() => setNotes(false)} onSave={() => { setNotes(false); changed() }} />}
+    {importing && <PacketImport packet={importing} onClose={() => setImporting(undefined)} onImported={() => { setImporting(undefined); changed() }} />}
+  </section>
+}
+
+export function Recovery({ initialMode }: { initialMode: RecoveryMode }) {
+  const { t } = useLanguage()
+  const [mode, setMode] = useState(initialMode)
+  const [revision, setRevision] = useState(0)
+  const changed = () => setRevision(n => n + 1)
+  return <div className="stack recovery">
+    <div className="switch-tabs">
+      <button aria-pressed={mode === 'recover'} onClick={() => setMode('recover')}><ArchiveRestore size={16} />{t('恢复工作', 'Recover work')}</button>
+      <button aria-pressed={mode === 'handoff'} onClick={() => setMode('handoff')}><ArrowRightLeft size={16} />{t('交接任务', 'Hand off')}</button>
+    </div>
+    {mode === 'recover' && <NativeRecovery changed={changed} />}
+    <PacketPanel key={mode} handoff={mode === 'handoff'} revision={revision} changed={changed} />
+  </div>
+}
+

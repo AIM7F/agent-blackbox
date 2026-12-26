@@ -27,7 +27,7 @@ export type Task = {
   depends: string[]; files: string[]; started_at?: string; finished_at?: string; workspace?: string
   error?: string | null; scope?: string
   activity?: { at: string; kind: string; commands: number; session?: string; issue?: string | null }
-  output?: string; acceptance?: string; evidence?: {command?: string; exit_code?: number | null}[]
+  output?: string; acceptance?: string; evidence?: {command?: string; exit_code?: number | null; text?: string; kind?: string; truncated?: boolean}[]
 }
 export type Run = {
   id: string; goal: string; status: string; at: string; updated: string; detail: string
@@ -60,7 +60,7 @@ function selection(changes: Change[]) {
   return {paths: changes.map(c => c.path), expected: Object.fromEntries(changes.map(c => [c.path, c.before])), confirmed: true}
 }
 export const api = {
-  state: () => call<State>('state'),
+  state: (rescan = false) => call<State>('state', {rescan}),
   chooseFolder: () => call<string | null>('choose_folder'),
   chooseSession: (project: string) => call<string | null>('choose_session',{project}),
   protect: (input: ProjectInput) => call<Project>('protect',input),
@@ -70,12 +70,12 @@ export const api = {
   edit: (project: string, fields: ProjectEdit) => call<Project>('edit',{project,fields}),
   archive: (project: string) => call<void>('archive',{project,confirmed:true}),
   unarchive: (project: string) => call<Project>('unarchive',{project}),
-  history: (project: string, limit = 200) => call<Snapshot[]>('history',{project,limit}),
+  history: (project: string, limit = 200, offset = 0) => call<Snapshot[]>('history',{project,limit,offset}),
   files: (project: string, snapshot: string) => call<string[]>('files',{project,snapshot}),
   diff: (project: string, snapshot: string) => call<Change[]>('diff',{project,snapshot}),
   preview: (project: string, snapshot: string, path: string) => call<Preview>('preview',{project,snapshot,path}),
   restore: (project: string, snapshot: string, changes: Change[]) => call<Result>('restore',{project,snapshot,...selection(changes)}),
-  events: (project: string, limit = 200) => call<RecordedEvent[]>('events',{project,limit}),
+  events: (project: string, limit = 200, offset = 0) => call<RecordedEvent[]>('events',{project,limit,offset}),
   note: (project: string, text: string, kind:'decision'|'note'|'request'='note') =>
     call<RecordedEvent>('add_note',{project,text,kind}),
   linkSession: (project: string, log: string) => call<Project>('link_session',{project,log,confirmed:true}),

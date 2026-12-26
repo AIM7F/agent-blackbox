@@ -1,0 +1,280 @@
+import { Component, useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  ArchiveRestore, ArrowRightLeft, Check, ChevronDown, CircleCheck, CirclePause,
+  Clock3, FolderOpen, Info, LayoutGrid, Languages, Plus, RefreshCw, Settings2, ShieldCheck, X,
+} from 'lucide-react'
+import { api } from './api'
+import type { Profile, State } from './api'
+import { AppContext, agentAvailable, profileKey, profileName, projectProfile, readableError, useApp, useOperation } from './app-context'
+import type { Location, Page } from './app-context'
+import { LanguageContext, useLanguage } from './locale'
+import { Alert, Brand, Empty, Modal, Select, Spinner } from './shared'
+import { Overview, Welcome } from './overview'
+import { Timeline } from './timeline'
+import { Recovery } from './recovery'
+import { Settings } from './settings'
+import './base.css'
+import './layout.css'
+import './workspace.css'
+
+function NewProject({ path, onPath, onClose }: {
+  path: string, onPath: (path: string) => void, onClose: () => void
+}) {
+  const { state, selectProject, refresh, notify } = useApp()
+  const { t } = useLanguage()
+  const op = useOperation()
+  const [agentKey, setAgentKey] = useState('')
+  const fallback: Profile = { id: 'codex', label: 'Codex CLI', profile: null }
+  const recommended = state.profiles.find(p => !p.profile && agentAvailable(state, p.id)) ?? state.profiles[0] ?? fallback
+  const chosen = state.profiles.find(p => profileKey(p) === agentKey) ?? recommended
+  const found = state.agents.some(a => a.available)
+  const start = () => op.run(async () => {
+    const project = await api.protect({ root: path, agent: chosen.id, profile: chosen.profile, profile_label: chosen.label })
+    await refresh()
+    selectProject(project.id)
+    onClose()
+    notify(t('保护已开启，正在记录工程变化。', 'Protection is on. Project changes will be recorded.'))
+  })
+  const changePath = () => op.run(async () => {
+    const next = await api.chooseFolder()
+    if (next) onPath(next)
+  })
+  return <Modal title={t('保护新工程', 'Protect a project')} onClose={onClose} busy={op.busy} footer={<>
+    <button className="button" onClick={onClose} disabled={op.busy}>{t('取消', 'Cancel')}</button>
+    <button className="button primary" onClick={start} disabled={op.busy} data-testid="protect-start">
+      {op.busy ? <Spinner /> : <ShieldCheck size={17} />}{t('开始保护', 'Start protection')}
+    </button>
+  </>}>
+    <div className="picked-path">
+      <FolderOpen size={23} />
+      <div className="grow break">
+        <strong>{path.split(/[\\/]/).filter(Boolean).pop() || path}</strong>
+        <div className="hint">{path}</div>
+      </div>
+      <button className="text-button compact" disabled={op.busy} onClick={changePath}>{t('更换', 'Change')}</button>
+    </div>
+    <div className="setup-points">
+      <p><Check size={16} />{t('自动记录文件变化，并在本机保存可恢复的版本。', 'Save recoverable versions locally as your files change.')}</p>
+      <p><Check size={16} />{t('自动跳过常见凭据、依赖目录和超出限制的文件。', 'Skip common credentials, dependency folders and oversized files.')}</p>
+      <p><Check size={16} />{t('会话记录由你单独选择。此操作不会启动代理。', 'Session logs are opt-in. No agent starts at this step.')}</p>
+    </div>
+    {found ? <label className="field">
+      {t('常用编程代理', 'Preferred coding agent')}
+      <Select value={profileKey(chosen)} label={t('常用编程代理', 'Preferred coding agent')} disabled={op.busy}
+        onChange={setAgentKey}>
+        {state.profiles.map(p => <option key={profileKey(p)} value={profileKey(p)}>
+          {profileName(p)}{agentAvailable(state, p.id) ? '' : state.blocked_agents.includes(p.id) ? t(' · 仅本地', ' · Local only') : t(' · 未检测到', ' · Not detected')}
+        </option>)}
+      </Select>
+      <span className="hint">{t('独立账号可先在设置中添加，再选择对应环境。', 'For a separate account, add its environment in Settings first.')}</span>
+    </label> : <Alert tone="plain">
+      {t('本机暂未检测到编程代理，文件保护仍可正常使用。', 'No coding agents were detected. File protection is still available.')}
+    </Alert>}
+    {op.error && <Alert tone="bad">{op.error}</Alert>}
+  </Modal>
+}
+
+function Sidebar({ page }: { page: Page }) {
+  const { state, project, go, selectProject, addProject } = useApp()
+  const { t } = useLanguage()
+  const projects = state.projects.filter(p => !p.archived)
+  const active = projects.filter(p => p.active && !p.error).length
+  const issues = projects.filter(p => p.error).length
+  const links = [
+    { page: 'overview', icon: LayoutGrid, label: t('工程总览', 'Overview') },
+    { page: 'timeline', icon: Clock3, label: t('时间线', 'Timeline') },
+    { page: 'recovery', icon: ArrowRightLeft, label: t('恢复与交接', 'Recovery & handoff') },
+    { page: 'settings', icon: Settings2, label: t('设置', 'Settings') },
+  ] as const
+  return <aside className="sidebar">
+    <Brand />
+    {project && <div className="project-switcher">
+      <div className="switch-field">
+        <FolderOpen size={17} />
+        <div className="clip">
+          <strong className="clip">{project.name}</strong>
+          <span className="clip">{profileName({ id: project.agent, label: project.profile_label, profile: project.profile })}</span>
+        </div>
+        <ChevronDown size={15} />
+        <select aria-label={t('切换工程', 'Switch project')} value={project.id} onChange={e => selectProject(e.target.value)}
+          title={project.root}>
+          {projects.map(p => <option key={p.id} value={p.id}>{p.name} · {profileName(projectProfile(p))} · {p.root}</option>)}
+        </select>
+      </div>
+      <button className="rail-add" onClick={addProject} data-testid="add-project">
+        <Plus size={16} />{t('添加工程', 'Add project')}
+      </button>
+    </div>}
+    <nav aria-label={t('主导航', 'Main navigation')}>
+      {links.map(({ page: dest, icon: Icon, label }) => <button key={dest}
+        data-testid={'nav-' + dest} aria-current={dest === page ? 'page' : undefined}
+        onClick={() => go({ page: dest })}>
+        <Icon size={18} strokeWidth={1.85} />{label}
+      </button>)}
+    </nav>
+    <div className="rail-status">
+      <span className={'rail-status-mark ' + (issues ? 'attention' : active ? 'running' : '')}>
+        {issues ? <Info /> : active ? <ShieldCheck /> : <CirclePause />}
+      </span>
+      <div className="grow">
+        <strong>{issues ? t(`${issues} 个工程需检查`, `${issues} need attention`)
+          : active ? t(`正在保护 ${active} 个工程`, `${active} protected`)
+            : projects.length ? t('保护已暂停', 'Protection paused') : t('等待添加工程', 'No projects yet')}</strong>
+        <span>{t('数据保存在本机', 'Stored on this device')}</span>
+      </div>
+    </div>
+  </aside>
+}
+
+function CurrentPage({ location }: { location: Location }) {
+  const { project, addProject } = useApp()
+  const { t } = useLanguage()
+  if (location.page === 'settings') return <Settings />
+  if (!project) {
+    if (location.page === 'overview') return <Welcome />
+    return <div className="card">
+      <Empty icon={location.page === 'timeline' ? Clock3 : ArchiveRestore}
+        title={t('先选择要保护的工程', 'Choose a project first')} action={
+          <button className="button primary" onClick={addProject}><FolderOpen size={17} />{t('选择工程文件夹', 'Choose project folder')}</button>
+        }>
+        {location.page === 'timeline' ? t('保存后的工程版本和关键事件会显示在这里。', 'Saved versions and events will appear here.')
+          : t('开始保护后，你可以恢复文件、整理上下文或交接给其他代理。', 'Protect a project to recover files and hand off its context.')}
+      </Empty>
+    </div>
+  }
+  switch (location.page) {
+    case 'timeline': return <Timeline initialSnapshot={location.snapshot} />
+    case 'recovery': return <Recovery initialMode={location.mode ?? 'recover'} />
+    case 'overview': return <Overview initialRun={location.run} />
+  }
+}
+
+function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?: boolean) => Promise<void>, fault: string }) {
+  const { t, language } = useLanguage()
+  const [selectedId, setSelectedId] = useState('')
+  const [location, setLocation] = useState<Location>({ page: 'overview' })
+  const [toast, setToast] = useState('')
+  const [folder, setFolder] = useState('')
+  const op = useOperation()
+  const projects = state.projects.filter(p => !p.archived)
+  const project = projects.find(p => p.id === selectedId) ?? projects[0]
+  const main = useRef<HTMLElement>(null)
+  const notify = useCallback((message: string) => setToast(message), [])
+  const selectProject = useCallback((id: string) => {
+    setSelectedId(id)
+    setLocation({ page: 'overview' })
+  }, [])
+  const addProject = () => op.run(async () => {
+    const choice = await api.chooseFolder()
+    if (choice) setFolder(choice)
+  })
+  const acknowledge = () => op.run(async () => { await api.acknowledge(); await refresh() })
+  const toggleLanguage = () => op.run(async () => {
+    await api.settings({ language: language === 'zh' ? 'en' : 'zh' })
+    await refresh()
+  })
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(''), 5200)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+  useEffect(() => {
+    main.current?.scrollTo({ top: 0 })
+    op.clear()
+  }, [location, project?.id, op.clear])
+  const pageTitle = {
+    overview: t('工程总览', 'Overview'),
+    timeline: t('工程时间线', 'Project timeline'),
+    recovery: t('恢复与交接', 'Recovery & handoff'),
+    settings: t('设置', 'Settings'),
+  }[location.page]
+  return <AppContext.Provider value={{ state, project, go: setLocation, refresh, notify, addProject, selectProject }}>
+    <div className="shell">
+      <Sidebar page={location.page} />
+      <main className="page-scroll" ref={main}>
+        <div className="page">
+          <header className="page-head">
+            <h1>{pageTitle}</h1>
+            <button className="text-button locale-toggle" onClick={toggleLanguage} disabled={op.busy} data-testid="locale-toggle"
+              aria-label={t('切换到英文', 'Switch to Chinese')}>
+              <Languages size={16} />{t('English', '中文')}
+            </button>
+          </header>
+          {(fault || op.error) && <Alert tone="bad">{fault || op.error}</Alert>}
+          {state.interrupted && <div className="interrupted">
+            <Alert>{t('上次未正常退出。已读取保存的记录，请检查中断的协作任务。', 'The last session ended unexpectedly. Saved records are available. Check any interrupted runs.')}</Alert>
+            <button className="text-button" onClick={acknowledge} disabled={op.busy}>{t('知道了', 'Dismiss')}</button>
+          </div>}
+          <CurrentPage location={location} key={[project?.id, location.page, location.mode, location.run, location.snapshot].join(':')} />
+        </div>
+      </main>
+      {toast && <div className="toast" role="status">
+        <CircleCheck size={18} /><span>{toast}</span>
+        <button aria-label={t('关闭提示', 'Dismiss message')} onClick={() => setToast('')}><X size={16} /></button>
+      </div>}
+      {folder && <NewProject path={folder} onPath={setFolder} onClose={() => setFolder('')} />}
+    </div>
+  </AppContext.Provider>
+}
+
+function App() {
+  const [state, setState] = useState<State>()
+  const [fault, setFault] = useState('')
+  const newest = useRef(0)
+  const inFlight = useRef(0)
+  const language = state?.language ?? 'zh'
+  const refresh = useCallback(async (rescan = false) => {
+    const ticket = ++newest.current
+    inFlight.current += 1
+    try {
+      const value = await api.state(rescan)
+      if (ticket === newest.current) {
+        setState(value)
+        setFault('')
+      }
+    } catch (e) {
+      if (ticket === newest.current) setFault(readableError(e, (zh, en) => language === 'zh' ? zh : en))
+    } finally {
+      inFlight.current -= 1
+    }
+  }, [language])
+  useEffect(() => {
+    const tick = () => { if (!document.hidden && !inFlight.current) void refresh() }
+    void refresh()
+    const timer = window.setInterval(tick, 4000)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [refresh])
+  useEffect(() => { document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en' }, [language])
+  return <LanguageContext.Provider value={language}>
+    {state ? <Workspace state={state} refresh={refresh} fault={fault} />
+      : <div className="loading-page">
+        <Brand />
+        {fault ? <>
+          <Alert tone="bad">{fault}</Alert>
+          <button className="button" onClick={() => refresh()}><RefreshCw size={16} />重试 / Retry</button>
+        </> : <Spinner size={24} />}
+      </div>}
+  </LanguageContext.Provider>
+}
+
+class AppErrorBoundary extends Component<{children: ReactNode}, {failed: boolean}> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return <div className="loading-page">
+      <Brand />
+      <p>界面加载失败，请重新载入。<br />The interface could not load. Please reload.</p>
+      <button className="button" onClick={() => window.location.reload()}><RefreshCw size={16} />重新载入 / Reload</button>
+    </div>
+  }
+}
+
+createRoot(document.getElementById('root')!).render(<AppErrorBoundary><App /></AppErrorBoundary>)
+

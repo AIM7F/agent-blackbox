@@ -1,0 +1,276 @@
+import { useEffect, useState } from 'react'
+import { Camera, ChevronLeft, ChevronRight, Clock3, FileCode2, Files, GitBranch, GitCompare, ListChecks, NotebookPen, Plus, Search } from 'lucide-react'
+import { api } from './api'
+import type { RecordedEvent, Snapshot } from './api'
+import { readableError, useApp, useOperation, useProject } from './app-context'
+import { useLanguage } from './locale'
+import { Alert, Empty, Modal, Select, Spinner } from './shared'
+import { Changes, FilePreview } from './changes'
+import type { Comparison } from './changes'
+
+function useEventLabels() {
+  const { t } = useLanguage()
+  const reasons: Record<string, string> = {
+    auto: t('自动保存', 'Autosave'),
+    initial: t('首次保护', 'Initial save'),
+    start: t('开始保护', 'Protection started'),
+    manual: t('手动保存', 'Manual save'),
+    restore: t('恢复文件后', 'After restore'),
+    before_restore: t('恢复前备份', 'Pre-restore backup'),
+    pre_restore: t('恢复前备份', 'Pre-restore backup'),
+    after_restore: t('恢复文件后', 'After restore'),
+    before_integration: t('合并前备份', 'Pre-integration backup'),
+    pre_integration: t('合并前备份', 'Pre-integration backup'),
+    after_integration: t('合并后版本', 'After integration'),
+    integration: t('合并后版本', 'After integration'),
+    collaboration: t('协作开始', 'Collaboration started'),
+    before_run: t('协作前备份', 'Before collaboration'),
+    before_merge: t('合并前备份', 'Pre-integration backup'),
+    merge: t('合并后版本', 'After integration'),
+    handoff: t('交接时保存', 'Handoff'),
+    resume: t('继续保护', 'Protection resumed'),
+    backup: t('安全备份', 'Safety backup'),
+    recovery: t('故障恢复', 'Recovery'),
+  }
+  const events: Record<string, string> = {
+    request: t('用户需求', 'User request'), claim: t('代理陈述 · 未验证', 'Agent claim · unverified'),
+    decision: t('技术决策', 'Decision'), note: t('工程备注', 'Note'), error: t('错误记录', 'Error'),
+    command: t('命令', 'Command'), result: t('执行结果', 'Command result'), test: t('测试记录', 'Test record'),
+    session: t('会话', 'Session'), handoff: t('任务交接', 'Handoff'), import: t('导入', 'Import'),
+    system: t('系统记录', 'System event'), agent: t('代理事件', 'Agent event'), task: t('任务', 'Task'),
+  }
+  const exclusions: Record<string, string> = {
+    excluded: t('依赖、缓存或排除目录', 'Dependencies, cache or excluded folders'),
+    ignored: t('按工程规则跳过', 'Ignored by project rules'),
+    opaque: t('二进制、日志或不支持的格式', 'Binary, log or unsupported formats'),
+    too_large: t('单个文件过大', 'File exceeds the size limit'),
+    unknown_encoding: t('未识别的文字编码', 'Unknown encoding'),
+    sensitive_content: t('检测到疑似敏感内容', 'Potentially sensitive content'),
+    sensitive_path: t('敏感路径', 'Sensitive path'),
+    unsafe_path: t('不可安全恢复的路径', 'Unsafe path'),
+    link_or_special: t('链接或特殊文件', 'Links or special files'),
+  }
+  return {
+    reason: (key: string) => reasons[key.replaceAll('-', '_')] ?? t('工程版本', 'Saved version'),
+    event: (key: string) => events[key] ?? t('活动', 'Activity'),
+    exclusion: (key: string) => exclusions[key] ?? t('其他未保护项目', 'Other skipped entries'),
+  }
+}
+
+function FileBrowser({ source, onClose }: { source: Comparison; onClose: () => void }) {
+  const project = useProject()
+  const { t, language } = useLanguage()
+  const [files, setFiles] = useState<string[]>()
+  const [active, setActive] = useState('')
+  const [query, setQuery] = useState('')
+  const [error, setError] = useState('')
+  const [limit, setLimit] = useState(100)
+  useEffect(() => {
+    let live = true
+    api.files(project.id, source.id).then(value => {
+      if (live) { setFiles(value); setActive(value[0] ?? '') }
+    }).catch(e => { if (live) setError(readableError(e, t)) })
+    return () => { live = false }
+  }, [project.id, source.id, language])
+  const result = files?.filter(path => path.toLowerCase().includes(query.trim().toLowerCase())) ?? []
+  return <Modal wide title={t('浏览已保存的文件', 'Browse saved files')} onClose={onClose}>
+    {error && <Alert tone="bad">{error}</Alert>}
+    {!files && !error && <Spinner />}
+    {files && <div className="review-grid">
+      <div className="change-list">
+        <div className="change-filter"><label className="search"><Search size={15} />
+          <input type="search" value={query} onChange={e => { setQuery(e.target.value); setLimit(100) }}
+            aria-label={t('搜索文件', 'Search files')} placeholder={t('搜索文件', 'Search files')} />
+        </label></div>
+        <div className="change-scroll">
+          {!result.length && <p className="hint">{t('未找到文件', 'No files found')}</p>}
+          {result.slice(0, limit).map(path => <div key={path} className={'change-item ' + (active === path ? 'selected' : '')}>
+            <button onClick={() => setActive(path)} title={path}><span className="break" dir="ltr">{path}</span></button>
+          </div>)}
+          {result.length > limit && <button className="text-button" onClick={() => setLimit(limit + 100)}>{t('显示更多', 'Show more')}</button>}
+        </div>
+      </div>
+      {active && <FilePreview key={active} source={source} path={active} />}
+    </div>}
+  </Modal>
+}
+
+function SnapshotDetail({ item, onApplied }: { item: Snapshot; onApplied: () => void }) {
+  const { t, time, number } = useLanguage()
+  const { reason, exclusion } = useEventLabels()
+  const [mode, setMode] = useState<'compare' | 'browse' | null>(null)
+  const source: Comparison = { type: 'snapshot', id: item.id, at: item.at }
+  const git = item.git
+  return <article className="selected-save stack">
+    <div className="row between">
+      <div className="grow">
+        <h2>{reason(item.reason)}</h2>
+        <p className="hint">{time(item.at)}</p>
+      </div>
+      <button className="button primary" data-testid="compare-restore" onClick={() => setMode('compare')}>
+        <GitCompare size={17} />{t('比较与恢复', 'Compare & restore')}
+      </button>
+    </div>
+    <div className="saved-facts">
+      <div><strong>{number(item.files)}</strong><span>{t('已保存文件', 'Saved files')}</span></div>
+      <div><strong>{number(item.changes)}</strong><span>{t('文件变化', 'Changes')}</span></div>
+      <div><strong>{number(item.skipped)}</strong><span>{t('已跳过', 'Skipped')}</span></div>
+    </div>
+    {item.skipped > 0 && <details className="skip-summary">
+      <summary>{t('哪些内容没有记录？', 'What was skipped?')}</summary>
+      {Object.entries(item.skipped_reasons ?? {}).map(([key, value]) =>
+        <div className="row between hint" key={key}><span>{exclusion(key)}</span><strong>{number(value)}</strong></div>)}
+      <p className="hint">{t('跳过的项目无法通过此版本恢复。目录作为一项统计。', 'Skipped items cannot be recovered from this version. A skipped directory counts once.')}</p>
+    </details>}
+    <div>
+      <div className="row between wrap">
+        <h3>{t('变化文件', 'Changed files')}</h3>
+        <button type="button" className="text-button compact" onClick={() => setMode('browse')} disabled={!item.files}>
+          <Files size={15} />{t('浏览全部文件', 'Browse all files')}
+        </button>
+      </div>
+      {item.paths?.length ? <ul className="paths">
+        {item.paths.map(path => <li key={path}><FileCode2 size={15} /><span className="clip" title={path} dir="ltr">{path}</span></li>)}
+      </ul> : <p className="hint">{t('本次保存没有列出变化路径。', 'No changed paths were recorded for this save.')}</p>}
+      {(item.paths?.length ?? 0) < item.changes && <p className="hint">{t('仅列出部分路径。', 'Only a subset of paths is listed.')}</p>}
+    </div>
+    <div className="save-git">
+      <GitBranch size={16} />
+      <span>{git?.available
+        ? [git.branch || 'Git', git.head?.slice(0, 8), git.dirty === true ? t('有未提交变更', 'Uncommitted changes')
+          : git.dirty === false ? t('保护范围内无改动', 'Clean within coverage') : t('状态未知', 'Status unknown')].filter(Boolean).join(' · ')
+        : t('未取得 Git 状态', 'Git status unavailable')}</span>
+    </div>
+    {mode === 'compare' && <Changes source={source} onClose={() => setMode(null)} onApplied={() => { setMode(null); onApplied() }} />}
+    {mode === 'browse' && <FileBrowser source={source} onClose={() => setMode(null)} />}
+  </article>
+}
+
+function EventNote({ onClose, onSave }: { onClose: () => void; onSave: () => void }) {
+  const project = useProject()
+  const { t } = useLanguage()
+  const { event } = useEventLabels()
+  const [text, setText] = useState('')
+  const [kind, setKind] = useState<'note' | 'decision' | 'request'>('note')
+  const op = useOperation()
+  const add = () => op.run(async () => {
+    await api.note(project.id, text.trim(), kind)
+    onSave()
+  })
+  return <Modal title={t('记录工程事件', 'Record an event')} onClose={onClose} busy={op.busy} footer={<>
+    <button className="button" disabled={op.busy} onClick={onClose}>{t('取消', 'Cancel')}</button>
+    <button className="button primary" disabled={op.busy || !text.trim()} onClick={add} data-testid="event-save">{t('保存记录', 'Save event')}</button>
+  </>}>
+    <Select label={t('事件类型', 'Event type')} value={kind} onChange={value => setKind(value as typeof kind)}>
+      {['note','decision','request'].map(key => <option key={key} value={key}>{event(key)}</option>)}
+    </Select>
+    <textarea aria-label={t('记录内容', 'Event text')} rows={5} maxLength={4000} value={text} onChange={e => setText(e.target.value)} data-testid="event-text"
+      placeholder={t('补充需求、决策或尚未完成的工作。请勿输入密钥。', 'Record a requirement, decision or open item. Do not include secrets.')} />
+    {op.error && <Alert tone="bad">{op.error}</Alert>}
+  </Modal>
+}
+
+export function Timeline({ initialSnapshot }: { initialSnapshot?: string }) {
+  const project = useProject()
+  const { refresh, notify } = useApp()
+  const { t, language, time, number } = useLanguage()
+  const { reason, event } = useEventLabels()
+  const op = useOperation()
+  const [tab, setTab] = useState<'versions' | 'events'>('versions')
+  const [saves, setSaves] = useState<Snapshot[]>()
+  const [events, setEvents] = useState<RecordedEvent[]>()
+  const [selected, setSelected] = useState<Snapshot>()
+  const [noting, setNoting] = useState(false)
+  const [error, setError] = useState('')
+  const limit = 80
+  const [offset, setOffset] = useState(0)
+  const [revision, setRevision] = useState(0)
+  const versions = tab === 'versions'
+  const total = versions ? project.snapshots : project.events
+  function page(offset: number, nextTab: 'versions' | 'events' = tab) {
+    setSaves(undefined)
+    setEvents(undefined)
+    setSelected(undefined)
+    setTab(nextTab)
+    setOffset(offset)
+    setRevision(n => n + 1)
+  }
+  useEffect(() => {
+    let live = true
+    setError('')
+    const request = versions ? api.history(project.id, limit, offset).then(data => {
+      if (!live) return
+      setSaves(data)
+      const initial = revision === 0 ? data.find(s => s.id === initialSnapshot) : undefined
+      setSelected(previous => previous ?? initial ?? data[0])
+    }) : api.events(project.id, limit, offset).then(data => { if (live) setEvents(data) })
+    request.catch(e => { if (live) setError(readableError(e, t)) })
+    return () => { live = false }
+  }, [project.id, versions, offset, revision, language, offset ? 0 : total])
+  const current = selected
+  const capture = () => op.run(async () => {
+    const saved = await api.capture(project.id)
+    if (saved) { setOffset(0); setSelected(saved); setRevision(n => n + 1) }
+    else notify(t('文件与上次保存相同。', 'No changes since the last save.'))
+    await refresh()
+  })
+  const size = versions ? saves?.length : events?.length
+  const pagination = total > limit && <div className="pagination">
+    <button className="icon-button" onClick={() => page(offset - limit)} disabled={!offset}
+      aria-label={t('上一页', 'Previous page')}><ChevronLeft size={16} /></button>
+    <span>{number(Math.floor(offset / limit) + 1)} / {number(Math.ceil(total / limit))}</span>
+    <button className="icon-button" onClick={() => page(offset + limit)} disabled={offset + limit >= total}
+      aria-label={t('下一页', 'Next page')}><ChevronRight size={16} /></button>
+  </div>
+
+  return <div className="stack timeline">
+    <div className="row between wrap">
+      <div className="switch-tabs">
+        <button aria-pressed={versions} onClick={() => !versions && page(0, 'versions')}>{t('工程版本', 'Versions')} · {number(project.snapshots)}</button>
+        <button aria-pressed={!versions} onClick={() => versions && page(0, 'events')} data-testid="timeline-events">{t('工程事件', 'Events')} · {number(project.events)}</button>
+      </div>
+      {pagination}
+      {versions ? <button className="button" onClick={capture} disabled={op.busy}>
+        {op.busy ? <Spinner /> : <Camera size={16} />}{t('保存版本', 'Save version')}
+      </button> : <button className="button" onClick={() => setNoting(true)} data-testid="event-add"><Plus size={16} />{t('添加记录', 'Add event')}</button>}
+    </div>
+    {(error || op.error) && <Alert tone="bad">{error || op.error}</Alert>}
+    {size === undefined && !error && <Spinner />}
+    {versions && current && <div className="card timeline-master">
+      <aside className="save-list">
+        {saves?.map(item => <button key={item.id} aria-pressed={current.id === item.id}
+          onClick={() => setSelected(item)} data-testid="snapshot">
+          <span className="save-dot" />
+          <span className="grow">
+            <strong>{reason(item.reason)}</strong>
+            <span className="save-time">{time(item.at)}</span>
+            <span className="hint">{t(`${number(item.changes)} 项变化`, `${number(item.changes)} changes`)}</span>
+          </span>
+          <ChevronRight size={15} />
+        </button>)}
+      </aside>
+      <SnapshotDetail item={current} key={current.id} onApplied={() => page(0)} />
+    </div>}
+    {!versions && events && events.length > 0 && <section className="card events">
+      {events.map(item => <article key={item.id} className="event">
+        <div className="event-icon">{item.kind === 'test' ? <ListChecks size={16} /> : <NotebookPen size={16} />}</div>
+        <div className="grow">
+          <div className="row wrap"><strong>{event(item.kind)}</strong><time>{time(item.at)}</time></div>
+          <pre>{item.text}</pre>
+          {item.source && <div className="hint break">{item.source}</div>}
+        </div>
+      </article>)}
+    </section>}
+    {size === 0 && !error && <div className="card"><Empty icon={versions ? Clock3 : NotebookPen}
+      title={versions ? t('还没有工程版本', 'No versions yet') : t('还没有工程事件', 'No events yet')}>
+      {versions ? t('保存文件变化后，版本时间线将从这里开始。', 'The timeline begins with the first saved version.')
+        : t('手动记录事件，或在“恢复与交接”中关联已授权的会话。', 'Add an event or link a session in Recovery & handoff.')}
+    </Empty></div>}
+    {noting && <EventNote onClose={() => setNoting(false)} onSave={() => {
+      setNoting(false)
+      page(0)
+      void refresh()
+    }} />}
+  </div>
+}
+
