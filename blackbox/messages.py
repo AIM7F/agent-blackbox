@@ -28,6 +28,7 @@ MESSAGES = {
     "linked_folder": ("请直接选择原始文件夹，避开链接和挂载点。", "Select the original folder, outside links and junctions."),
     "broad_folder": ("请选择具体的工程文件夹。磁盘根目录和个人目录范围过大。", "Choose the project folder itself, below your home or drive root."),
     "overlap": ("工程、账号目录和保护库需要分开存放。请选择其他文件夹。", "Choose a folder separate from the archive and account directories."),
+    "project_overlap": ("这个文件夹与已登记的工程存在上下级关系。请选择独立的工程目录。已有记录仍可查看，也可从时间线另存到独立目录。", "This folder is inside or contains another registered project. Choose a separate folder. Saved versions remain available and can be copied out from the timeline."),
     "root_changed": ("原工程已移走或被替换。可在时间线中另存已保护的版本，或将新位置添加为独立工程。", "The project moved or was replaced. Save a new copy from Timeline or add the new location separately."),
     "unknown_project": ("找不到此工程，请重新选择。", "Select an existing project."),
     "paused": ("请先继续保护这个工程。", "Resume protection for this project first."),

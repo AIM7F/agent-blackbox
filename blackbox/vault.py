@@ -251,7 +251,7 @@ def _candidates(root: Path, rules: IgnoreRules, result: _Scan) -> Iterator[tuple
                     raise ValueError("Project exceeds the entry limit. Exclude generated directories.")
                 relative = prefix + item.name
                 try:
-                    rules.check(relative)
+                    rules.check_entry(relative)
                     name_key = path_key(relative)
                     if name_key in seen:
                         raise ValueError("File names differ only in case or Unicode normalization.")
@@ -260,6 +260,7 @@ def _candidates(root: Path, rules: IgnoreRules, result: _Scan) -> Iterator[tuple
                     if is_link(info):
                         raise Excluded("link_or_special")
                     if stat.S_ISDIR(info.st_mode):
+                        rules.check_directory(folder / item.name)
                         result.directories.append(relative)
                         directory_stack.append((folder / item.name, relative + "/"))
                         continue
@@ -344,6 +345,7 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
     if budget:
         budget.reserve(256 * len(cache))
         db.executemany("DELETE FROM cache WHERE path=?", ((p,) for p in cache))
+    rules.verify_directories()
     if IgnoreRules(root).fingerprint != rules.fingerprint:
         raise ValueError("The project exclusion rules changed. Retry the operation.")
     return result
@@ -441,10 +443,13 @@ class Vault:
             if budget.estimate:
                 budget.verify()
             return None
+        # End the old version interval, but don't label newly excluded paths
+        # as deletions or publish their names in new handoff summaries.
+        visible = [path for path in changed if not current.blocked(path)]
         metadata = {
             "id": uuid.uuid4().hex, "at": _utc(), "reason": redact(reason)[:80],
-            "files": len(current.files), "changes": len(changed), "paths": changed[:40],
-            "paths_omitted": max(len(changed) - 40, 0), "bytes": current.size,
+            "files": len(current.files), "changes": len(visible), "paths": visible[:40],
+            "paths_omitted": max(len(visible) - 40, 0), "bytes": current.size,
             "directories": len(current.directories), "skipped": sum(current.skipped.values()),
             "skipped_reasons": dict(current.skipped),
             "git": git_status(self.root, self.data, rules, git, current.blocked),
@@ -656,8 +661,10 @@ class Vault:
                 if index % 128 == 0 or checked >= _SPACE_MARGIN:
                     available_space(self.root, target_space)
                     checked = 0
-                if IgnoreRules(self.root).fingerprint != rules.fingerprint:
+                current_rules = IgnoreRules(self.root)
+                if current_rules.fingerprint != rules.fingerprint:
                     raise ValueError("Exclusions changed during the file operation.")
+                current_rules.check(op["path"])
                 self._files.write(op["path"], raw, op["before"], op["new_mode"], op["nonce"])
                 if raw is not None:
                     target_space -= len(raw)

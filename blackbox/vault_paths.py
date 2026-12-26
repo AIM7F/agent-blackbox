@@ -276,6 +276,7 @@ class IgnoreRules:
     def __init__(self, root: Path):
         check_project_root(root)
         self.root = root
+        self._children: dict[Path, str] = {}
         try:
             raw, _ = read_regular(root / ".blackboxignore", MAX_IGNORE_BYTES)
         except FileNotFoundError:
@@ -308,9 +309,46 @@ class IgnoreRules:
                     return True
         return False
 
-    def check(self, relative: str) -> str:
+    def check_entry(self, relative: str) -> str:
+        """For a scanner already inside a checked directory."""
         validate_path(relative)
         if self.excludes(relative):
             raise Excluded("ignored")
         check_portable_tree(self.root, relative)
+        return relative
+
+    def check_directory(self, directory: Path, *, refresh: bool = False) -> None:
+        """Another project's policy marks a boundary. Never open it or copy its subtree."""
+        info = directory.lstat()
+        if is_link(info) or not stat.S_ISDIR(info.st_mode):
+            raise Excluded("link_or_special")
+        version = stamp(info)
+        if not refresh and self._children.get(directory) == version:
+            return
+        # Check names, including dangling links and case variants, before opening
+        # a single child file. Do not interpret the other project's rules.
+        with os.scandir(directory) as entries:
+            for count, entry in enumerate(entries, 1):
+                if entry.name.casefold().rstrip(" .") == ".blackboxignore":
+                    raise Excluded("ignored")
+                if count > MAX_ENTRIES:
+                    raise ValueError("Project exceeds the entry limit. Exclude generated directories.")
+        self._children[directory] = version
+
+    def verify_directories(self) -> None:
+        # Parents were checked first. A new marker or redirected directory
+        # during a scan invalidates the whole pending capture.
+        for directory in self._children:
+            self.check_directory(directory, refresh=True)
+
+    def check(self, relative: str) -> str:
+        """Guard individual previews, writes and work from older snapshots, too."""
+        self.check_entry(relative)
+        folder = self.root
+        for part in relative.split("/")[:-1]:
+            folder /= part
+            try:
+                self.check_directory(folder)
+            except FileNotFoundError:
+                break
         return relative

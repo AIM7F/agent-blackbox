@@ -15,6 +15,7 @@ from .observer import DirectoryObserver
 from .privacy import is_sensitive_path, redact
 from .storage import Registry, dump, fresh_id, local_folder, overlaps, utc
 from .vault import Vault
+from .vault_paths import path_key
 
 AGENTS = ("codex", "claude", "gemini", "antigravity")
 FIELDS = ("goal", "constraints", "architecture", "notes", "next_steps")
@@ -33,6 +34,22 @@ def checked_text(value, limit=16000, *, required=False) -> str:
 
 def identity(folder: Path) -> str:
     return os.path.normcase(str(folder.resolve()))
+
+
+def _scope_parts(folder: Path) -> tuple[str, ...]:
+    """Compare registered names offline, including Windows case and Unicode aliases."""
+    return tuple(path_key(part).upper() for part in folder.parts)
+
+
+def _separate_projects(folder: Path, registered, *, adding=False) -> None:
+    """Existing children remain usable. An older, broader parent is history-only."""
+    selected = _scope_parts(folder)
+    for row in registered:
+        existing = _scope_parts(Path(row["root"]))
+        if selected == existing:
+            continue  # Same checkout in explicitly chosen, independent account scopes.
+        if existing[:len(selected)] == selected or adding and selected[:len(existing)] == existing:
+            raise ValueError("project_overlap")
 
 
 def config_directory(agent: str, profile: str | None) -> Path:
@@ -102,10 +119,14 @@ class Projects:
                     self._stop_observing(key)
                     self._last_errors[key] = time.monotonic() + 8
                     code = code_for(exc)
-                    if code not in {"pending_recovery", "root_changed", "storage", "storage_full", "profile_changed"}:
+                    if code not in {"pending_recovery", "root_changed", "storage", "storage_full",
+                                    "profile_changed", "project_overlap"}:
                         code = "protection"
                     try:
-                        self.db.execute("UPDATE projects SET error=? WHERE id=?", (code, key))
+                        if code == "project_overlap":
+                            self.db.execute("UPDATE projects SET error=?,active=0 WHERE id=?", (code, key))
+                        else:
+                            self.db.execute("UPDATE projects SET error=? WHERE id=?", (code, key))
                     except sqlite3.Error:
                         pass
                 finally:
@@ -178,6 +199,9 @@ class Projects:
         self.db.execute("DELETE FROM profiles WHERE agent=? AND folder=?", (agent, profile))
 
     def root(self, row) -> Path:
+        # Include archived/offline projects. Never touch their folders to check
+        # ownership. This gate also covers dispatch and resuming old workspaces.
+        _separate_projects(Path(row["root"]), self.db.rows("SELECT DISTINCT root FROM projects"))
         try:
             root = local_folder(row["root"], project=True)
             info = root.stat()
@@ -264,6 +288,10 @@ class Projects:
         account = folder_identity(config_directory(agent, selected["profile"]))
         with self.lock(key):
             with self.db.transaction() as conn:
+                # Serialize the scope check with registration. No observer, vault
+                # or snapshot is created when the user selects a nested project.
+                roots = conn.execute("SELECT DISTINCT root FROM projects").fetchall()
+                _separate_projects(folder, roots, adding=True)
                 conn.execute(
                     "INSERT INTO projects(id,root,root_key,root_device,root_number,agent,profile,profile_key,"
                     "profile_label,active,created,fields) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)",
