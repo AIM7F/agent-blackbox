@@ -483,3 +483,106 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(adapters.profile_home("codex"), target)
             self.assertEqual(adapters.session_directory("codex", self.project), target / "sessions")
         self.assertFalse(target.exists())
+
+
+class LaunchTargetTests(unittest.TestCase):
+    """Only synthetic file names. No host discovery, real links, CLI execution or account access."""
+
+    def setUp(self):
+        self.base = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.bin = self.base / "bin"
+        self.bin.mkdir()
+        self.redirects = {}
+        resolve = Path.resolve
+
+        def redirected(path, *args, **kwargs):
+            return self.redirects[path] if path in self.redirects else resolve(path, *args, **kwargs)
+
+        self.enterContext(patch.object(Path, "resolve", redirected))
+        self.enterContext(patch.object(_launch, "_locations", return_value=[self.bin]))
+        self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("no agent launches")))
+
+    def alias(self, name, target):
+        candidate = self.bin / name
+        candidate.parent.mkdir(parents=True, exist_ok=True)
+        candidate.touch()
+        candidate.chmod(0o755)
+        self.redirects[candidate] = self.base / "resolved" / target
+        return str(candidate)
+
+    def test_cross_tool_native_targets_are_skipped_for_discovery_and_dispatch(self):
+        suffix = ".exe" if os.name == "nt" else ""
+        for name, provider, target in (
+            ("codex", "codex", "ClAuDe.ExE"),
+            ("codex", "codex", "claude-code-2.1.0.exe"),
+            ("codex", "codex", "node.exe"),
+            ("gemini", "gemini", "agy-v1.6.4"),
+            ("agy", "antigravity", "codex-0.134.0.exe"),
+            ("agy", "antigravity", "claude/versions/2.1.0"),
+            ("claude", "claude", "gemini-cli.exe"),
+            ("claude", "claude", "node_modules/@google/gemini-cli/dist/index.js"),
+        ):
+            with self.subTest(target=target):
+                self.alias(name + suffix, target)
+                found = next(p for p in adapters.detect() if p["id"] == provider)
+                self.assertFalse(found["available"])
+                self.assertIsNone(found["path"])
+                with self.assertRaisesRegex(ValueError, "agent_unavailable"):
+                    _launch._resolve(provider)
+
+    def test_same_tool_and_versioned_install_targets_remain_available(self):
+        suffix = ".exe" if os.name == "nt" else ""
+        for name, provider, target in (
+            ("codex", "codex", "v0.130.0/CODEX.exe"),
+            ("codex", "codex", "codex-v0.130.0-win32-x64.exe"),
+            ("claude", "claude", "claude/versions/2.1.0"),
+            ("claude", "claude", "2.1.0"),
+            ("agy", "antigravity", "Antigravity-CLI-v1.6.4.exe"),
+            ("gemini", "gemini", "node_modules/@google/gemini-cli/dist/index.js"),
+        ):
+            with self.subTest(target=target):
+                alias = self.alias(name + suffix, target)
+                self.assertEqual(_launch._resolve(provider), [alias])
+
+    def test_jobs_and_resumes_skip_an_alias_and_accept_a_later_valid_install(self):
+        name = "codex.exe" if os.name == "nt" else "codex"
+        self.alias(name, "claude/versions/2.1.0")
+        root = self.base / "project"
+        profile = self.base / "profile"
+        root.mkdir()
+        profile.mkdir()
+        sid = str(uuid4())
+        builders = (
+            lambda: adapters.build_job("codex", root, "fixture", profile),
+            lambda: adapters.build_resume("codex", root, sid, profile),
+        )
+        for build in builders:
+            with self.assertRaisesRegex(ValueError, "agent_unavailable"):
+                build()
+        valid = self.base / "second" / name
+        valid.parent.mkdir()
+        valid.touch()
+        valid.chmod(0o755)
+        with patch.object(_launch, "_locations", return_value=[self.bin, valid.parent]):
+            for build in builders:
+                self.assertEqual(build()["argv"][0], str(valid))
+
+    @unittest.skipUnless(os.name == "nt", "Windows npm entrypoints")
+    def test_node_and_javascript_targets_cannot_cross_providers(self):
+        for provider, wrong in (
+            ("codex", "node_modules/@anthropic-ai/claude-code/cli.js"),
+            ("gemini", "node_modules/@openai/codex/bin/codex.js"),
+            ("claude", "node_modules/@google/gemini-cli@1.2.3/dist/index.js"),
+        ):
+            with self.subTest(provider=provider):
+                entry = "node_modules/" + _launch._NPM_ENTRY[provider]
+                self.alias("node.exe", "node-v22.0.1.exe")
+                self.alias(entry, "store/packages/" + wrong)
+                with self.assertRaisesRegex(ValueError, "agent_unavailable"):
+                    _launch._resolve(provider)
+                script = self.alias(entry, "store/2.0.1/" + entry)
+                self.alias("node.exe", "claude.exe")
+                with self.assertRaisesRegex(ValueError, "agent_unavailable"):
+                    _launch._resolve(provider)
+                node = self.alias("node.exe", "node-v22.0.1.exe")
+                self.assertEqual(_launch._resolve(provider), [node, script])

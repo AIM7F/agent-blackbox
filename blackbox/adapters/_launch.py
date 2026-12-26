@@ -18,6 +18,8 @@ _NPM_ENTRY = {
     "claude": "@anthropic-ai/claude-code/cli.js",
     "gemini": "@google/gemini-cli/dist/index.js",
 }
+_PACKAGES = {tuple(entry.split("/")[:2]): agent for agent, entry in _NPM_ENTRY.items()}
+_TOOL_NAMES = {agent: agent for agent in NAMES} | {"agy": "antigravity", "node": "node", "nodejs": "node"}
 _DEFAULT_HOME = {"codex": ".codex", "claude": ".claude", "gemini": ""}
 
 
@@ -73,7 +75,27 @@ def _inside(path: Path, root: Path | None) -> bool:
     return root is not None and (path == root or path.is_relative_to(root))
 
 
-def _executable(path: Path, root: Path | None, *, script: bool = False) -> bool:
+def _matches_target(resolved: Path, expected: str) -> bool:
+    """Reject recognizable cross-tool aliases without authenticating arbitrary binaries."""
+    parts = tuple(part.casefold() for part in resolved.parts)
+    name = parts[-1]
+    # Some native launchers link directly to an extensionless version number.
+    if len(parts) >= 3 and parts[-2] == "versions" and re.match(r"v?[0-9]", name):
+        name = parts[-3].lstrip(".")
+    tool = _TOOL_NAMES.get(re.split(r"[._@+-]", name, maxsplit=1)[0])
+    if tool and tool != expected:
+        return False
+    if not tool or resolved.suffix.casefold() in {".js", ".cjs", ".mjs"}:
+        # cli.js and index.js are ambiguous. Match the innermost known npm
+        # package, including versioned store layouts and directory links.
+        for i in range(len(parts) - 2, 0, -1):
+            package = _PACKAGES.get((parts[i - 1], parts[i].partition("@")[0]))
+            if package:
+                return package == expected
+    return True
+
+
+def _executable(path: Path, root: Path | None, expected: str, *, script: bool = False) -> bool:
     try:
         if not local_path(path) or _inside(path, root) or not path.is_file():
             return False
@@ -81,6 +103,7 @@ def _executable(path: Path, root: Path | None, *, script: bool = False) -> bool:
         return (
             local_path(resolved)
             and not _inside(resolved, root)
+            and _matches_target(resolved, expected)
             and (script or os.access(path, os.X_OK))
         )
     except (OSError, ValueError):
@@ -96,16 +119,16 @@ def _resolve(agent: str, root: Path | None = None) -> list[str]:
     ))
     for place in locations:
         program = place / (executable + ".exe" if os.name == "nt" else executable)
-        if _executable(program, root):
+        if _executable(program, root, agent):
             return [str(program)]
     if os.name == "nt" and agent in _NPM_ENTRY:
         # npm.cmd interpolates arguments into cmd.exe. Launch the known package entry
         # with Node directly, without parsing or executing any .cmd/.ps1 wrapper.
-        node = next((p / "node.exe" for p in locations if _executable(p / "node.exe", root)), None)
+        node = next((p / "node.exe" for p in locations if _executable(p / "node.exe", root, "node")), None)
         if node:
             for place in locations:
                 entry = place / "node_modules" / _NPM_ENTRY[agent]
-                if _executable(entry, root, script=True):
+                if _executable(entry, root, agent, script=True):
                     return [str(node), str(entry)]
     raise ValueError("agent_unavailable")
 
