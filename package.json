@@ -16,7 +16,7 @@
     "acceptance": "python acceptance/run.py",
     "prepare:runtime": "python scripts/runtime.py",
     "portable": "python scripts/portable.py",
-    "build": "npm run typecheck && npm run ui && npm run prepare:runtime && electron-builder --win nsis --x64 --publish never",
+    "build": "npm run typecheck && install-electron && npm run ui && npm run prepare:runtime && electron-builder --win nsis --x64 --publish never",
     "test:desktop": "node acceptance/desktop.cjs"
   },
   "devDependencies": {

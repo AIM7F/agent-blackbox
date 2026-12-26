@@ -415,7 +415,9 @@ def review(archive, report):
     report["desktop_sha256"] = digest(desktop)
     for binary in (desktop, setup):
         check_version(binary, version)
-    require(code_hash(desktop) == code_hash(MODULES / "electron/dist/electron.exe"),
+    reference_binary = MODULES / "electron/dist/electron.exe"
+    require(reference_binary.is_file(), "run npm run build to prepare the locked Electron reference binary")
+    require(code_hash(desktop) == code_hash(reference_binary),
             "desktop executable code differs from Electron")
     issues = []
     for key, test, args in (
