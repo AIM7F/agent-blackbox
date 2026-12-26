@@ -2,7 +2,6 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
-import json
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 import zlib
@@ -88,6 +88,19 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(new["changes"], 1)
         self.assertEqual(self.vault.manifest(new["id"])["same.txt"], sha(b"bbbb"))
 
+    def test_history_pagination_and_invalid_pages(self):
+        snapshots = []
+        for value in "abcde":
+            self.write("page.py", value.encode())
+            snapshots.append(self.vault.capture())
+        self.assertEqual(self.vault.history(2, offset=0), snapshots[::-1][:2])
+        self.assertEqual(self.vault.history(2, offset=2), snapshots[::-1][2:4])
+        self.assertEqual(self.vault.history(2, offset=4), snapshots[:1])
+        self.assertEqual(self.vault.history(2, offset=5), [])
+        for limit, offset in ((-1, 0), (1001, 0), (False, 0), (50, -1), (50, 2**64), (50, "1")):
+            with self.assertRaises(ValueError):
+                self.vault.history(limit, offset)
+
     def test_add_modify_delete_preview_restore_and_undo(self):
         original = self.write("docs/原稿.md", "起點\r\n".encode("utf-16"))
         self.write("main.py", b"one\r\n")
@@ -164,6 +177,29 @@ class ProjectTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.vault.apply_changes({"write.py": b"secret=" + marker}, {"write.py": None})
         self.assertFalse((self.root / "write.py").exists())
+
+    def test_preview_is_bounded_without_clipping_restore(self):
+        data = b"a" * 180_000
+        path = self.write("long.txt", data)
+        initial = self.vault.capture()
+        path.write_bytes(b"short")
+        preview = self.vault.preview(initial["id"], "long.txt")
+        self.assertTrue(preview["truncated"])
+        self.assertLess(len(preview["after"]), len(data))
+        self.assertEqual(preview["after_hash"], sha(data))
+        self.restore(initial)
+        self.assertEqual(path.read_bytes(), data)
+
+    def test_scan_limit_failure_does_not_save_partial_state(self):
+        self.write("simple.txt", b"before")
+        before = self.vault.capture()
+        self.write("simple.txt", b"after")
+        self.write("another.txt", b"additional")
+        with patch("blackbox.vault.MAX_ENTRIES", 1), self.assertRaises(ValueError):
+            self.vault.capture()
+        self.assertEqual(self.vault.history(), [before])
+        self.assertEqual(self.db().execute("SELECT count(*) FROM blocks").fetchone()[0], 1)
+        self.assertEqual(self.vault.capture()["changes"], 2)
 
     def test_excluded_bytes_never_become_implicit_deletions(self):
         target = self.write("src/runtime.cfg", b"secret=value123")
@@ -279,6 +315,64 @@ class ProjectTest(unittest.TestCase):
             captures = list(pool.map(lambda _: Vault(self.root, self.store).capture(), range(8)))
         self.assertEqual(sum(s is not None for s in captures), 1)
         self.assertEqual(len(self.vault.history()), 1)
+
+    def test_another_profile_cannot_capture_half_an_application(self):
+        self.write("a", b"old")
+        self.write("b", b"old")
+        other = Vault(self.root, self.base / "other profile")
+        other.capture()
+        proceed = threading.Event()
+        half_written = threading.Event()
+        other_waiting = threading.Event()
+        real_write = ProjectFiles.write
+
+        def slow_write(files, path, *args):
+            real_write(files, path, *args)
+            if path == "a":
+                half_written.set()
+                self.assertTrue(proceed.wait(5))
+
+        def concurrent_reader():
+            other_waiting.set()
+            return other.capture()
+
+        with ThreadPoolExecutor(max_workers=2) as pool, patch.object(ProjectFiles, "write", slow_write):
+            change = pool.submit(self.vault.apply_changes, {"a": b"new", "b": b"new"},
+                                 {"a": sha(b"old"), "b": sha(b"old")})
+            self.assertTrue(half_written.wait(5))
+            reader = pool.submit(concurrent_reader)
+            try:
+                self.assertTrue(other_waiting.wait(5))
+                self.assertFalse(reader.done())
+            finally:
+                proceed.set()
+            self.assertEqual(change.result(timeout=5)["restored"], 2)
+            snapshot = reader.result(timeout=5)
+        self.assertEqual(snapshot["changes"], 2)
+        self.assertNotEqual(self.vault.history()[0]["id"], snapshot["id"])
+        self.assertEqual(other.manifest(snapshot["id"]), {"a": sha(b"new"), "b": sha(b"new")})
+
+    def test_post_write_capture_failure_restores_all_before_images(self):
+        self.write("main", b"base")
+        self.write("remove", b"base")
+        real_capture = self.vault._capture
+
+        def error_after_changes(db, reason, force):
+            record = real_capture(db, reason, force)
+            if reason == "merge":
+                raise sqlite3.OperationalError("simulated commit failure")
+            return record
+
+        with patch.object(self.vault, "_capture", error_after_changes), self.assertRaises(sqlite3.OperationalError):
+            self.vault.apply_changes(
+                {"main": b"new", "remove": None, "dir/new": b"added"},
+                {"main": sha(b"base"), "remove": sha(b"base"), "dir/new": None},
+            )
+        self.assertEqual((self.root / "main").read_bytes(), b"base")
+        self.assertEqual((self.root / "remove").read_bytes(), b"base")
+        self.assertFalse((self.root / "dir").exists())
+        self.assertEqual(len(self.vault.history()), 1)
+        self.assertFalse(self.vault.status()["pending_recovery"])
 
     def test_partial_failure_rolls_back_new_and_existing_files(self):
         self.write("a", b"original")

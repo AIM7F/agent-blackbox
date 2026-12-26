@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -142,15 +143,19 @@ class _Scan:
         parts = path.split("/")
         return any(path_key("/".join(parts[:n])) in self.excluded for n in range(1, len(parts) + 1))
 
+    def skip(self, path: str, reason: str) -> None:
+        self.skipped[reason] += 1
+        self.excluded.add(path_key(path))
 
-def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
-          *, save: bool, force: bool) -> _Scan:
-    cache = {}
-    if save:
-        cache = {p: (s, key, mode, skip, at) for p, s, key, mode, skip, at in db.execute(
-            "SELECT path,stamp,digest,mode,exclusion,verified_at FROM cache")}
-    now = int(time.time())
-    result = _Scan()
+    def add(self, path: str, key: str, mode: int, size: int) -> None:
+        self.size += size
+        if self.size > MAX_PROJECT_BYTES:
+            raise ValueError("Source exceeds the project size limit. Exclude generated files.")
+        self.files[path] = (key, mode)
+
+
+def _candidates(root: Path, rules: IgnoreRules, result: _Scan) -> Iterator[tuple[str, Path, os.stat_result]]:
+    """Reject excluded paths and unsafe file types before scheduling any reads."""
     directory_stack = [(root, "")]
     device = directory_identity(root)[0]
     seen: set[str] = set()
@@ -187,38 +192,71 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
                     if os.name == "nt":
                         info = path.lstat()
                         check_regular(info)
-                    signature = stamp(info)
-                    prior = cache.pop(relative, None)
-                    # NTFS creation time can survive an in-place edit. Spread
-                    # full-byte rechecks over 2–4 minutes, even with a constant
-                    # size and manually restored modification time.
-                    ttl = 120 + zlib.crc32(relative.encode()) % 120
-                    if prior and not force and signature == prior[0] and 0 <= now - prior[4] < ttl:
-                        _, key, mode, exclusion, _ = prior
-                    else:
-                        raw, info = read_regular(path)
-                        signature = stamp(info)
-                        mode = info.st_mode & 0o777
-                        key, exclusion = digest(raw), None
-                        if force or not prior or key != prior[1]:
-                            try:
-                                decode_source(raw)
-                            except Excluded as exc:
-                                key, exclusion = None, exc.reason
-                        if save and key and not db.execute("SELECT 1 FROM blocks WHERE digest=?", (key,)).fetchone():
-                            db.execute("INSERT INTO blocks VALUES(?,?,?)", (key, len(raw), zlib.compress(raw, 3)))
-                        if save:
-                            db.execute("INSERT OR REPLACE INTO cache VALUES(?,?,?,?,?,?)",
-                                       (relative, signature, key, mode, exclusion, now))
-                    if exclusion:
-                        raise Excluded(exclusion)
-                    result.size += info.st_size
-                    if result.size > MAX_PROJECT_BYTES:
-                        raise ValueError("Source exceeds the project size limit. Exclude generated files.")
-                    result.files[relative] = (key, mode)
+                    yield relative, path, info
                 except Excluded as exc:
-                    result.skipped[exc.reason] += 1
-                    result.excluded.add(path_key(relative))
+                    result.skip(relative, exc.reason)
+
+
+def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
+          *, save: bool, force: bool) -> _Scan:
+    cache = {}
+    if save:
+        cache = {p: (s, key, mode, skip, at) for p, s, key, mode, skip, at in db.execute(
+            "SELECT path,stamp,digest,mode,exclusion,verified_at FROM cache")}
+    now = int(time.time())
+    result = _Scan()
+    pending = deque()
+    queued_bytes = 0
+
+    def consume() -> None:
+        nonlocal queued_bytes
+        relative, prior, size, job = pending.popleft()
+        queued_bytes -= size
+        try:
+            raw, info = job.result()
+        except Excluded as exc:
+            result.skip(relative, exc.reason)
+            if save:
+                db.execute("DELETE FROM cache WHERE path=?", (relative,))
+            return
+        mode = info.st_mode & 0o777
+        key, exclusion = digest(raw), None
+        if force or not prior or key != prior[1]:
+            try:
+                decode_source(raw)
+            except Excluded as exc:
+                key, exclusion = None, exc.reason
+        if exclusion:
+            result.skip(relative, exclusion)
+        else:
+            result.add(relative, key, mode, info.st_size)
+        if save:
+            if key and not db.execute("SELECT 1 FROM blocks WHERE digest=?", (key,)).fetchone():
+                db.execute("INSERT INTO blocks VALUES(?,?,?)", (key, len(raw), zlib.compress(raw, 3)))
+            db.execute("INSERT OR REPLACE INTO cache VALUES(?,?,?,?,?,?)",
+                       (relative, stamp(info), key, mode, exclusion, now))
+
+    # Cold Windows opens can block for milliseconds. Keep a small amount of I/O
+    # in flight while one owner validates content and writes the transaction.
+    with ThreadPoolExecutor(max_workers=6, thread_name_prefix="source-read") as pool:
+        for relative, path, info in _candidates(root, rules, result):
+            prior = cache.pop(relative, None)
+            # NTFS creation time can survive an in-place edit. Stagger byte
+            # rechecks even when size and modification time were preserved.
+            ttl = 120 + zlib.crc32(relative.encode()) % 120
+            if prior and not force and stamp(info) == prior[0] and 0 <= now - prior[4] < ttl:
+                _, key, mode, exclusion, _ = prior
+                if exclusion:
+                    result.skip(relative, exclusion)
+                else:
+                    result.add(relative, key, mode, info.st_size)
+                continue
+            while pending and (len(pending) >= 12 or queued_bytes + info.st_size > 8 * 1024 * 1024):
+                consume()
+            pending.append((relative, prior, info.st_size, pool.submit(read_regular, path)))
+            queued_bytes += info.st_size
+        while pending:
+            consume()
     if save:
         db.executemany("DELETE FROM cache WHERE path=?", ((p,) for p in cache))
     if IgnoreRules(root).fingerprint != rules.fingerprint:
@@ -332,10 +370,13 @@ class Vault:
         db.execute("INSERT OR REPLACE INTO metadata VALUES('scan',?)", (signature,))
         return metadata
 
-    def history(self, limit: int = 100) -> list[dict]:
+    def history(self, limit: int = 100, offset: int = 0) -> list[dict]:
+        if (type(limit) is not int or not 0 <= limit <= 1000
+                or type(offset) is not int or not 0 <= offset <= 2**63 - 1):
+            raise ValueError("Invalid history page.")
         with self._open() as db:
             return [json.loads(row[0]) for row in db.execute(
-                "SELECT detail FROM snapshots ORDER BY seq DESC LIMIT ?", (max(0, min(limit, 1000)),))]
+                "SELECT detail FROM snapshots ORDER BY seq DESC LIMIT ? OFFSET ?", (limit, offset))]
 
     def manifest(self, snapshot_id: str) -> dict[str, str]:
         if not snapshot_id:
