@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 const { pathToFileURL, fileURLToPath } = require('node:url')
 const crypto = require('node:crypto')
-const { ServiceBridge, serviceEnvironment } = require('./bridge.cjs')
+const { ServiceBridge, serviceEnvironment, instanceGuard } = require('./bridge.cjs')
 
 const root = app.getAppPath()
 const uiDir = path.join(root, 'out', 'ui')
@@ -327,7 +327,7 @@ function initialize() {
   })
   main.on('closed', () => { main = null; if (!quitting) app.quit() })
   main.once('ready-to-show', () => {
-    if (!process.argv.includes('--background') || !tray || !trayEnabled) showWindow()
+    if (!activation.ready() && (!process.argv.includes('--background') || !tray || !trayEnabled)) showWindow()
   })
   ipcMain.handle('blackbox:request', async (event, method, params) => {
     if (!main || event.sender !== main.webContents || event.senderFrame !== main.webContents.mainFrame ||
@@ -339,10 +339,23 @@ function initialize() {
   main.loadFile(path.join(uiDir, 'index.html'))
 }
 
-if (!app.requestSingleInstanceLock()) {
+const activation = instanceGuard({
+  show: showWindow,
+  warn: () => {
+    if (quitting || !main || main.isDestroyed()) return
+    return dialog.showMessageBox(main, {
+      type: 'warning', title: 'Agent Blackbox',
+      message: translate('此窗口仍使用原本的代理和环境。请从托盘完全退出后再打开，以使用新环境。',
+        'This window still uses its original proxy and environment. Quit from the system tray and reopen to use the new environment.')
+    })
+  }
+})
+if (!app.requestSingleInstanceLock(activation.data)) {
   app.quit()
 } else {
-  app.on('second-instance', showWindow)
+  app.on('second-instance', (_event, _argv, _cwd, data) => {
+    if (!quitting) activation.activate(data)
+  })
   app.on('activate', showWindow)
   app.on('before-quit', event => {
     if (readyToQuit || !bridge) return

@@ -1,11 +1,12 @@
 'use strict'
 
 const { spawn } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const path = require('node:path')
 
 // Inherit only paths, locale and transport settings required by the existing CLI.
 // Do not forward API credentials, user shell startup logic or Python injection flags.
-function serviceEnvironment(bootstrap = false) {
+function serviceEnvironment(bootstrap = false, source = process.env) {
   const env = {}
   const keys = [
     'PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'SYSTEMDRIVE',
@@ -18,9 +19,42 @@ function serviceEnvironment(bootstrap = false) {
   ]
   for (const key of keys) {
     if (bootstrap && !['SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'LANG', 'LANGUAGE', 'TZ'].includes(key)) continue
-    if (process.env[key] !== undefined) env[key] = process.env[key]
+    if (source[key] !== undefined) env[key] = source[key]
   }
   return env
+}
+
+// Electron's second-instance event cannot replace the running service's
+// environment. Only compare a digest in the main processes, never proxy values.
+function instanceGuard({ show, warn, source = process.env, now = () => performance.now() }) {
+  const data = {}
+  try {
+    data.context = createHash('sha256').update(JSON.stringify(serviceEnvironment(false, source))).digest('hex')
+  } catch { /* An unavailable digest always requests a warning. */ }
+  let ready = false, pending = false, changed = false, open = false, nextWarning = 0
+  function reveal() {
+    if (!ready || !pending) return false
+    pending = false
+    show()
+    if (changed && !open && now() >= nextWarning) {
+      open = true
+      void Promise.resolve().then(warn).catch(() => {}).finally(() => {
+        nextWarning = now() + 30000
+        open = false
+      })
+    }
+    changed = false
+    return true
+  }
+  return {
+    data,
+    activate(other) {
+      pending = true
+      changed ||= !data.context || other?.context !== data.context
+      reveal()
+    },
+    ready() { ready = true; return reveal() }
+  }
 }
 
 const LOST = '本地保护服务已中断。请重新打开应用，核对最近的保存记录。 / Reopen the app to check the last saved version.'
@@ -116,4 +150,4 @@ class ServiceBridge {
   }
 }
 
-module.exports = { ServiceBridge, serviceEnvironment }
+module.exports = { ServiceBridge, serviceEnvironment, instanceGuard }
