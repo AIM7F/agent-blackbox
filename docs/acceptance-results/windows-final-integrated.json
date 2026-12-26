@@ -1,0 +1,46 @@
+{
+  "format": "agent-blackbox.live-desktop.v1",
+  "status": "PASS",
+  "stage": "complete",
+  "checks": [
+    "process_image_and_creation_self_check",
+    "complete_matching_portable_package",
+    "guarded_antigravity_preflight",
+    "packaged_application_and_fresh_private_scope",
+    "review_observed_and_two_complete_diffs_checked",
+    "approved_bytes_and_before_merge_safety_snapshot",
+    "clean_exit_unchanged_package_and_project_scope"
+  ],
+  "observations": [],
+  "clean_exit": true,
+  "integrated": true,
+  "substitutions": [
+    "native folder selection"
+  ],
+  "phase": "integration",
+  "binary_sha256": "b4c56e6bba4ad2fe962854c618a1f4ed7aac42f45af7e9919ce498341f29fb90",
+  "tree_digest": "464ec55b1a7d503419f57599df1edf958079a038076a33032908699387f492ee",
+  "test_receipt": {
+    "runner": "unittest",
+    "executed": 11,
+    "binding": "listed",
+    "matched_files": [
+      "tests/test_duration_tool.py"
+    ],
+    "attempt": 1
+  },
+  "process_refs": [
+    "df524a7c059ed2f94b1c",
+    "41d6df232bc4241ddaf8",
+    "0ca6e1deb28b060560f0"
+  ],
+  "overlap": [
+    "df524a7c059ed2f94b1c",
+    "41d6df232bc4241ddaf8"
+  ],
+  "files": {
+    "duration_tool.py": "10d97426979ba12edb28ee4d0888642e75b1bb73a60bb96f4b729224aaee9b35",
+    "tests/test_duration_tool.py": "84c4b42c7da543959c64eaf6c5ea90fba567049b04098fee7b61256705711c5d"
+  },
+  "review_digest": "add67503472287bfa97c5108838d53be59b702f97f97f42c54be326861821946"
+}

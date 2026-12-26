@@ -1,0 +1,170 @@
+{
+  "schema": "agent-blackbox.acceptance.v1",
+  "started_utc": "2026-12-26T22:18:19+00:00",
+  "mode": "source-process",
+  "no_faults": true,
+  "host": {
+    "os": "Windows",
+    "release": "11",
+    "version": "10.0.26300",
+    "machine": "AMD64",
+    "harness_python": "3.13.15"
+  },
+  "source_sha256": "7f1532a70298ab38aac89256087a365518fc2995c52d68cbd3ec735b4689516b",
+  "network_scope": "CPython service child audit guard only, calibration skipped",
+  "limits": [
+    "Generated projects and transcript fixtures. No real agent runs or account logins.",
+    "Restart means relaunching the service against its existing data, not rebooting Windows.",
+    "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+    "Sentinels cover known examples and do not establish universal secret detection."
+  ],
+  "stderr_lines": 0,
+  "cases": [
+    {
+      "case": "initial_capture_git_and_exclusions",
+      "result": "PASS",
+      "seconds": 0.827
+    },
+    {
+      "case": "private_directory_selection",
+      "result": "PASS",
+      "seconds": 0.017
+    },
+    {
+      "case": "concurrent_projects_pause_and_resume",
+      "result": "PASS",
+      "seconds": 9.414
+    },
+    {
+      "case": "preview_selective_restore_and_undo",
+      "result": "PASS",
+      "seconds": 0.386
+    },
+    {
+      "case": "review_required_in_the_current_process",
+      "result": "PASS",
+      "seconds": 0.295
+    },
+    {
+      "case": "argument_and_local_path_boundaries",
+      "result": "PASS",
+      "seconds": 0.408
+    },
+    {
+      "case": "directory_identity_after_replacement",
+      "result": "PASS",
+      "seconds": 0.069
+    },
+    {
+      "case": "same_folder_profile_isolation",
+      "result": "PASS",
+      "seconds": 0.147
+    },
+    {
+      "case": "archive_preferences_and_launch_consent",
+      "result": "PASS",
+      "seconds": 0.024
+    },
+    {
+      "case": "authorized_synthetic_session",
+      "result": "PASS",
+      "seconds": 3.806
+    },
+    {
+      "case": "synthetic_claude_and_gemini_sessions",
+      "result": "PASS",
+      "seconds": 0.284
+    },
+    {
+      "case": "experimental_project_and_export_only",
+      "result": "PASS",
+      "seconds": 0.053
+    },
+    {
+      "case": "bounded_history_after_detaching_transcript",
+      "result": "PASS",
+      "seconds": 0.596
+    },
+    {
+      "case": "portable_handoff_import_consent",
+      "result": "PASS",
+      "seconds": 0.069
+    },
+    {
+      "case": "private_location_export_filter",
+      "result": "PASS",
+      "seconds": 0.026
+    },
+    {
+      "case": "basic_auth_without_losing_normal_instructions",
+      "result": "PASS",
+      "seconds": 0.025
+    },
+    {
+      "case": "reject_replaced_account_directory",
+      "result": "PASS",
+      "seconds": 0.01
+    },
+    {
+      "case": "reject_replaced_default_configuration",
+      "result": "PASS",
+      "seconds": 0.061
+    },
+    {
+      "case": "rescue_snapshot_as_a_new_project",
+      "result": "PASS",
+      "seconds": 0.498
+    },
+    {
+      "case": "rescue_after_project_folder_loss",
+      "result": "PASS",
+      "seconds": 0.852
+    },
+    {
+      "case": "shutdown_integrity_and_secret_scan",
+      "result": "PASS",
+      "seconds": 0.288
+    }
+  ],
+  "frozen_source": true,
+  "first_protection_seconds": 0.134,
+  "git_fixture": "empty Git repository, no commits",
+  "excluded_roots": 12,
+  "both_autosaved_seconds": 0.36,
+  "bounded_history": {
+    "fixture_events": 4101,
+    "manual_decisions": 1,
+    "library_events": 4001,
+    "exported_events": 32,
+    "session_partial": true,
+    "earlier_decision_in_export": true
+  },
+  "invalid_packet_variants_rejected": 15,
+  "rescue": {
+    "present": {
+      "files_verified": 43,
+      "skipped": 2,
+      "saved_preview_present_or_missing": true,
+      "saved_preview_with_replacement": null,
+      "paths_outside_preview": 3,
+      "directories_verified": 2
+    },
+    "missing": {
+      "files_verified": 43,
+      "skipped": 2,
+      "saved_preview_present_or_missing": true,
+      "saved_preview_with_replacement": true,
+      "paths_outside_preview": 3,
+      "directories_verified": 2
+    }
+  },
+  "storage_scan": {
+    "files": 26,
+    "databases": 13,
+    "rows": 4481,
+    "decompressed_blocks": 109
+  },
+  "finished_utc": "2026-12-26T22:18:37+00:00",
+  "sources_unchanged_on_disk": true,
+  "result": "PASS"
+}

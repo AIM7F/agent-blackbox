@@ -1,0 +1,19 @@
+{
+  "schema": "agent-blackbox.rapid-edits.v1",
+  "result": "FAIL",
+  "stage": "complete",
+  "scope": "Windows synthetic fixture with timestamps set back to the first write of each batch.",
+  "mode": "packaged-interpreter",
+  "source_sha256": "3563659422888a4070ee8fcb33939fc4a46da4e4260e9a2698dcefe999b67cfb",
+  "rounds": 1,
+  "writes_per_round": 5,
+  "writes": 5,
+  "identical_stamp_pairs": 4,
+  "snapshots": 2,
+  "missing": 3,
+  "wrong_bytes": 0,
+  "pagination_matches": 1,
+  "stable_polls": 1,
+  "delay_between_writes_ms": 4000,
+  "elapsed_ms": 16068
+}

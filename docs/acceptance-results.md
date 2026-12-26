@@ -4,6 +4,28 @@
 
 **以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
 
+## 快速连续写入的回归测试
+
+在 `3a03d71` 的[安装测试](acceptance-results/windows-final-guest-incomplete.json)中，315 项单测通过 314 项。失败位于当时的 `tests/test_vault.py:359`。`test_history_pagination_and_invalid_pages` 连写五个不同的单字节版本后，第一次分页断言失败。该回执没有逐次时间戳或返回值，无法确定这一次失败是否就是时间戳重合。该批文件名中的 `final` 是当时的标识，不能视作交付版通过记录。
+
+用[独立测试](../acceptance/rapid_edits.py)在 Windows 上**主动保持首次写入的时间戳**，每轮写五次，每次都调用一次增量记录。核对存入的字节、快照数和分页次序。未调用模型。
+
+| 本次运行 | 写后成功保存 | 观察 |
+| --- | ---: | --- |
+| [修改前的内置服务](acceptance-results/windows-rapid-edits-before.json) | 12 / 60 | 48 次元数据相同的变更没有形成快照。12 组中，已保存条目的分页顺序全部正确。 |
+| [仅检查近期写入](acceptance-results/windows-rapid-edits-window.json) | 58 / 60 | 仍有两次未保存。另一次[间隔四秒](acceptance-results/windows-spaced-window.json)的检查只保存 2 / 5，确认仅按时间窗口复查仍会过早使用缓存。 |
+| [发现内容冲突后复查至稳定](acceptance-results/windows-rapid-edits-source.json) | 60 / 60 | 48 次相邻写入文件标记相同。逐个回读全部正确。[间隔四秒](acceptance-results/windows-spaced-source.json)也保存了 5 / 5。 |
+
+这些结果要求每次写入后都执行扫描。自动保护仍可能把两次扫描之间的编辑合并成一个版本。保留很早时间戳的写入可能延迟至定期复查。
+
+## 交接权限修复后、快速写入修复前 · 3a03d71
+
+在这一版中，缺少摘要的旧计划无法借空白重新批准而派发。[源码](acceptance-results/windows-final-source.json)和[独立重建的内置服务](acceptance-results/windows-final-packed.json)各通过 21 项非破坏性检查。[打包](acceptance-results/windows-final-package.json)与[源码重建](acceptance-results/windows-final-rebuild.json)的 152 个便携程序文件和 ZIP 一致，安装器摘要不同。
+
+- [真实并行任务](acceptance-results/windows-final-inspection.json)于 23:26:56 UTC 观察到反重力开发、Codex 编写测试，独立 Codex 进程随后执行审查。核对了两个文件，重开程序后[确认合并](acceptance-results/windows-final-integrated.json)。[独立复核](acceptance-results/windows-final-merge.json)编译通过，11 项单测、24 个补充案例和命令行输出通过。三份结果和包报告用 `verify_published_live.py --handoff-fix --self-test` 检查，隔离输入和并行过程均不包含真实用户代码。
+- [首次操作](acceptance-results/windows-first-use.json)从中文欢迎页到首次保存 713 毫秒，三步，包括模拟文件夹选择。删掉菜单后只恢复菜单，保留修改的营业时间。编辑后导出本地交接稿，重开确认四个版本和一份不会自动附加到新任务的草稿内容。[独立复核](acceptance-results/windows-first-use-review.json)核对三次应用文件清单、两次正常退出、14 项检查和无启动请求。文件夹、保存位置由测试提供。计时不含安装和真人选择。
+- [双工程](acceptance-results/windows-multi-project.json)通过中文桌面按钮保护两份独立工程，暂停和归档第一份时，第二份仍各保存一次。取消导入不改变目标。确认导入只添加一条未核实的事件。重开后两个工程各有三个版本，没有代理任务。
+
 ## 本地安装候选版 · 1e925a1
 
 **313 项通过，0 失败、0 错误、0 跳过。** [来宾独立核对](acceptance-results/windows-release-guest.json)在禁网 Windows Sandbox 中检查了安装包的 151 个文件、内置运行时、14 项离线检查、单元套件、异常中断后的记录以及卸载重装流程。测试采用会话 0 和明确指定的安装目录。没有测试普通用户的默认安装路径、整个操作系统重启或物理掉电。第二次安装仍可读取最早和最新的两个版本及原有决定。

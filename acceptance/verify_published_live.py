@@ -2,6 +2,7 @@
 
     python -B acceptance/verify_published_live.py --self-test
     python -B acceptance/verify_published_live.py --current --self-test
+    python -B acceptance/verify_published_live.py --handoff-fix --self-test
 
 This is a consistency check for this particular 11 + 24 case fixture. No
 workers, applications, tests from the fixture, archives or private receipts
@@ -27,6 +28,7 @@ CURRENT = (
     "windows-current-inspection.json", "windows-current-integrated.json",
     "windows-current-merge.json", "windows-current-package.json",
 )
+HANDOFF_FIX = tuple(name.replace("windows-current-", "windows-final-") for name in CURRENT)
 ROLES = ("implementation", "tests", "review")
 PROVIDERS = ("antigravity", "codex", "codex")
 FILES = ("duration_tool.py", "tests/test_duration_tool.py")
@@ -62,7 +64,7 @@ def unique(items):
     return result
 
 
-def load(*, current=False):
+def load(names=NAMES):
     """Fixed paths only, no CLI-provided filenames or links to other reports."""
     docs = Path(__file__).absolute().parents[1] / "docs"
     folder = docs / "acceptance-results"
@@ -71,7 +73,7 @@ def load(*, current=False):
         need(stat.S_ISDIR(info.st_mode) and not getattr(info, "st_file_attributes", 0)
              & stat.FILE_ATTRIBUTE_REPARSE_POINT, "unexpected_directory")
     reports = []
-    for name in (CURRENT if current else NAMES):
+    for name in names:
         path = folder / name
         info = path.lstat()
         need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 131072
@@ -238,16 +240,18 @@ def self_test(records):
 def main():
     try:
         args = sys.argv[1:]
-        need(len(set(args)) == len(args) and set(args) <= {"--current", "--self-test"}, "arguments")
-        current = "--current" in args
-        records = load(current=current)
+        choices = {"--current": CURRENT, "--handoff-fix": HANDOFF_FIX}
+        versions = [value for flag, value in choices.items() if flag in args]
+        need(len(set(args)) == len(args) and set(args) <= {*choices, "--self-test"}
+             and len(versions) <= 1, "arguments")
+        records = load(versions[0] if versions else NAMES)
         result = verify(*records)
-        if current:
-            result["reports"] = list(CURRENT)
+        if versions:
+            result["reports"] = list(versions[0])
         if "--self-test" in args:
             result["rejected_in_memory_mutations"] = self_test(records)
-            if current:
-                earlier = load()
+            if versions:
+                earlier = load(CURRENT if versions[0] == HANDOFF_FIX else NAMES)
                 verify(*earlier)
                 for index in range(4):
                     altered = records.copy()

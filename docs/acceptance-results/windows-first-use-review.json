@@ -1,0 +1,35 @@
+{
+  "schema": "agent-blackbox.first-use-review.v1",
+  "result": "PASS",
+  "scope": "Consistency of the supplied package and automated Chinese first-use receipts only.",
+  "limits": [
+    "The trial identifies the executable and application tree. It cannot authenticate the package, ZIP, version label or receipts.",
+    "Two native pickers were substituted. Timing excludes installation and human selection.",
+    "Four versions are evidenced by the harness count and checks. The receipt omits their IDs and contents.",
+    "The harness reported no agent launch request and zero project runs. Host activity, network isolation and human usability were not independently observed."
+  ],
+  "checks": 14,
+  "inventory_files": 152,
+  "inventory_checks": 3,
+  "provider_launch_requested": false,
+  "executable_and_tree_match": true,
+  "quit_count": 2,
+  "elapsed_ms": 17061,
+  "first_use": {
+    "primary_actions": 3,
+    "initial_files": 2,
+    "reviewed_files": 1,
+    "folder_picks": 1,
+    "markdown_picks": 1,
+    "reopened_versions": 4,
+    "first_save_ms": 713,
+    "autosave_ms": 2280,
+    "restore_ms": 3043,
+    "handoff_ms": 548,
+    "welcome_to_export_ms": 4577
+  },
+  "receipt_sha256": {
+    "package_report": "de3ee7a1cdb6a590b47b699ed7f274ed9d0a301f08dd78fe291639c860d578c6",
+    "first_use": "fdccc6e512bd20f1b8c734359b1f18be5d65d7dc1573ea98f1a7d0c42786e644"
+  }
+}
