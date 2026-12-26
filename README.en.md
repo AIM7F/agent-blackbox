@@ -9,8 +9,8 @@ Agent Blackbox is a Windows x64 desktop app that helps you pick up a coding proj
 ## Protect your first project
 
 1. Run the per-user installer or extract the standalone ZIP to a private local NTFS folder and open `App\Agent Blackbox.exe`. Select **English** at the top of the window.
-2. Click **Choose project folder**, select your code folder and click **Start protection**. No agent launches at this step.
-3. Check **Protected** and **Last saved**. Open **Timeline → Versions → Browse all files** to verify that your important files are covered.
+2. Click **Choose project folder**, select your code folder and click **Start protection**. To try it first, use a folder containing just a practice `README.md`. This step launches no agents.
+3. Check **Protected** and **Last saved** in **Overview**. Use **Timeline → Versions → Browse all files** to check coverage. If you see **No files saved**, save a source or text file in the selected folder.
 
 Save edits in your editor as usual. Closing the window normally keeps protection running. Use the system tray to **Quit**.
 
@@ -20,17 +20,17 @@ Save edits in your editor as usual. Closing the window normally keeps protection
 
 | What happened? | What to do |
 | --- | --- |
-| A file was overwritten | In **Timeline**, select an earlier version and choose **Compare & restore**. All changes start selected. Review every replacement and deletion before **Back up and restore**. |
+| A file was overwritten | In **Timeline**, pick an earlier version and choose **Compare & restore**. All changes start selected, even those hidden by a filter. Select only the files you need, click **Restore**, then check replacements and deletions before **Back up and restore**. |
 | The entire folder moved or was lost | In **Timeline**, select the version and **Save a new project copy**. Review the destination and included files, then confirm. Only protected files can be recovered. |
 | A conversation disappeared | Choose **Recover work**. Link a matching local log if available. Try **Resume session** when offered, or paste the reviewed summary into a new conversation. A summary cannot recover missing messages. |
 | A different agent needs to continue | In **Recovery & handoff → Hand off**, check the recipient. You can copy the edited summary, choose **Save text**, or authorize a handoff. To export the [full JSON packet](docs/protocol.md) after editing, save your draft first, select **Discard edits**, then review the full export. |
-| A task needs multiple workers | In **Overview**, describe the goal, check the participants and choose **Start collaboration**. Implementation and test workers use separate copies. A reviewer checks the combined changes. Conflicts or missing test evidence block integration. You decide which files to apply. |
+| A task needs multiple workers | In **Overview**, describe the goal and check the team and assignments. Review and attach a history summary only if needed. **Start collaboration** authorizes sharing your request, covered file copies and any attached summary with the team. You approve integration. |
 
 ## Agents and limits
 
 The app has adapters for Codex CLI, Claude Code, Gemini CLI and Google's official Antigravity CLI (`agy`). **Claude Code and Antigravity launches are disabled by default.** Review permissions in **Settings → Coding agents**.
 
-**Antigravity support is experimental.** It requires `agy.exe` on the Windows PATH and uses only the default environment. Installing the IDE alone is insufficient. Transcript import and native resume are unavailable. Its event stream lacks the test exit codes needed for integration, so choose a reviewer that supplies them. If a required connection check fails, Blackbox stops that launch. A successful check cannot guarantee subsequent network traffic.
+**Antigravity support is experimental.** It requires `agy.exe` on the Windows PATH and uses only the default environment. Installing the IDE alone is insufficient. Transcript import and native resume are unavailable. Choose Codex for review because Antigravity lacks the test exit codes needed for integration. Conflicts or missing test evidence block integration. If a required connection check fails, Blackbox stops that launch. A successful check cannot guarantee subsequent network traffic.
 
 In a [live handoff](docs/acceptance-results.md), Codex wrote the first module. After a service restart, Antigravity used that module to finish the feature while a separate Codex worker wrote tests. Another Codex process reviewed the changes before approval. A Codex-only run also checked interrupted work. Native session recovery for every provider remains unverified. Claude Code and Gemini CLI checks used synthetic records. See [agent support](docs/agent-support.md).
 

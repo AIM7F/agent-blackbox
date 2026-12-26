@@ -4,9 +4,11 @@
 
 ## Your first five minutes
 
-1. Click **Choose project folder** and select one project. A library cannot register another project above or below it. If a subfolder has its own `.blackboxignore`, the enclosing project skips that subtree.
+1. Click **Choose project folder** and select one project. To try it first, use a folder containing just a practice `README.md`.
 2. Check the folder and preferred agent, then click **Start protection**. Local protection works offline, even without an installed agent, sign-in or API key. This step starts no AI work.
-3. In **Overview**, wait for **Protected** and a **Last saved** time. Open **Timeline → Versions**, select the latest version and use **Browse all files** to check that your key files are there.
+3. In **Overview**, check **Protected** and **Last saved**. If you see **No files saved**, save a source or text file in that folder. Open **Timeline → Versions**, select the latest version and use **Browse all files** to check for your key files.
+
+A library cannot register one project inside another. If a subfolder has its own `.blackboxignore`, the enclosing project skips that entire subfolder.
 
 Save edits in your editor as usual. Blackbox groups nearby changes. Use **Save version** before a risky edit. If you see **View coverage**, check what was skipped. [File history](vault.md) covers eligible source and text. Keep separate backups of media, large files and other excluded content. Unsaved editor buffers are outside coverage.
 
@@ -26,7 +28,7 @@ For **Google Antigravity CLI**, use the summary. Blackbox cannot link its histor
 ### A file was overwritten
 
 1. Save any open edits. In **Timeline → Versions**, pick the earlier version and choose **Compare & restore**.
-2. Changes are selected by default. To restore one file, clear **Select all files**, then tick that file. **Filtering only changes what you see.**
+2. Changes are selected by default. To restore one file, clear **Select all files**, then tick that file. **Filtering leaves hidden files selected.**
 3. Click **Restore**. Check the folder, count and every deletion before **Back up and restore**. If files changed meanwhile, click **Compare again**. Only unchanged selections stay checked. Closing the comparison and reopening it selects all changes again.
 
 To undo, compare the **Pre-restore backup** on the timeline and restore the desired files.
@@ -41,9 +43,11 @@ When only excluded media or large files were present, there may be nothing to re
 
 ## Hand work to another agent
 
-Choose **Recovery & handoff → Hand off**. Verify the recipient and review the summary. **Edit copy** affects only this draft. Copy or save it before leaving. **Start handoff → Allow and start** gives the selected agent the summary and covered project files in a separate working copy.
+1. Choose **Recovery & handoff → Hand off**. Check the recipient and summary. **Edit copy** affects only this draft. To share just the text, copy it.
+2. If Antigravity will develop the feature and you want to integrate it, tick the separate box allowing Codex to write tests and review changes. **Codex also receives the same summary and project copy.**
+3. Choose **Start handoff** and expand **Check the exact summary**. Editing the summary leaves project files intact. Choose **Allow and start** only if the selected agents may receive the summary and copies of the covered files and use your quota.
 
-Expand **Check the exact summary** before approving. Removing text from the summary leaves the files intact. Copy only the text if you do not intend to share files. Language changes preserve edits. If a recipient disappears, save the draft before discarding edits and selecting another account. If the developer goes offline, a tester assigned to a handoff cannot automatically take over development.
+Language changes preserve edits. Copy or save the draft before leaving. If the recipient disappears, save the draft before discarding edits and choosing another account. If the developer goes offline, the tester and reviewer do not automatically take over development.
 
 **Keep the edited text.** Choose **Copy summary** or **Save text**. Your edits apply to the text copy or this handoff only. JSON import and export are disabled while you have edits.
 
@@ -55,19 +59,22 @@ If the queue reports an unsaved result, keep the application open and check free
 
 ## Work as a team
 
-In **Overview**, enter a goal under **Start a team run**, for example “Show a helpful error for empty files. Test both empty and valid imports.” Check the selected accounts before clicking **Start collaboration**. One agent can run multiple workers.
+In **Overview**, find **Start a team run**. If a finished run is shown, choose **New run** first. Enter a goal like “Show a helpful error for empty files. Test both empty and valid imports.” One agent can run multiple workers.
 
-A new run shares your request and copies of the covered files. For earlier decisions and progress, select **Attach a history summary (optional)**, check and edit the text, then choose **Attach summary**. Changing the team removes the attachment. Editing a summary leaves text in project files intact.
-
-**Antigravity CLI is off · Settings** appears only when Blackbox detects the CLI and launch permission is off. To use it, enable the switch, choose **Back to team** and select the agent. If you see **Not detected**, check that Antigravity CLI (`agy`) is installed separately from the desktop editor and Gemini CLI. See [Antigravity and Codex](antigravity.md#english).
+1. **Choose the team.** If you see **Antigravity CLI is off · Settings**, click it, enable the switch, choose **Back to team** and select the agent. If you see **Not detected**, check that Antigravity CLI (`agy`) is installed separately from the desktop editor and Gemini CLI.
+2. **Check assignments.** For the [Antigravity and Codex example](antigravity.md#english), select only those two agents. Check that Antigravity will develop and Codex will test and review. Use **Swap development and testing** if needed.
+3. **Include history only if needed.** Choose **Attach a history summary (optional)**, review the text and click **Attach summary**. Changing the team removes the attachment. Editing the summary leaves the files intact.
+4. **Check the accounts before starting.** **Start collaboration** authorizes the selected agents to use your request, copies of covered files and any attached summary. They may send content to their providers and use your quota.
 
 Granting launch permission does not add a teammate to your pending request. Your wording and team selection stay with this project while visiting Settings. Check whether you need to reattach a history summary when you return. Reloading the window, quitting, archiving the project or starting successfully clears the temporary draft.
 
-With Antigravity and Codex, the suggested pairing uses Antigravity for development and Codex for tests. A separate Codex process reviews the result. **Swap development and testing** changes the first two assignments. Blackbox opens the page containing an active run. Select **Older** to browse history and **View active run** to return.
+### Follow progress and integrate
 
-Development and test workers use separate copies. A separate reviewer checks the combined changes. Expand a task to inspect commands and results. If blocked, **Retry**, **Reassign** or **Take over**. For manual edits use **Open task folder**, then **Submit manual edits**. Wait for quota resets when required.
+Blackbox opens the page containing the active run. Choose **Older** to browse history and **View active run** to return. Development and testing use separate copies. An independent reviewer checks the combined changes.
 
-Conflicts or insufficient test evidence keep integration closed. When ready, choose **Review & integrate**, check the files, then **Integrate → Back up and integrate**. Retest if you select only part of the reviewed changes.
+- **Blocked task.** Expand it to inspect commands and results. Use **Retry** or **Reassign** when available. Wait for quota resets if needed. For development or testing, choose **Take over**, confirm, then **Open task folder**. Edit only that copy and choose **Submit manual edits**.
+- **Review incomplete.** You cannot take over independent review. Conflicts or insufficient test evidence block integration. Resolve the issue, then choose **Review again** when offered.
+- **Ready to integrate.** Select **Review & integrate**. All changes start selected. Filtering leaves hidden files selected. Check the differences, click **Integrate**, then check the total, replacements and deletions before **Back up and integrate**. Retest after a partial integration. Assignments are then locked and only the existing work can be reviewed again.
 
 If progress shows **Review saved summary**, the app cannot verify that you previously approved sharing the older attachment. Check the recipients and full text. Approving does not start any workers. To edit the text or change members, choose **New run**. The previous record stays available.
 
