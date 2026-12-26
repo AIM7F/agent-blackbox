@@ -1,0 +1,99 @@
+export type Language = 'zh' | 'en'
+export type AgentId = 'codex' | 'claude' | 'gemini'
+export type Agent = { id: AgentId; name: string; available: boolean; path: string | null; reason?: string }
+export type Profile = { id: AgentId; label: string; profile: string | null }
+export type Project = {
+  id: string; root: string; name: string; active: boolean; agent: AgentId
+  profile: string | null; profile_label: string; goal: string; notes: string
+  constraints: string; architecture: string; next_steps: string
+  last_saved: string | null; last_checked: string | null; error: string | null
+  session_id: string | null; session_linked: boolean; session_native: boolean; session_error: string | null
+  latest: Snapshot | null; snapshots: number; events: number
+  archived?: boolean
+}
+export type Snapshot = {
+  id: string; at: string; reason: string; files: number; changes: number; git: {
+    available?: boolean; branch?: string; head?: string; dirty?: boolean; changes?: unknown
+  }; skipped: number; skipped_reasons?: Record<string, number>; paths?: string[]
+}
+export type Change = {
+  path: string; kind: 'added' | 'modified' | 'deleted'; before: string|null; after: string|null
+  conflict?: boolean; source?: string
+}
+export type Preview = {before: string | null; after: string | null; binary?: boolean; truncated?: boolean}
+export type RecordedEvent = { id: string; at: string; kind: string; text: string; source: string }
+export type Task = {
+  id: string; title: string; agent: AgentId; label: string; status: string; detail: string; attempt: number
+  depends: string[]; files: string[]; started_at?: string; finished_at?: string; workspace?: string
+  output?: string; acceptance?: string; evidence?: {command?: string; exit_code?: number | null}[]
+}
+export type Run = {
+  id: string; goal: string; status: string; at: string; updated: string; detail: string
+  tasks: Task[]; conflicts: string[]; changes: number
+  review?: {verdict: string; reason: string; tests: string; reviewed_files: string[]}
+}
+export type Packet = { markdown: string; json: string; packet: Record<string, unknown> }
+export type State = {
+  projects: Project[]; agents: Agent[]; profiles: Profile[]; language: Language
+  tray: boolean; autostart: boolean; interrupted: boolean; version: string; data_dir: string
+}
+export type ProjectInput = {root: string; agent: AgentId; profile?: string | null; profile_label?: string; goal?: string}
+export type ProjectEdit = Partial<Pick<Project, 'goal'|'notes'|'constraints'|'architecture'|'next_steps'>>
+export type Settings = Partial<Pick<State, 'language'|'tray'|'autostart'>>
+export type TaskAction = 'pause'|'resume'|'stop'|'retry'|'reassign'|'takeover'|'complete'
+type Result = {restored: number; backup: Snapshot; snapshot: Snapshot}
+type Params = Record<string, unknown>
+
+declare global {
+  interface Window {
+    blackbox: { invoke: (method: string, params: Params) => Promise<unknown> }
+  }
+}
+function call<T>(method: string, params: Params = {}): Promise<T> {
+  return window.blackbox.invoke(method, params) as Promise<T>
+}
+function selection(changes: Change[]) {
+  return {paths: changes.map(c => c.path), expected: Object.fromEntries(changes.map(c => [c.path, c.before])), confirmed: true}
+}
+export const api = {
+  state: () => call<State>('state'),
+  chooseFolder: () => call<string | null>('choose_folder'),
+  chooseSession: () => call<string | null>('choose_session'),
+  protect: (input: ProjectInput) => call<Project>('protect',input),
+  pause: (project: string) => call<Project>('pause',{project}),
+  resume: (project: string) => call<Project>('resume',{project}),
+  capture: (project: string) => call<Snapshot | null>('capture',{project}),
+  edit: (project: string, fields: ProjectEdit) => call<Project>('edit',{project,fields}),
+  archive: (project: string) => call<void>('archive',{project,confirmed:true}),
+  unarchive: (project: string) => call<Project>('unarchive',{project}),
+  history: (project: string, limit = 200) => call<Snapshot[]>('history',{project,limit}),
+  diff: (project: string, snapshot: string) => call<Change[]>('diff',{project,snapshot}),
+  preview: (project: string, snapshot: string, path: string) => call<Preview>('preview',{project,snapshot,path}),
+  restore: (project: string, snapshot: string, changes: Change[]) => call<Result>('restore',{project,snapshot,...selection(changes)}),
+  events: (project: string, limit = 200) => call<RecordedEvent[]>('events',{project,limit}),
+  note: (project: string, text: string, kind:'decision'|'note'|'request'='note') =>
+    call<RecordedEvent>('add_note',{project,text,kind}),
+  linkSession: (project: string, log: string) => call<Project>('link_session',{project,log,confirmed:true}),
+  unlinkSession: (project: string) => call<Project>('unlink_session',{project}),
+  resumeSession: (project: string) => call<void>('resume_session',{project,confirmed:true}),
+  packet: (project: string, target: AgentId | null, language: Language) => call<Packet>('packet',{project,target,language}),
+  savePacket: (packet: Packet, format: 'json' | 'md') => call<boolean>('save_packet',{text: format==='json' ? packet.json : packet.markdown,format}),
+  copy: (text: string) => call<void>('copy',{text}),
+  choosePacket: (language: Language) => call<Packet|null>('choose_packet',{language}),
+  importPacket: (project: string, packet: Packet) => call<void>('import_packet',{project,text:packet.json,confirmed:true}),
+  handoff: (project: string, target: Profile, language: Language, text: string) =>
+    call<Run>('handoff',{project,target,language,text,confirmed:true}),
+  runs: (project: string) => call<Run[]>('runs',{project}),
+  start: (project: string, goal: string, agents: Profile[]) => call<Run>('start',{project,goal,agents,confirmed:true}),
+  control: (project: string, run: string, action: TaskAction, task?: string, agent?: Profile) =>
+    call<Run>('control',{project,run,action,task,agent,confirmed:true}),
+  proposals: (project: string, run: string) => call<Change[]>('proposals',{project,run}),
+  proposalPreview: (project: string, run: string, path: string) => call<Preview>('proposal_preview',{project,run,path}),
+  integrate: (project: string, run: string, changes: Change[]) => call<unknown>('integrate',{project,run,...selection(changes)}),
+  openWorkspace: (project: string, run: string, task: string) => call<void>('open_workspace',{project,run,task}),
+  showProject: (project: string) => call<void>('show_project',{project}),
+  settings: (fields: Settings) => call<State>('settings',{fields}),
+  addProfile: (agent: AgentId, label: string, profile: string) => call<Profile>('add_profile',{agent,label,profile}),
+  removeProfile: (agent: AgentId, profile: string) => call<void>('remove_profile',{agent,profile,confirmed:true}),
+  acknowledge: () => call<void>('acknowledge'),
+}

@@ -1,0 +1,54 @@
+{
+  "name": "agent-blackbox-desktop",
+  "productName": "Agent Blackbox",
+  "version": "0.1.0",
+  "description": "Local project history, recovery and isolated coding-agent collaboration",
+  "private": true,
+  "license": "Apache-2.0",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "ui": "vite build",
+    "dev": "npm run ui && electron .",
+    "test": "python -m unittest discover -s tests -t .",
+    "acceptance": "python acceptance/run.py",
+    "prepare:runtime": "python scripts/runtime.py",
+    "build": "npm run typecheck && npm run ui && npm run prepare:runtime && electron-builder --win nsis --x64 --publish never",
+    "test:desktop": "node acceptance/desktop.cjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "lucide-react": "1.96.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.6"
+  },
+  "build": {
+    "appId": "local.agentblackbox.desktop",
+    "productName": "Agent Blackbox",
+    "artifactName": "Agent-Blackbox-${version}-${arch}-Setup.${ext}",
+    "directories": {"output": "release", "buildResources": "assets"},
+    "files": ["desktop/*.cjs", "out/ui/**", "package.json", "LICENSE", "NOTICE"],
+    "extraResources": [
+      {"from":"out/runtime", "to":"runtime"},
+      {"from":"blackbox", "to":"runtime/blackbox", "filter":["**/*.py"]},
+      {"from":"assets/icon.png", "to":"icon.png"},
+      {"from":"out/notices", "to":"notices"}
+    ],
+    "win": {"target": ["nsis"], "icon": "assets/icon.ico"},
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}
