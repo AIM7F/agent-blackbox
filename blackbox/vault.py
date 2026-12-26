@@ -333,7 +333,7 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
                 budget.reserve(len(block) + 512)
                 db.execute("INSERT INTO blocks VALUES(?,?,?)", (key, len(raw), block))
             db.execute("INSERT OR REPLACE INTO cache VALUES(?,?,?,?,?,?)",
-                       (cache_key, stamp(info), key, mode, exclusion, now))
+                       (cache_key, stamp(info), key, mode, exclusion, int(time.time())))
 
     # Cold Windows opens can block for milliseconds. Keep a small amount of I/O
     # in flight while one owner validates content and writes the transaction.
@@ -344,7 +344,11 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
             # NTFS creation time can survive an in-place edit. Stagger byte
             # rechecks even when size and modification time were preserved.
             ttl = 120 + zlib.crc32(relative.encode()) % 120
-            if prior and not force and stamp(info) == prior[0] and 0 <= now - prior[4] < ttl:
+            # A coarse filesystem clock can give consecutive in-place writes
+            # identical stamps. If the last read was close to a write, verify
+            # bytes again even if the next poll happens much later.
+            if (prior and not force and stamp(info) == prior[0] and 0 <= now - prior[4] < ttl
+                    and abs(prior[4] - info.st_mtime_ns // 1_000_000_000) > 2):
                 _, key, mode, exclusion, _ = prior
                 if exclusion:
                     result.skip(relative, exclusion)

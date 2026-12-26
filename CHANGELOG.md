@@ -8,6 +8,8 @@ A saved task with a missing brief and retained history or handoff references sta
 
 ### Project protection
 
+- Recheck recently written bytes on the next scan even when a timestamp and size repeat. Retain cached reads for settled files and a later staggered check for older preserved timestamps.
+
 - Start file protection with a folder choice and a single confirmation. Pause it, quit from the tray or return to a project after restarting the application.
 - Keep eligible text files in per-project version history with local SQLite storage. View changed paths, compare versions, restore selected changes with a safety backup or rescue a version to a new folder when its original directory is unavailable.
 - Record optional project notes, Git evidence and authorized session events. Separate agent statements from observed commands, results and file changes.

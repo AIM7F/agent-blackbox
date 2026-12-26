@@ -315,8 +315,11 @@ class ProjectTest(unittest.TestCase):
     def test_incremental_history_and_sparse_storage(self):
         self.assertEqual(self.vault.history(), [])
         self.assertIsNone(self.vault.status()["latest"])
-        self.write("one.py", b"old")
-        self.write("two.py", b"old")
+        # Only stable stamps are eligible for zero-byte warm scans.
+        for name in ("one.py", "two.py"):
+            file = self.write(name, b"old")
+            saved = file.stat().st_mtime - 10
+            os.utime(file, (saved, saved))
         (self.root / "empty").mkdir()
         initial = self.vault.capture("protect")
         self.assertEqual(self.vault.directories(initial["id"]), ["empty"])
@@ -340,14 +343,40 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(db.execute("SELECT count(*) FROM coverage").fetchone()[0], 1)
         self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
+    def test_rapid_same_stamp_replacement_is_checked_on_the_next_poll_then_cacheable(self):
+        path = self.write("fresh.py", b"aaaa")
+        modified = path.stat().st_mtime
+        # Model a coarse clock on every platform, even where ctime tracks edits.
+        with patch("blackbox.vault.stamp", return_value="indistinguishable"):
+            with patch("blackbox.vault.time.time", return_value=modified):
+                a = self.vault.capture()
+                path.write_bytes(b"bbbb")
+                os.utime(path, (modified, modified))
+                b = self.vault.capture()
+                self.assertIsNotNone(b)
+                path.write_bytes(b"cccc")
+                os.utime(path, (modified, modified))
+            with patch("blackbox.vault.time.time", return_value=modified + 8):
+                c = self.vault.capture()
+                self.assertIsNotNone(c)
+                with patch("blackbox.vault.read_regular", side_effect=AssertionError("stable file reread")):
+                    self.assertIsNone(self.vault.capture())
+        for snapshot, data in ((a, b"aaaa"), (b, b"bbbb"), (c, b"cccc")):
+            self.assertEqual(self.vault.manifest(snapshot["id"])["fresh.py"], sha(data))
+        self.assertEqual(self.vault.history(3), [c, b, a])
+
     def test_staggered_recheck_catches_restored_timestamp(self):
         path = self.write("same.txt", b"aaaa")
-        self.vault.capture()
-        first = path.stat()
-        path.write_bytes(b"bbbb")
-        os.utime(path, ns=(first.st_atime_ns, first.st_mtime_ns))
-        with patch("blackbox.vault.time.time", return_value=first.st_mtime + 300):
-            new = self.vault.capture()
+        saved = path.stat().st_mtime - 10
+        os.utime(path, (saved, saved))
+        with patch("blackbox.vault.stamp", return_value="unchanged"):
+            self.vault.capture()
+            first = path.stat()
+            path.write_bytes(b"bbbb")
+            os.utime(path, ns=(first.st_atime_ns, first.st_mtime_ns))
+            self.assertIsNone(self.vault.capture())
+            with patch("blackbox.vault.time.time", return_value=first.st_mtime + 300):
+                new = self.vault.capture()
         self.assertEqual(new["changes"], 1)
         self.assertEqual(self.vault.manifest(new["id"])["same.txt"], sha(b"bbbb"))
 
@@ -355,7 +384,11 @@ class ProjectTest(unittest.TestCase):
         snapshots = []
         for value in "abcde":
             self.write("page.py", value.encode())
-            snapshots.append(self.vault.capture())
+            current = self.vault.capture()
+            self.assertIsNotNone(current, "same-size edit missed before pagination")
+            snapshots.append(current)
+        for item, value in zip(snapshots, "abcde", strict=True):
+            self.assertEqual(self.vault.manifest(item["id"])["page.py"], sha(value.encode()))
         self.assertEqual(self.vault.history(2, offset=0), snapshots[::-1][:2])
         self.assertEqual(self.vault.history(2, offset=2), snapshots[::-1][2:4])
         self.assertEqual(self.vault.history(2, offset=4), snapshots[:1])
