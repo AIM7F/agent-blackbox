@@ -61,9 +61,26 @@ function ContentDiff({ preview }: { preview: Preview }) {
   </>
 }
 
-export function FilePreview({ source, path, current, markStale }: {
-  source: Comparison; path: string; current?: Change; markStale?: (stale: boolean) => void
-}) {
+function SavedContent({ preview, path }: { preview: Preview; path: string }) {
+  const { t } = useLanguage()
+  if (preview.binary || preview.after === null) return <Alert>{t('此文件无法显示文字预览。', 'A text preview is unavailable for this file.')}</Alert>
+  return <>
+    {preview.truncated && <div>
+      <div className="preview-note">{t('文件较长，仅显示已保存内容的开头部分。', 'Preview shortened. Only the beginning of this saved file is shown.')}</div>
+    </div>}
+    <pre className="source-preview" role="region" tabIndex={0} dir="ltr" data-testid="saved-file-content"
+      aria-label={t('已保存的文件内容', 'Saved file contents') + ' · ' + path}>
+      {preview.after || t('空文件', 'Empty file')}
+    </pre>
+  </>
+}
+
+type PreviewProps = { path: string } & (
+  | { savedOnly: true; source: Extract<Comparison, { type: 'snapshot' }>; current?: never; markStale?: never }
+  | { savedOnly?: false; source: Comparison; current: Change; markStale: (stale: boolean) => void }
+)
+
+export function FilePreview({ source, path, current, markStale, savedOnly }: PreviewProps) {
   const project = useProject()
   const { t, language } = useLanguage()
   const [preview, setPreview] = useState<Preview>()
@@ -74,7 +91,7 @@ export function FilePreview({ source, path, current, markStale }: {
     setPreview(undefined)
     const request = source.type === 'proposal'
       ? api.proposalPreview(project.id, source.id, path)
-      : api.preview(project.id, source.id, path)
+      : api.preview(project.id, source.id, path, savedOnly)
     request.then(value => {
       if (!active) return
       if (current && (('before_hash' in value && current.before !== value.before_hash) ||
@@ -84,10 +101,11 @@ export function FilePreview({ source, path, current, markStale }: {
       } else setPreview(value)
     }).catch(e => { if (active) setError(readableError(e, t)) })
     return () => { active = false }
-  }, [source.type, source.id, project.id, path, current, language, markStale])
+  }, [source.type, source.id, project.id, path, savedOnly, current, language, markStale])
   return <div className="file-preview">
-    <div className="file-title" title={path} dir="ltr">{path}</div>
-    {error ? <Alert tone="bad">{error}</Alert> : preview ? <ContentDiff preview={preview} /> : <Spinner />}
+    <div className="file-title" title={path} dir="ltr">{savedOnly && t('已保存的版本 · ', 'Saved version · ')}{path}</div>
+    {error ? <Alert tone="bad">{error}</Alert> : !preview ? <Spinner />
+      : savedOnly ? <SavedContent preview={preview} path={path} /> : <ContentDiff preview={preview} />}
   </div>
 }
 
@@ -140,6 +158,7 @@ export function Changes({ source, onClose, onApplied }: {
   const op = useOperation()
   const [result, setResult] = useState<ComparisonResult>()
   const [reviewing, setReviewing] = useState<ComparisonResult>()
+  const [submitted, setSubmitted] = useState('')
   const [active, setActive] = useState('')
   const [filter, setFilter] = useState('')
   const [offset, setOffset] = useState(0)
@@ -211,7 +230,9 @@ export function Changes({ source, onClose, onApplied }: {
     setSelected(next)
   }
   function apply() {
-    if (blocked || stale || !confirm || !chosen.length) return
+    if (blocked || stale || !confirm || !chosen.length || submitted === requestKey) return
+    // Losing a response does not prove that a write was never committed.
+    setSubmitted(requestKey)
     void op.run(async () => {
       if (merging) await api.integrate(project.id, source.id, chosen)
       else await api.restore(project.id, source.id, chosen)
@@ -227,7 +248,7 @@ export function Changes({ source, onClose, onApplied }: {
   return <Modal title={title} wide={!confirm} onClose={onClose} busy={op.busy} footer={<>
     {confirm ? <>
       <button className="button" disabled={op.busy} onClick={() => { op.clear(); setReviewing(undefined) }}>{t('返回比较', 'Back to comparison')}</button>
-      <button className={'button ' + (removed || replaced ? 'danger' : 'primary')} disabled={op.busy || blocked || stale || !chosen.length}
+      <button className={'button ' + (removed || replaced ? 'danger' : 'primary')} disabled={op.busy || blocked || stale || !chosen.length || submitted === requestKey}
         onClick={apply} data-testid="confirm-file-write">
         {op.busy ? <Spinner /> : <ShieldCheck size={16} />}
         {merging ? t('备份并合并', 'Back up and integrate') : t('备份并恢复', 'Back up and restore')}
@@ -238,7 +259,7 @@ export function Changes({ source, onClose, onApplied }: {
       </button>
       <div className="grow" />
       <button className="button" onClick={onClose}>{t('关闭', 'Close')}</button>
-      {!blocked && Boolean(changes?.length) && <button className="button primary" disabled={stale || !chosen.length}
+      {!blocked && Boolean(changes?.length) && <button className="button primary" disabled={stale || !chosen.length || submitted === requestKey}
         data-testid="review-file-write" onClick={() => { setConfirmOffset(0); setReviewing(current) }}>{action} · {number(chosen.length)}</button>}
     </>}
   </>}>
@@ -252,6 +273,7 @@ export function Changes({ source, onClose, onApplied }: {
       <FilePages total={chosen.length} offset={confirmOffset} onPage={setConfirmOffset} />
       {op.error && <Alert tone="bad">{op.error}</Alert>}
     </> : <>
+      {submitted === requestKey && <Alert>{t('本次确认已使用。请先核对当前文件，如需继续，请重新比较。', 'This confirmation has been used. Check the files and compare again before continuing.')}</Alert>}
       {error && <Alert tone="bad">{error}</Alert>}
       {!changes && !error && <div className="row"><Spinner />{t('正在比较当前工程…', 'Comparing current project…')}</div>}
       {current?.refreshed && <p className="small-text" role="status" data-testid="selection-refreshed">

@@ -1,5 +1,7 @@
 # Desktop usability and accessibility checks
 
+For a first-time user study, use the [five-minute trial](first-use-trial.md). It provides a disposable task and an observation sheet. Automated timings below exclude human choice and installation.
+
 ## Reproduce the desktop path
 
 Use a development checkout on an isolated Windows test account with the
@@ -80,8 +82,11 @@ These runs do not establish installer behavior or human onboarding time.
 Use the [portable desktop runner](../acceptance/portable_desktop.cjs) from a
 standard Windows account after independently checking the archive and manifest.
 Supply `--root` with a **new** extraction on local NTFS drive D outside the
-checkout, `--sha256` with the expected application executable digest, and
-`--soak-seconds 5400` for a 90-minute run. The optional interval accepts
+checkout, `--sha256` with the expected application executable digest,
+`--tree-sha256` with the trusted `tree_digest` from the package verification
+report and `--soak-seconds 5400` for a 90-minute run. The runner verifies
+all application files, including the portable mode marker, before both
+launches and after the second exit. The optional interval accepts
 60–7,200 whole seconds. Keep the machine awake. The test retains its isolated
 data and projects for inspection.
 

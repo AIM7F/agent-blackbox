@@ -81,6 +81,13 @@ class ControllerTests(unittest.TestCase):
         self.rejected("root_changed", "history", **args)
         self.assertEqual(self.call("history", saved=True, **args)[0]["id"], args["snapshot"])
         self.assertEqual(self.call("files", saved=True, **args), ["calc.py"])
+        with patch.object(self.app.projects, "vault", side_effect=AssertionError("Opened a replaced project")):
+            saved_view = self.call("preview", saved=True, path="calc.py", **args)
+            self.assertEqual(saved_view["after"], "VALUE = 1\n")
+            self.assertIsNone(saved_view["before"])
+            self.assertIsNone(saved_view["before_hash"])
+            self.rejected("rescue_unavailable", "preview", saved=True, path=".env", **args)
+        self.rejected("root_changed", "preview", path="calc.py", **args)
         self.rejected("root_changed", "diff", **args)
         plan = self.call("rescue_preview", parent=str(parent), **args)
         self.assertEqual(plan["files"], 1)
@@ -316,6 +323,23 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse(self.call("runs", project=key)[0].get("needs_history_review"))
         self.call("control", action="resume", **args, confirmed=True)
         self.assertEqual(self.drive.call_count, 2)
+
+    def test_old_handoff_cannot_republish_requirements_missing_from_the_reviewed_summary(self):
+        key = self.protect()["id"]
+        brief = 'Agent Blackbox · Project continuity brief · 1.0\nGoal · "Update old_feature.py"'
+        started = self.call("handoff", project=key, confirmed=True, target={"id": "codex"}, text=brief)
+        args = {"project": key, "run": started["id"]}
+        self.call("control", action="pause", confirmed=True, **args)
+        queue = self.app.schedulers[key]
+        saved = queue._load(started["id"])
+        self.assertTrue(saved["plan"]["handoff"])
+        self.assertIn("old_feature.py", json.dumps(saved["plan"]["requirements"]))
+        saved["_context"] = brief.replace("old_feature.py", "new_feature.py")
+        queue._save(saved)
+        self.assertTrue(queue.get(started["id"])["needs_history_review"])
+        self.rejected("history_plan_changed", "run_history_review", **args)
+        self.rejected("history_review", "control", action="resume", confirmed=True, **args)
+        self.drive.assert_called_once()
 
     def test_queued_work_blocks_incompatible_changes_but_always_allows_a_stop(self):
         key = self.protect()["id"]
@@ -685,6 +709,23 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.call("runs", project=key), [])
         self.assertEqual(self.call("events", project=key), [])
         self.drive.assert_not_called()
+
+    def test_committed_restore_with_registry_error_reports_successful_file_write(self):
+        project = self.protect()
+        key, snapshot = project["id"], project["latest"]["id"]
+        self.call("pause", project=key)
+        self.file.write_bytes(b"VALUE = 21\n")
+        [changed] = self.call("diff", project=key, snapshot=snapshot)
+        args = dict(project=key, snapshot=snapshot, paths=[self.file.name],
+                    expected={self.file.name: changed["before"]}, confirmed=True)
+        with patch.object(self.app.projects, "sync", side_effect=OSError()):
+            self.rejected("applied_sync_pending", "restore", **args)
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 1\n")
+        self.rejected("stale", "restore", **args)
+        history = self.call("history", project=key, saved=True)
+        contents = [self.call("preview", project=key, saved=True, snapshot=v["id"],
+                              path=self.file.name)["after"] for v in history[:2]]
+        self.assertEqual(contents, ["VALUE = 1\n", "VALUE = 21\n"])
 
     def test_selected_file_restore_is_one_use_and_undoable_from_backup(self):
         project = self.protect()

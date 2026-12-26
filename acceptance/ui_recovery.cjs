@@ -47,6 +47,8 @@ const packetJson = (language, owner, target) => JSON.stringify({
   source: 'Synthetic source / 来源',
 }, null, 2) + '\n'
 const calls = []
+const previewCalls = []
+const savedText = '<strong>Historical only</strong>\n' + 'Saved line\n'.repeat(80)
 const sent = op => calls.filter(call => call.op === op)
 let stale = false, problems = 0, stage = 'local renderer files'
 let serviceDown = false, rescans = 0
@@ -65,9 +67,17 @@ function synthetic(op, params) {
   }
   if (op === 'files') return changes.map(item => item.path)
   if (op === 'diff') return changes
-  if (op === 'preview') return {
-    before: 'CURRENT', after: 'TARGET', before_hash: stale ? 'newer' : 'original', after_hash: 'saved',
-    truncated: params.path === 'example-83.py',
+  if (op === 'preview') {
+    previewCalls.push(params)
+    const truncated = params.path === 'example-83.py'
+    if (params.saved === true) return {
+      before: null, after: params.path === 'example-82.py' ? '' : savedText,
+      after_hash: 'saved', binary: false, truncated,
+    }
+    return {
+      before: 'CURRENT', after: 'TARGET', before_hash: stale ? 'newer' : 'original', after_hash: 'saved',
+      truncated,
+    }
   }
   if (op === 'packet') {
     const json = packetJson(params.language, params.project, params.target)
@@ -276,25 +286,40 @@ async function run() {
       assert.equal(sent('import_packet').length, 0)
     })
     await group('browse-paged-files-and-preview-tabs', async () => {
+      const start = previewCalls.length
       await page.setViewportSize({ width: 620, height: 404 })
       await click('nav-timeline')
       await button('Browse all files').click()
       await expect(modal.locator('.change-item')).toHaveCount(80)
+      const saved = id('saved-file-content')
+      await expect(saved).toHaveAccessibleName('Saved file contents · example-1.py')
+      await expect(modal.locator('.file-title')).toHaveText('Saved version · example-1.py')
+      await expect(modal.locator('.content-tabs, .line-diff, .preview-note')).toHaveCount(0)
       await button('Next files').click()
       await expect(modal.locator('.change-item')).toHaveCount(3)
+      await button('example-82.py').click()
+      await expect(saved).toHaveText('Empty file')
       await button('Previous files').click()
       await modal.getByRole('searchbox').fill('example-83.py')
       await expect(modal.locator('.change-item')).toHaveCount(1)
       await expect(modal).toContainText('Preview shortened.')
-      await button('Current').click()
-      await expect(modal.locator('.source-preview')).toHaveText('CURRENT')
-      await button('Target').click()
-      await expect(modal.locator('.source-preview')).toHaveText('TARGET')
-      await button('Diff').click()
-      await expect(modal.locator('.line-diff')).toContainText('TARGET')
+      await expect(modal.locator('.content-tabs, .line-diff')).toHaveCount(0)
+      await expect(saved).toHaveAccessibleName('Saved file contents · example-83.py')
+      assert.equal(await saved.textContent(), savedText)
+      await expect(saved.locator('*')).toHaveCount(0)
+      await button('example-83.py').focus()
+      await page.keyboard.press('Tab')
+      await expect(saved).toBeFocused()
+      await page.keyboard.press('PageDown')
+      await expect.poll(() => saved.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+      const requests = previewCalls.slice(start)
+      assert(requests.some(request => request.path === 'example-83.py'))
+      for (const request of requests) assert.deepEqual(request,
+        { project: project.id, snapshot: snapshot.id, path: request.path, saved: true })
       await esc()
     })
     await group('stale-compare-refresh-and-hidden-selection', async () => {
+      const start = previewCalls.length
       stale = true
       await click('compare-restore')
       await expect(modal).toContainText('Files changed. Compare again before proceeding.')
@@ -303,7 +328,19 @@ async function run() {
       stale = false
       await button('Compare again').click()
       await expect(modal.locator('.line-diff')).toContainText('TARGET')
+      await button('Current').click()
+      await expect(modal.locator('.source-preview')).toHaveText('CURRENT')
+      await button('Target').click()
+      await expect(modal.locator('.source-preview')).toHaveText('TARGET')
+      await button('Diff').click()
+      await expect(modal.locator('.line-diff')).toContainText('TARGET')
       await modal.getByRole('searchbox').fill('example-83.py')
+      await expect(modal).toContainText('Preview shortened.')
+      await expect(id('saved-file-content')).toHaveCount(0)
+      const requests = previewCalls.slice(start)
+      assert(requests.some(request => request.path === 'example-83.py'))
+      for (const request of requests) assert.deepEqual(request,
+        { project: project.id, snapshot: snapshot.id, path: request.path })
       await expect(modal.locator('.filter-notice')).toContainText('82 selected files are hidden')
       await click('select-matches')
       await click('review-file-write')

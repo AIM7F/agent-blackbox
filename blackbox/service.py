@@ -5,6 +5,7 @@ from collections import OrderedDict
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import time
 
 from . import __version__, adapters, continuity
@@ -429,6 +430,16 @@ class Service:
         result = self._archive_reader(row).save_as(version, parent, current[2])
         return {**result, "proof": ""}
 
+    def _sync_written(self, row):
+        # The vault has already committed both versions. Indexing trouble
+        # must not encourage the user to submit the same write a second time.
+        try:
+            self.projects.sync(row)
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            if str(exc) == "pending_recovery":
+                raise
+            raise ValueError("applied_sync_pending") from None
+
     def _project_action(self, row, method, params):
         key = row["id"]
         if row["agent"] == "antigravity" and method in {"session_directory", "link_session", "resume_session"}:
@@ -514,6 +525,8 @@ class Service:
                 self.comparisons.popitem(last=False)
             return changes
         if method == "preview":
+            if params.get("saved") is True:
+                return self._archive_reader(row).preview_file(params["snapshot"], params["path"])
             return self.projects.vault(row).preview(params["snapshot"], params["path"])
         if method == "restore":
             paths, expected = selection(params)
@@ -523,7 +536,7 @@ class Service:
             if any(p not in comparison or comparison[p] != expected[p] for p in paths):
                 raise ValueError("stale")
             restored = self.projects.vault(row).restore(params["snapshot"], paths, expected)
-            self.projects.sync(row)
+            self._sync_written(row)
             return restored
         if method == "project_path":
             return str(self.projects.root(row))
@@ -568,7 +581,7 @@ class Service:
             if self._has_busy(row, except_run=params["run"]):
                 raise ValueError("active_run")
             result = self._scheduler(row).integrate(params["run"], paths, expected, proposed=proposed)
-            self.projects.sync(row)
+            self._sync_written(row)
             return result
         if method == "workspace_path":
             run = self._scheduler(row).get(params["run"])

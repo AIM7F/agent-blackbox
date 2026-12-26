@@ -57,7 +57,7 @@ function useEventLabels() {
   }
 }
 
-function FileBrowser({ source, onClose }: { source: Comparison; onClose: () => void }) {
+function FileBrowser({ source, onClose }: { source: Extract<Comparison, { type: 'snapshot' }>; onClose: () => void }) {
   const project = useProject()
   const { t, language } = useLanguage()
   const [files, setFiles] = useState<string[]>()
@@ -93,7 +93,7 @@ function FileBrowser({ source, onClose }: { source: Comparison; onClose: () => v
         </div>
         <FilePages total={result.length} offset={offset} onPage={setOffset} />
       </div>
-      {current && <FilePreview key={current} source={source} path={current} />}
+      {current && <FilePreview key={current} source={source} path={current} savedOnly />}
     </div>}
   </Modal>
 }

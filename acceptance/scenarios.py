@@ -253,6 +253,18 @@ class Scenarios:
         require(history and history[0]["id"] == ref["snapshot"]
                 and self.call("files", **ref, saved=True) == expected,
                 "saved inventory was unavailable independently of the original path")
+        def saved_preview():
+            for name in ("main.py", "src/说明.md"):
+                saved = self.call("preview", **ref, path=name, saved=True)
+                require(saved["before"] is None and saved["before_hash"] is None
+                        and saved["after_hash"] == sha256(protected[name]).hexdigest()
+                        and saved["after"].encode() == protected[name],
+                        "saved-only preview differed from the first snapshot")
+            for name in (".env.local", "credentials.json", "new.txt"):
+                self.call("preview", **ref, path=name, saved=True, reject=True)
+        saved_preview()
+        if missing:
+            require(not os.path.lexists(root), "browsing a saved file recreated the original folder")
         for forbidden in (live, profile, self.data):
             self.call("rescue_preview", **ref, parent=str(forbidden), reject=True)
 
@@ -296,6 +308,7 @@ class Scenarios:
             require(not os.path.lexists(root), "saving a copy recreated the original folder")
             root.mkdir()
             write(root / "main.py", "unrelated = True\n")
+            saved_preview()
             self.call("rescue_preview", **ref, parent=str(root), reject=True)
             self.call("restore", **ref, paths=["main.py"], saved=True, confirmed=True, reject=True,
                       expected={"main.py": sha256((root / "main.py").read_bytes()).hexdigest()})
@@ -307,6 +320,7 @@ class Scenarios:
                 "rescue changed the original files or the account folder")
         self.report.setdefault("rescue", {})["missing" if missing else "present"] = {
             "files_verified": len(protected), "skipped": plan["skipped"],
+            "saved_preview_present_or_missing": True, "saved_preview_with_replacement": True if missing else None,
             "paths_outside_preview": plan["paths_omitted"], "directories_verified": 2,
         }
 

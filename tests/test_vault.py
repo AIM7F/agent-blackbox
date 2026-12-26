@@ -121,6 +121,58 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual((self.store / "vault.sqlite3").read_bytes(), prior)
         self.assertEqual(list(parent.iterdir()), [output])
 
+    def test_saved_preview_never_opens_a_missing_or_replaced_project(self):
+        text = "原稿\r\n" + "a" * (128 * 1024)
+        raw = text.encode("utf-16")
+        self.write("src/file.txt", raw)
+        self.write("empty.py", b"")
+        first = self.vault.capture()["id"]
+        self.write("src/file.txt", b"later")
+        latest = self.vault.capture()["id"]
+        archive = self.rescue()
+        prior = (self.store / "vault.sqlite3").read_bytes()
+        self.root.rename(self.base / "moved")
+        original_stat = Path.stat
+
+        def only_archive(path, *args, **kwargs):
+            if path.is_relative_to(self.root):
+                raise AssertionError("inspected the working tree")
+            return original_stat(path, *args, **kwargs)
+
+        for replaced in (False, True):
+            if replaced:
+                self.write("src/file.txt", b"another project")
+            with patch.object(Path, "stat", only_archive), \
+                 patch.object(ProjectFiles, "read", side_effect=AssertionError("read working file")), \
+                 patch.object(Vault, "_recover", side_effect=AssertionError("replayed journal")):
+                saved = archive.preview_file(first, "src/file.txt")
+                self.assertEqual(saved, {
+                    "path": "src/file.txt", "before": None, "before_hash": None,
+                    "after": text[:128 * 1024], "after_hash": sha(raw),
+                    "truncated": True, "binary": False,
+                })
+                empty = archive.preview_file(first, "empty.py")
+                self.assertEqual(empty["after"], "")
+                self.assertFalse(empty["truncated"])
+                self.assertEqual(archive.preview_file(latest, "src/file.txt")["after"], "later")
+            self.assertEqual(self.root.exists(), replaced)
+        self.assertEqual((self.root / "src/file.txt").read_bytes(), b"another project")
+        self.assertEqual((self.store / "vault.sqlite3").read_bytes(), prior)
+
+    def test_saved_preview_refuses_unverified_or_out_of_scope_files(self):
+        self.write("readme.md", b"stored")
+        identifier = self.vault.capture()["id"]
+        archive = self.rescue()
+        for key, name in ((identifier, "README.md"), (identifier, "../readme.md"),
+                          (identifier, "absent"), (identifier, ".env"), ("other", "readme.md")):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "^rescue_unavailable$"):
+                archive.preview_file(key, name)
+        db = self.db()
+        with db:
+            db.execute("UPDATE blocks SET compressed=?", (zlib.compress(b"edited"),))
+        with self.assertRaisesRegex(ValueError, "^rescue_unavailable$"):
+            archive.preview_file(identifier, "readme.md")
+
     def test_rescue_does_not_overwrite_occupied_destination_or_follow_relocated_project(self):
         self.write("source.py", b"print(1)")
         first = self.vault.capture()
@@ -545,6 +597,8 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(preview["bytes"], sum(map(len, source.values())))
         self.assertEqual(preview["paths_omitted"], 0)
         for name, raw in restricted.items():
+            with self.assertRaisesRegex(ValueError, "^rescue_unavailable$"):
+                archive.preview_file(version, name)
             self.assertNotIn(name, str(preview))
             self.assertNotIn(sha(raw), str(preview))
             self.assertNotIn(raw.decode(), str(preview))
@@ -750,6 +804,36 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(file.read_bytes(), b"old")
         self.assertFalse(self.vault.status()["pending_recovery"])
         self.assertEqual(self.vault.history()[0]["reason"], "before-merge")
+
+    def test_unfinished_rollback_is_not_reported_as_a_stale_comparison(self):
+        from blackbox.messages import code_for, message
+        result = self.write("result.txt", b"original")
+        archive = self.rescue()
+        write = ProjectFiles.write
+
+        def refuse_undo(files, name, raw, *args):
+            if raw == b"original":
+                raise PermissionError("synthetic write denial")
+            write(files, name, raw, *args)
+            raise OSError(errno.ENOSPC, "synthetic low space")
+
+        with patch.object(ProjectFiles, "write", refuse_undo):
+            with self.assertRaisesRegex(ValueError, "^pending_recovery$") as caught:
+                self.vault.apply_changes({"result.txt": b"changed"}, {"result.txt": sha(b"original")})
+            for method in ("restore", "integrate"):
+                self.assertEqual(code_for(caught.exception, method), "pending_recovery")
+            with self.assertRaisesRegex(ValueError, "^pending_recovery$"):
+                self.vault.capture()
+        self.assertIn("另存为新工程副本", message("pending_recovery", "zh"))
+        self.assertIn("Save a new project copy", message("pending_recovery", "en"))
+        self.assertTrue(self.vault.status()["pending_recovery"])
+        with patch.object(Vault, "_recover", side_effect=AssertionError("unexpected rollback")), \
+             patch.object(ProjectFiles, "write", side_effect=AssertionError("unexpected write")):
+            backup = archive.history()[0]
+            self.assertEqual(backup["reason"], "before-merge")
+            self.assertEqual(archive.preview_file(backup["id"], "result.txt")["after"], "original")
+        self.assertEqual(result.read_bytes(), b"changed")
+        self.assertTrue(self.vault.status()["pending_recovery"])
 
     def test_scan_limit_failure_does_not_save_partial_state(self):
         self.write("simple.txt", b"before")

@@ -90,7 +90,8 @@ export const api = {
     call<RescuePreview>('rescue_save',{project,snapshot,proof,confirmed:true}),
   cancelRescue: () => call<void>('forget_selection',{purpose:'rescue'}),
   diff: (project: string, snapshot: string) => call<Change[]>('diff',{project,snapshot}),
-  preview: (project: string, snapshot: string, path: string) => call<Preview>('preview',{project,snapshot,path}),
+  preview: (project: string, snapshot: string, path: string, saved = false) =>
+    call<Preview>('preview',{project,snapshot,path,...(saved ? {saved:true} : {})}),
   restore: (project: string, snapshot: string, changes: Change[]) => call<Result>('restore',{project,snapshot,...selection(changes)}),
   events: (project: string, limit = 200, offset = 0) => call<RecordedEvent[]>('events',{project,limit,offset}),
   note: (project: string, text: string, kind:'decision'|'note'|'request'='note') =>

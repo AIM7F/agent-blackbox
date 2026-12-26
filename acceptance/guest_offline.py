@@ -235,6 +235,9 @@ def exercise(runtime, base, report):
             require(rows[main.name]["before"] == sha256(bad).hexdigest())
             preview = call("preview", path=main.name, **options)
             require(preview["before"].encode() == bad and preview["after"].encode() == original)
+            older = call("preview", path=main.name, saved=True, **options)
+            require(older["before"] is None and older["before_hash"] is None
+                    and older["after"].encode() == original and older["after_hash"] == sha256(original).hexdigest())
         with check("selective_restore"):
             result = call("restore", paths=[main.name], expected={main.name: rows[main.name]["before"]},
                           confirmed=True, **options)

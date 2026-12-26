@@ -50,13 +50,15 @@ New exclusions affect future captures and in-place writes. Earlier snapshots are
 
 The application verifies current hashes again before applying a change. If another editor has saved a different version, refresh the comparison. Keep other writers idle during restore. Multiple files can briefly be in different states while an operation is in progress. If names differ only in case or Unicode spelling, or a file conflicts with a folder, the comparison stops. Resolve the names first or save a separate copy.
 
-If the app stops during a confirmed write, reopening the original project for protection replays the committed undo record. Files still equal to the planned replacement return to the backed-up version. Files already equal to their backup need no action. A different edit, a link, or a changed exclusion policy can leave the operation pending. Blackbox preserves the backup and blocks further writes to that vault. Save any later edits independently, compare with the safety snapshot and resolve the affected versions. Reopening the project retries recovery.
+If the app stops during a confirmed write, reopening the original project for protection replays the committed undo record. Files still equal to the planned replacement return to the backed-up version. Files already equal to their backup need no action. A different edit, a link, or a changed exclusion policy can leave the operation pending. Blackbox preserves the backup and blocks further writes to that vault. Pause other writers. Preserve any later edits, the library and a separate copy of the safety version. Check free space and permissions. Once pending team results have been saved, quit from the tray and reopen the application. Resuming protection alone may reuse a cached vault. Changes from another writer can still prevent rollback. Avoid repeating in-place restores.
 
 File history covers source content. Native sessions, unsaved editor buffers, owner information, ACLs, alternate data streams and discarded build products require separate recovery. Keep independent backups for disk loss or corruption.
 
 ### If the original folder was moved, lost or replaced
 
 Keep the local Blackbox library intact. You can read the saved file list and recover a version offline even if a different project now occupies the original path. Comparing against current files and restoring in place require the original folder.
+
+The saved-file browser reads verified text from the archive without opening the original folder or replaying an unfinished undo journal. It shows the saved side alone. Comparing against live files requires the original folder.
 
 1. Select the project and snapshot in **Timeline**. A version with zero saved files cannot be copied. Use **Browse all files** to check the list. Expand **What was skipped?** if present. Skipped items require another backup.
 2. Choose **Save a new project copy**. Select a local parent folder outside protected projects, agent profiles and the library. Blackbox generates a fresh `Recovered-…` subfolder. It leaves the original project and existing folders untouched.

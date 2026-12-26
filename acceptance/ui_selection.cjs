@@ -41,7 +41,7 @@ const modified = path => ({ path, before: digest(path), after: digest('saved ' +
 const [keep, other, third] = versions[0].paths.map(modified)
 const deletion = { path: 'remove.py', before: digest('current'), after: null, kind: 'deleted' }
 const addition = { path: 'create.py', before: null, after: digest('saved'), kind: 'added' }
-let rows = [keep, other, third], failNext = false, problems = 0, stage = 'load'
+let rows = [keep, other, third], failNext = false, lostReceipt = false, problems = 0, stage = 'load'
 const comparisons = [], writes = []
 
 function synthetic(op, params) {
@@ -69,6 +69,7 @@ function synthetic(op, params) {
     case 'restore':
     case 'integrate':
       writes.push({ op, ...params })
+      if (lostReceipt) throw new Error('Write recorded. Check the files before continuing.')
       return { restored: 1, backup: versions[0], snapshot: versions[0] }
   }
   problems++
@@ -264,6 +265,23 @@ async function run() {
         confirmed: true })
     })
 
+    await group('uncertain-write-requires-fresh-comparison', async () => {
+      await click('nav-timeline')
+      await open([keep])
+      await reviewOne()
+      lostReceipt = true
+      await click('confirm-file-write')
+      await expect(id('confirm-file-write')).toBeDisabled()
+      await expect(dialog).toContainText('Check the files before continuing.')
+      await dialog.getByRole('button', { name: state.language === 'zh' ? '返回比较' : 'Back to comparison' }).click()
+      await expect(id('review-file-write')).toBeDisabled()
+      await expect(dialog).toContainText(state.language === 'zh' ? '本次确认已使用。' : 'This confirmation has been used.')
+      lostReceipt = false
+      await compare([keep], keep)
+      await expect(id('review-file-write')).toBeEnabled()
+      await escape()
+      assert.equal(writes.length, 3)
+    })
     await context.close()
     assert.equal(problems + report.unexpectedRequests, 0)
     report.status = 'PASS'

@@ -32,7 +32,15 @@ MESSAGES = {
     "root_changed": ("原工程已移走或被替换。可在时间线中另存已保护的版本，或将新位置添加为独立工程。", "The project moved or was replaced. Save a new copy from Timeline or add the new location separately."),
     "unknown_project": ("找不到此工程，请重新选择。", "Select an existing project."),
     "paused": ("请先继续保护这个工程。", "Resume protection for this project first."),
-    "pending_recovery": ("上一次写入中断，且文件又有变化。请先核对时间线里的安全备份。", "A write was interrupted and files changed again. Review the safety backup on the timeline."),
+    "applied_sync_pending": (
+        "所选文件已写入，安全备份已保存，但记录列表可能尚未更新。请先核对工程和时间线，检查磁盘空间与权限。不要重复写入。",
+        "The selected files and safety backup were saved. The history list may be out of date. "
+        "Check the project, timeline, disk space and permissions before any further changes. Do not repeat the write."),
+    "pending_recovery": (
+        "上次操作可能只完成了一部分。请暂停其他写入，另存新改动，检查工程和记录库的空间与权限。在时间线选择操作前的备份，点「另存为新工程副本」。请勿重复恢复。",
+        "The last operation may be incomplete. Pause other writes and save new edits separately. "
+        "Check free space and permissions for the project and library. In Timeline, select the backup "
+        "from before the operation and choose Save a new project copy. Avoid repeating the restore."),
     "invalid_profile": ("请选择这个代理已登记的独立环境。", "Choose a registered environment for this agent."),
     "profile_changed": ("当前账号目录与登记时不同。请切回原环境，或单独添加新环境。", "The account directory changed. Use the original environment or add the new one separately."),
     "profile_used": ("这个环境仍与工程或任务关联。请先保留它，以免丢失恢复路径。", "A project or task still uses this environment. Keep it available for recovery."),
@@ -59,6 +67,8 @@ MESSAGES = {
     "session_too_large": ("会话文件太大，请选择较小的原始会话。", "This log is too large. Select a smaller session."),
     "session_missing": ("找不到已连接的日志。已保存的记录仍可生成恢复材料。", "The linked log is missing. Saved records remain available for recovery."),
     "native_unavailable": ("无法核验原生会话。请使用恢复材料在新会话中继续。", "The original session could not be verified. Continue in a new session with the recovery packet."),
+    "history_plan_changed": ("旧任务的计划与摘要不再一致。请新建协作并重新核对需求，原记录会保留。",
+                             "The saved plan and summary no longer match. Start a new run and check the request. The original record is preserved."),
     "history_review": ("请重新核对旧任务的摘要和接收者，或新建协作。", "Review this older run’s summary and recipients again, or start a new run."),
     "unsafe_text": ("内容可能含有密钥或密码。请移除敏感信息后再试。", "Remove possible credentials from this text and try again."),
     "empty_text": ("请先填写内容。", "Enter some text first."),

@@ -426,7 +426,7 @@ class Vault:
                     db.execute("PRAGMA query_only=ON")
                     db.execute("BEGIN")
                 elif not setup and not self._recover(db):
-                    raise ValueError("An interrupted file operation needs review. Your backup is intact.")
+                    raise ValueError("pending_recovery")
                 yield db
             finally:
                 db.close()
@@ -692,8 +692,14 @@ class Vault:
                         raise ValueError("File contents changed during application.")
                 db.execute("DELETE FROM recovery")
         except BaseException:
-            if not self._recover(db):
-                raise ValueError("An external edit interrupted the rollback. The backup is intact.") from None
+            # The backup and undo journal have committed. If rollback cannot
+            # finish, never tell the user that a comparison refresh is enough.
+            try:
+                recovered = self._recover(db)
+            except (OSError, sqlite3.Error, ValueError):
+                recovered = False
+            if not recovered:
+                raise ValueError("pending_recovery") from None
             raise
         return {"backup": backup, "snapshot": after, "restored": len(operations)}
 
@@ -979,6 +985,19 @@ class RescueVault:
     def manifest(self, snapshot_id: str) -> dict[str, str]:
         with self._read() as db:
             return _RescuePlan.load(db, snapshot_id).files
+
+    def preview_file(self, snapshot_id: str, path: str) -> dict:
+        """Show only verified historical text. The working tree is never consulted."""
+        with self._read() as db:
+            validate_path(path)
+            # Bind the exact path to this version's eligible manifest. Do not
+            # accept a caller-supplied digest or an alias for a saved file.
+            key = _RescuePlan.load(db, snapshot_id).files[path]
+            text = decode_source(_content(db, key))
+        # None on the current side means unobserved, not evidence of deletion.
+        return {"path": path, "before": None, "after": text[:_PREVIEW_CHARS],
+                "before_hash": None, "after_hash": key,
+                "truncated": len(text) > _PREVIEW_CHARS, "binary": False}
 
     def _destination(self, parent: Path, plan: _RescuePlan, nonce: str):
         if not plan.files:
