@@ -27,6 +27,8 @@ The installer is `release/Agent-Blackbox-<version>-x64-Setup.exe`. An extracted 
 
 ### Source ZIP
 
+In fresh installs Electron may not yet have unpacked its reference executable. The build invokes the locked `install-electron` tool before packaging, so comparing executable code and the bundled licenses does not depend on launching an earlier desktop session. Cached dependencies can avoid downloading these files again. A build with cached inputs does not prove a clean machine can build without an internet connection.
+
 To create a reviewed archive, run `python -B scripts/source.py` in a complete Git checkout without tracked changes. The [exporter](../scripts/source.py) runs the release scanner, records the commit and each tracked file's SHA-256, and refuses to overwrite an existing archive. It does not include the Git database, untracked files, dependencies or a working library. Compare the ZIP digest with the trusted release checksums **before** extracting it. A self-contained manifest detects edits but cannot authenticate a third-party archive.
 
 To rebuild without a checkout, extract the archive into a fresh local directory outside other repositories. Keep the manifest in place, change to its directory and run the same dependency installation, build and packaging commands above. Omit the Git history review and source export commands in that copy. A generic hosting-provider ZIP may lack the manifest. Use a full checkout or this project's reviewed source ZIP for portable builds.
@@ -52,7 +54,22 @@ The job requests read access to repository contents. Checkout credentials are di
 
 The workflows have no Git push, release creation, package publication, signing or provider-login step. Artifact hashes identify one build. Changes to runners, external tools and embedded timestamps may change installer bytes across rebuilds. Public distribution is a separate owner-approved action. [GitHub workflow security](https://docs.github.com/en/actions/reference/security/secure-use)
 
+### Local delivery without a remote
+
+Start with the clean, complete `main` checkout used to produce the installer and portable ZIP. [The delivery command](../scripts/deliver.py) assembles an unsigned review folder under `release/Agent-Blackbox-<version>`. It never publishes a release, creates a tag or copies your live application folder. The optional guest receipt must be the raw report from a successful offline installation, uninstall and reinstall with full payload verification.
+
+~~~powershell
+python -I -B scripts/deliver.py --guest-receipt <path-to-the-guest-report>
+python -I -B acceptance/verify_delivery.py release/Agent-Blackbox-0.1.0 --commit <trusted-commit> --sums-sha256 <trusted-sha256sums-digest>
+~~~
+
+The first command reruns package, notice, secret and source checks. It exports the source ZIP and the reachable main-branch history. It also fetches the local bundle into a new empty bare repository, runs Git's full object and reference checks and compares its tip and revision count. A build without `--guest-receipt` records that package installation was not verified by this command. An existing delivery directory is never replaced.
+
+For a copy of the introduction that works offline without the rest of the checkout, use `python -I -B scripts/handbook.py --output Quick-start.html`. The script checks the three public PNG digests, embeds them, and refuses to overwrite an existing file.
+
 ## 中文说明
+
+本地交付可使用上述 `scripts/deliver.py`。它核对程序与许可证、导出已提交的源码，在全新的本地空仓库中导入 Git 历史包，复查对象、版本和提交数。提供 `--guest-receipt` 时，必须同时通过离线安装和重装核验。校验表不提供发行人身份证明。没有任何上传和公开操作。
 
 在干净的 Windows x64 工程目录中使用 Git、Node.js 24.19.0 和 Python 3.13.15，依次执行上面的构建命令。只需要从源码压缩包生成安装程序时，运行 `npm ci --no-audit --no-fund` 和 `npm run build` 即可。检查完整历史需要包含 `.git` 的完整仓库。构建阶段会下载依赖和工具，安装版内置独立的 Python 运行时。
 

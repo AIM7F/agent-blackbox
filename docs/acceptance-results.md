@@ -4,9 +4,23 @@
 
 **以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
 
-## Windows 候选包的最终复核
+## 交接权限与目录边界修正
 
-[核对安装包和便携版的完整摘要](acceptance-results/windows-package-verification.json)。本节区分交付构建、开发版桌面与合成测试。其他历史运行见后文。程序、来源和目录在每次实验前核对，测试仅使用专门生成的工程。没有启动 Claude Code 或 Gemini CLI。
+这一轮从 `5981a82` 的源码归档建立独立工作目录，使用本地缓存的工具，清除构建进程对 Git 的可见性。没有更改宿主机联网设置。便携版应用目录的 SHA-256 前缀为 `e79048b33de3`。实际安装、真实模型与压力测试另列，不能从下列断言外推。
+
+| 检查 | 观察 |
+| --- | --- |
+| [修正前的补充步骤](acceptance-results/windows-source-rebuild-step.json) 与 [全新构建](acceptance-results/windows-source-rebuild-clean.json) | 初次重建 `51964be` 的安装包成功，但便携打包检查缺少 Electron 参考程序。显式准备依赖后，同一份工作区通过。随后在构建脚本中加入准备步骤。新目录只用锁定依赖和源码归档即完成安装版、便携版和内置服务检查。 |
+| [源码](acceptance-results/windows-hardened-source.json) 与 [内置解释器](acceptance-results/windows-hardened-packaged.json) | 各 21 项通过。两次分别检查 13 个数据库、4,481 行记录和 109 个解压内容块，未检出测试秘密标记。此轮关闭主动中断测试。 |
+| [普通进程复测](acceptance-results/windows-ordinary-scope.json) | 同一批 8 项全部通过，包括便携存储权限和 Git 暂存区。12 份受测文件合并摘要前缀为 `3baa0acad55b`。 |
+| [恢复与授权](acceptance-results/windows-renderer-authorization.json) 和 [其他界面状态](acceptance-results/windows-renderer-final.json) | 采用实际构建的界面、合成服务。15 组恢复与授权、23 组状态检查通过。包括中英文往返不补回已删除的摘要、接收者或审查者失效时不能继续授权、空稿不能发送。见[交互覆盖](interaction-coverage.md)。 |
+| [协议](acceptance-results/windows-protocol-audit.json) | 20 种来源与目标标签组合，13 个封装错误、68 个缺字段、35 个内容错误被拒绝。测试汇总通过但某项有非零测试退出码时，摘要提示检查。相同任务后续明确成功可以解除提醒。 |
+| [离线图解入门](acceptance-results/windows-handbook.json) | 两种语言和 5 种宽度，另测键盘切换与打印时显示折叠内容。使用离线浏览器，无意外请求。 |
+| [交付检查自测](acceptance-results/windows-delivery-rejections.json) | 24 个合成场景，覆盖本地及 CI 文件清单、摘要、版本、目录跳转、硬链接和历史包损坏。实际交付目录须用最终校验表单独核实。 |
+
+## 第一轮 Windows 候选包复核
+
+[核对这一轮安装包和便携版的完整摘要](acceptance-results/windows-package-verification.json)。本节对应旧应用目录 `7f59d26f1745…`，区分当时的候选构建、开发版桌面与合成测试。程序、来源和目录在每次实验前核对，测试仅使用专门生成的工程。没有启动 Claude Code 或 Gemini CLI。
 
 | 检查 | 实际结果 |
 | --- | --- |
@@ -29,7 +43,7 @@
 
 [220 项测试的一轮](acceptance-results/windows-guest-units.json)有 216 项通过。[加入队列及审查回归用例后的一轮](acceptance-results/windows-guest-expanded-units.json)有 233 项通过，共 237 项。两轮都在便携版需要实际普通账户权限的三个用例上收到 `ValueError`，另有一项因客体没有 Git 跳过。两次整套测试都失败。离线安装验证和普通用户验证分开列出。
 
-[交付构建的完整沙箱单元测试](acceptance-results/windows-guest-release-units.json)运行 240 项，236 项通过，断言失败 0 项，3 项异常、1 项跳过。三个异常来自 `tests.test_portable.PortableStorageTests`，被 `blackbox/portable.py` 第 127 行的私有目录权限检查拒绝。访客没有 Git。没有收集账户 SID 或实际安全描述符，不能据此断定具体权限条目。未放宽普通账户保护。先前独立普通进程验证的 12 个相关源码文件与此版本一致。尚无同一环境 240 项全部通过的证据。
+[第一轮构建的完整沙箱单元测试](acceptance-results/windows-guest-release-units.json)运行 240 项，236 项通过，断言失败 0 项，3 项异常、1 项跳过。三个异常来自 `tests.test_portable.PortableStorageTests`，被 `blackbox/portable.py` 第 127 行的私有目录权限检查拒绝。访客没有 Git。没有收集账户 SID 或实际安全描述符，不能据此断定具体权限条目。未放宽普通账户保护。先前独立普通进程验证的 12 个相关源码文件与此版本一致。尚无同一环境 240 项全部通过的证据。
 
 ## 开发过程中的单独记录
 
