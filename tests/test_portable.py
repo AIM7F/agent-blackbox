@@ -28,6 +28,7 @@ class PortablePolicyTests(unittest.TestCase):
         for descriptor in (
             "", f"O:{_USER}D:NO_ACCESS_CONTROL", f"O:{_USER}D:P",
             _SDDL.replace(_USER, _USER + "0"), _SDDL.replace("D:P", "D:AI"),
+            _SDDL.replace(_USER, "SY"), _SDDL.replace(_USER, "BA"),
             _SDDL.replace(";;;OW)", ";;;CO)"), _SDDL.replace("OICI", "OI"),
             _SDDL.replace("OICI", "OICIIO"), _SDDL + "(A;OICI;FR;;;WD)",
             _SDDL + "(A;OICI;FA;;;AU)", _SDDL + "(A;OICI;FA;;;BU)",
@@ -58,6 +59,16 @@ class PortableStorageTests(unittest.TestCase):
         (self.exe.parent.parent / "portable.mode").write_bytes(portable.MARKER)
         self.data = self.base / "UserData"
         self.marker = self.data / ".agent-blackbox-owner"
+
+    def test_user_and_file_owner_use_same_numeric_format(self):
+        self.data.mkdir(mode=0o700)
+        before = self.data.lstat()
+        sddl = portable._security_descriptor(self.data)
+        self.assertTrue(sddl.startswith(f"O:{self.owner}D:"))
+        self.assertTrue(portable._private(sddl, self.owner, folder=True))
+        self.assertFalse(portable._private(sddl, self.owner + "0", folder=True))
+        self.assertFalse(portable._private(sddl + "(A;OICI;FA;;;WD)", self.owner, folder=True))
+        self.assertTrue(os.path.samestat(before, self.data.lstat()))
 
     def test_private_layout_is_reusable_without_changing_acls(self):
         self.assertEqual(portable.initialize(self.exe, self.owner), self.data)

@@ -48,6 +48,7 @@ CASES = (
     POLICY + "test_python_private_directory_and_inherited_marker",
     POLICY + "test_wrong_owner_public_and_unknown_access_are_rejected",
     POLICY + "test_reparse_and_offline_entries_rejected_before_content",
+    STORAGE + "test_user_and_file_owner_use_same_numeric_format",
     STORAGE + "test_private_layout_is_reusable_without_changing_acls",
     STORAGE + "test_reject_wrong_account_and_hardlinked_marker",
     STORAGE + "test_no_adoption_of_an_unmarked_private_folder",
@@ -410,8 +411,8 @@ def execute(scratch, source, git, report):
         report["successful"] = list(result.rows.values()).count("PASS")
         report["git_calls"] = dict(evidence.calls)
         report["checks"].update(
-            ordered_suite=tuple(result.rows) == CASES and result.testsRun == 8,
-            all_cases_passed=(report["successful"] == 8 and not result.expectedFailures
+            ordered_suite=tuple(result.rows) == CASES and result.testsRun == len(CASES),
+            all_cases_passed=(report["successful"] == len(CASES) and not result.expectedFailures
                               and not result.unexpectedSuccesses and not result.shouldStop),
             git_commands=evidence.calls == EXPECTED_GIT,
             git_status_output=evidence.modified and evidence.staged,

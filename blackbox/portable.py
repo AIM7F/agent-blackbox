@@ -10,7 +10,7 @@ import re
 import stat
 import sys
 
-from .jobs_windows import process_sid
+from .jobs_windows import process_sid, sid_text
 from .storage import local_folder
 
 MARKER = b"Agent Blackbox Portable 1\n"
@@ -38,7 +38,7 @@ def _ntfs(root: Path) -> bool:
 
 
 def _security_descriptor(path: Path) -> str:
-    """Read just owner and DACL. Return Windows' canonical SDDL without account lookup."""
+    """Read one descriptor. Use the numeric owner SID and preserve the complete DACL."""
     advapi = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     ptr = ctypes.POINTER(wintypes.LPVOID)
@@ -65,10 +65,17 @@ def _security_descriptor(path: Path) -> str:
         if not owner or not dacl or not descriptor:
             raise ValueError("invalid_portable_permissions")
         value = wintypes.LPWSTR()
-        if not stringify(descriptor, 1, wanted, ctypes.byref(value), None):
+        # SDDL can abbreviate a well-known owner even when the user SID is
+        # identical. Read that SID directly from the same descriptor, leaving
+        # every ACE and inheritance flag for the existing policy to inspect.
+        identity = sid_text(owner)
+        if not stringify(descriptor, 1, 0x04, ctypes.byref(value), None):
             raise ctypes.WinError(ctypes.get_last_error())
         try:
-            return value.value or ""
+            acl = value.value or ""
+            if not acl.startswith("D:"):
+                raise ValueError("invalid_portable_permissions")
+            return f"O:{identity}{acl}"
         finally:
             free(value)
     finally:

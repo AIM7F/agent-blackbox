@@ -15,6 +15,26 @@ def _api(library, name, result, *args):
     return function
 
 
+def sid_text(address: w.LPVOID) -> str:
+    """Use one numeric representation for token and file-owner SIDs."""
+    if not address:
+        raise ValueError("Missing Windows identity.")
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    stringify = _api(advapi, "ConvertSidToStringSidW", w.BOOL, w.LPVOID, ctypes.POINTER(w.LPWSTR))
+    free = _api(kernel, "LocalFree", w.LPVOID, w.LPVOID)
+    sid = w.LPWSTR()
+    if not stringify(address, ctypes.byref(sid)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        result = sid.value or ""
+        if not re.fullmatch(r"S-1-\d+(?:-\d+)+", result):
+            raise ValueError("Invalid Windows identity.")
+        return result
+    finally:
+        free(sid)
+
+
 def process_sid() -> str:
     """Read only the Windows account SID of this process. No profile or credential access."""
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -23,8 +43,6 @@ def process_sid() -> str:
     open_token = _api(advapi, "OpenProcessToken", w.BOOL, w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE))
     info = _api(advapi, "GetTokenInformation", w.BOOL, w.HANDLE, w.INT, w.LPVOID,
                 w.DWORD, ctypes.POINTER(w.DWORD))
-    stringify = _api(advapi, "ConvertSidToStringSidW", w.BOOL, w.LPVOID, ctypes.POINTER(w.LPWSTR))
-    free = _api(kernel, "LocalFree", w.LPVOID, w.LPVOID)
     close = _api(kernel, "CloseHandle", w.BOOL, w.HANDLE)
     token = w.HANDLE()
     if not open_token(current(), 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
@@ -37,13 +55,7 @@ def process_sid() -> str:
         record = ctypes.create_string_buffer(size.value)
         if not info(token, 1, record, size, ctypes.byref(size)):
             raise ctypes.WinError(ctypes.get_last_error())
-        sid = w.LPWSTR()
-        if not stringify(ctypes.c_void_p.from_buffer(record), ctypes.byref(sid)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        try:
-            return str(sid.value)
-        finally:
-            free(sid)
+        return sid_text(ctypes.c_void_p.from_buffer(record))
     finally:
         close(token)
 

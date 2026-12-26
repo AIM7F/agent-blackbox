@@ -1,0 +1,63 @@
+{
+  "cases": {
+    "tests.test_portable.PortablePolicyTests.test_python_private_directory_and_inherited_marker": "PASS",
+    "tests.test_portable.PortablePolicyTests.test_reparse_and_offline_entries_rejected_before_content": "PASS",
+    "tests.test_portable.PortablePolicyTests.test_wrong_owner_public_and_unknown_access_are_rejected": "PASS",
+    "tests.test_portable.PortableStorageTests.test_matching_marker_cannot_override_a_public_acl": "PASS",
+    "tests.test_portable.PortableStorageTests.test_no_adoption_of_an_unmarked_private_folder": "PASS",
+    "tests.test_portable.PortableStorageTests.test_private_layout_is_reusable_without_changing_acls": "PASS",
+    "tests.test_portable.PortableStorageTests.test_reject_wrong_account_and_hardlinked_marker": "PASS",
+    "tests.test_portable.PortableStorageTests.test_user_and_file_owner_use_same_numeric_format": "PASS",
+    "tests.test_vault.ProjectTest.test_git_evidence_staged_worktree_no_config_execution": "PASS"
+  },
+  "checks": {
+    "all_cases_passed": true,
+    "exact_modules_and_cases": true,
+    "fixture_sources_unchanged": true,
+    "git_binary_unchanged": true,
+    "git_commands": true,
+    "git_status_output": true,
+    "no_console_output": true,
+    "no_fixture_residue": true,
+    "non_elevated": true,
+    "ordered_suite": true,
+    "process_unchanged": true,
+    "python_guard": true,
+    "runner_unchanged": true,
+    "source_digest_match": true,
+    "source_unchanged": true,
+    "staged_source_exact": true,
+    "workspace_cleaned": true
+  },
+  "finished_utc": "2026-12-26T21:42:16.812+00:00",
+  "git_calls": {
+    "add": 2,
+    "commit": 1,
+    "config": 2,
+    "init": 1,
+    "rev-parse": 1,
+    "status": 5
+  },
+  "git_exe_sha256": "78211c7ed73988da93a6d8a33d47ec6187f464d7ea2a9a00c182bbd7a1ecf30f",
+  "identity": {
+    "administrator_enabled": false,
+    "elevated": false,
+    "integrity": "medium",
+    "interactive": true,
+    "session_nonzero": true,
+    "token_type": "uac_filtered",
+    "ui_access": false
+  },
+  "passed": true,
+  "planned": 9,
+  "python": "3.13.15",
+  "result": "PASS",
+  "runner_sha256": "f991400f9d1f44375a35b174a15b36f368d8e3acd0cf327596899cb7b34bc8a0",
+  "schema": "agent-blackbox.ordinary-user.v1",
+  "scope": "Synthetic portable storage and local Git only. No UI, VM or network-isolation claim.",
+  "source_sha256": "666ce1beab12a781032a5c86cbd4e1ea0890af4e9bbc5e2c9abf6cc3d6843b11",
+  "stage": "finished",
+  "started_utc": "2026-12-26T21:42:15.434+00:00",
+  "successful": 9,
+  "tests_run": 9
+}
