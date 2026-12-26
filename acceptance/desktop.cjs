@@ -3,6 +3,9 @@
 // Independent Electron acceptance with a real controller, SQLite and project files.
 // Only native chooser responses and the clipboard sink are substituted. No agent
 // launches or logins. Keep diagnostics outside the repository unless requested.
+// Never send Playwright's verbose driver or launch logs to the CI console.
+delete process.env.DEBUG
+delete process.env.PWDEBUG
 const { _electron: electron } = require('playwright')
 const { expect } = require('@playwright/test')
 const assert = require('node:assert/strict')
@@ -24,7 +27,7 @@ const goal = 'Create a journal that works offline'
 const markdown = path.join(scratch, 'brief.md')
 const portable = path.join(scratch, 'transfer.json')
 const profile = path.join(scratch, 'separate-environment')
-const home = path.join(scratch, 'test-codex')
+const home = path.join(scratch, 'test-home')
 const report = { started: new Date().toISOString(), checks: [], verified: false, startup: 'not modified',
   substitutions: ['native chooser selections', 'clipboard sink'], liveProvider: false }
 let app, page, stage
@@ -54,15 +57,44 @@ const stopDialog = async () => {
   await expect(page.locator('dialog[open]')).toHaveCount(0)
 }
 
+function testEnvironment(packaged) {
+  // Keep the selected temporary drive. The OS and CPython are the only
+  // discovery locations. Never inherit provider, proxy or npm settings.
+  const windows = process.platform === 'win32'
+  const bins = []
+  if (!packaged) {
+    const python = process.env.PATH.split(path.delimiter)
+      .map(dir => dir.replace(/^"|"$/g, ''))
+      .find(dir => path.isAbsolute(dir) && (!windows || /^[a-z]:[\\/]/i.test(dir)) &&
+        fs.existsSync(path.join(dir, windows ? 'python.exe' : 'python')))
+    assert(python, 'A local Python installation is required.')
+    bins.push(python)
+  }
+  const env = {
+    TEMP: process.env.TEMP || os.tmpdir(), TMP: process.env.TMP || os.tmpdir(), TMPDIR: os.tmpdir(),
+    HOME: home, USERPROFILE: home, USERNAME: 'Fixture',
+    APPDATA: path.join(home, 'Roaming'), LOCALAPPDATA: path.join(home, 'Local'),
+    PROGRAMFILES: path.join(home, 'Programs'), BLACKBOX_TEST_HOME: data,
+    CODEX_HOME: path.join(home, '.codex'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
+    GEMINI_CLI_HOME: home,
+  }
+  if (windows) {
+    const system = process.env.SystemRoot
+    bins.push(path.join(system, 'System32'))
+    Object.assign(env, {
+      SYSTEMROOT: system, WINDIR: system, SYSTEMDRIVE: path.parse(system).root.slice(0, 2),
+      COMSPEC: path.join(system, 'System32', 'cmd.exe'), PATHEXT: '.EXE;.COM;.BAT;.CMD',
+    })
+  }
+  env.PATH = bins.join(path.delimiter)
+  return env
+}
+
 async function launch() {
   const packaged = process.argv.indexOf('--executable')
   const packagedPath = packaged > 0 ? path.resolve(process.argv[packaged + 1]) : null
   report.build = packagedPath ? 'packaged' : 'development'
-  const env = { ...process.env, BLACKBOX_TEST_HOME: data, CODEX_HOME: home,
-    CLAUDE_CONFIG_DIR: path.join(scratch, 'disabled'), GEMINI_CLI_HOME: path.join(scratch, 'disabled2') }
-  for (const k of Object.keys(env)) {
-    if (/^(OPENAI|ANTHROPIC|GEMINI|GOOGLE|AWS|AZURE)_|API_KEY|TOKEN|PASSWORD/i.test(k)) delete env[k]
-  }
+  const env = testEnvironment(Boolean(packagedPath))
   app = await electron.launch({ args: [...(packagedPath ? [] : [root]), '--user-data-dir=' + data],
     ...(packagedPath ? { executablePath: packagedPath } : {}), env, cwd: root, timeout: 25000 })
   const actual = await app.evaluate(({ app }) => app.getPath('userData'))
@@ -219,6 +251,9 @@ async function exercise() {
     await click('handoff-start')
     await id('confirm-action').waitFor()
     await stopDialog()
+  } else if (!pristine.agents.some(agent => agent.available)) {
+    await expect(id('handoff-start')).toHaveCount(0)
+    await isEnabled('packet-copy')
   }
   assert.deepEqual(await invoke('runs', key), [])
   check('target-preview-without-agent-launch')
@@ -291,14 +326,13 @@ async function exercise() {
 }
 
 async function main() {
-  console.log('Local exercise directory:', scratch)
   try {
     await exercise()
   } catch (error) {
     report.failedDuring = stage || 'startup'
-    report.failureType = error.name
-    console.error('Stopped at', report.failedDuring)
-    console.error(error)
+    report.failureType = ['AssertionError', 'TimeoutError', 'TypeError', 'RangeError', 'SyntaxError']
+      .includes(error?.name) ? error.name : 'Error'
+    console.error('Stopped at', report.failedDuring, report.failureType)
     if (page && !page.isClosed()) await screenshot('failure').catch(() => {})
     process.exitCode = 1
   } finally {
@@ -306,6 +340,7 @@ async function main() {
     report.finished = new Date().toISOString()
     write(path.join(scratch, 'desktop.json'), JSON.stringify(report, null, 2))
     console.log('First save (ms)', report.firstSaveMs, 'Checks passed', report.checks.length)
+    console.log('Report folder under TEMP:', path.basename(scratch))
   }
 }
 
