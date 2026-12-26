@@ -16,7 +16,13 @@ VERSION = "3.13.15"
 NAME = f"python-{VERSION}-embed-amd64.zip"
 URL = f"https://www.python.org/ftp/python/{VERSION}/{NAME}"
 EXPECTED = "d1f04d990aee1253d8569e8e5104e30fa9f5fa830899f14843448872d936a2cf"
-NOTICES = ["react", "react-dom", "scheduler", "lucide-react", "electron"]
+NOTICES = {
+    "react": "LICENSE", "react-dom": "LICENSE", "scheduler": "LICENSE",
+    "lucide-react": "LICENSE", "electron": "LICENSE",
+    # The renderer includes generated helpers. Preserve both bundlers' full
+    # attribution files, even though their toolchains stay on the build host.
+    "vite": "LICENSE.md", "rolldown": "LICENSE",
+}
 OUT = ROOT / "out"
 
 
@@ -64,6 +70,22 @@ def install(staged: Path):
         raise
 
 
+def stage_notices(runtime: Path, notices: Path) -> dict:
+    """Copy notices byte for byte, including the Feather and Rolldown attributions."""
+    versions = {}
+    for package, notice in NOTICES.items():
+        source = ROOT / "node_modules" / package
+        versions[package] = json.loads((source / "package.json").read_text(encoding="utf-8"))["version"]
+        shutil.copyfile(source / notice, notices / (package + ".txt"))
+    shutil.copyfile(ROOT / "node_modules/rolldown/THIRD-PARTY-LICENSE", notices / "rolldown-third-party.txt")
+    versions["python"] = VERSION
+    shutil.copyfile(runtime / "LICENSE.txt", notices / "python.txt")
+    shutil.copyfile(ROOT / "LICENSE", notices / "Agent-Blackbox.txt")
+    shutil.copyfile(ROOT / "NOTICE", notices / "NOTICE.txt")
+    (notices / "components.json").write_text(json.dumps(versions, indent=2) + "\n", encoding="utf-8")
+    return versions
+
+
 def main():
     if os.name != "nt":
         raise SystemExit("Build the Windows installer on x64 Windows with Python 3.13 or newer.")
@@ -91,16 +113,7 @@ def main():
         subprocess.run([str(runtime / "python.exe"), "-I", "-c",
                         "import sqlite3, ctypes, sys; assert sys.version.split()[0] == '" + VERSION + "'"],
                        cwd=runtime, check=True)
-        versions = {}
-        for package in NOTICES:
-            source = ROOT / "node_modules" / package
-            versions[package] = json.loads((source / "package.json").read_text(encoding="utf-8"))["version"]
-            shutil.copyfile(source / "LICENSE", notices / (package + ".txt"))
-        versions["python"] = VERSION
-        shutil.copyfile(runtime / "LICENSE.txt", notices / "python.txt")
-        shutil.copyfile(ROOT / "LICENSE", notices / "Agent-Blackbox.txt")
-        shutil.copyfile(ROOT / "NOTICE", notices / "NOTICE.txt")
-        (notices / "components.json").write_text(json.dumps(versions, indent=2) + "\n", encoding="utf-8")
+        versions = stage_notices(runtime, notices)
         install(runtime)
         install(notices)
         print("Staged verified Python x64 and component notices:", versions)

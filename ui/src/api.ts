@@ -1,5 +1,5 @@
 export type Language = 'zh' | 'en'
-export type AgentId = 'codex' | 'claude' | 'gemini'
+export type AgentId = 'codex' | 'claude' | 'gemini' | 'antigravity'
 export type Agent = { id: AgentId; name: string; available: boolean; path: string | null; reason?: string }
 export type Profile = { id: AgentId; label: string; profile: string | null }
 export type Project = {
@@ -7,7 +7,7 @@ export type Project = {
   profile: string | null; profile_label: string; goal: string; notes: string
   constraints: string; architecture: string; next_steps: string
   last_saved: string | null; last_checked: string | null; error: string | null
-  session_id: string | null; session_linked: boolean; session_native: boolean; session_error: string | null
+  session_partial: boolean; session_linked: boolean; session_native: boolean; session_error: string | null
   latest: Snapshot | null; snapshots: number; events: number
   archived?: boolean
 }
@@ -38,6 +38,7 @@ export type Run = {
 }
 export type Packet = { markdown: string; json: string; packet: Record<string, unknown> }
 export type State = {
+  portable: boolean; storage_warning: string | null
   projects: Project[]; agents: Agent[]; profiles: Profile[]; language: Language
   tray: boolean; autostart: boolean; interrupted: boolean; version: string; data_dir: string; blocked_agents: AgentId[]
 }
@@ -61,7 +62,9 @@ function selection(changes: Change[]) {
 }
 export const api = {
   state: (rescan = false) => call<State>('state', {rescan}),
-  chooseFolder: () => call<string | null>('choose_folder'),
+  chooseFolder: (purpose: 'project' | 'profile' = 'project') => call<string | null>('choose_folder', { purpose }),
+  forgetSelection: (purpose: 'project' | 'profile' | 'session') =>
+    call<null>('forget_selection', { purpose }).catch(() => null),
   chooseSession: (project: string) => call<string | null>('choose_session',{project}),
   protect: (input: ProjectInput) => call<Project>('protect',input),
   pause: (project: string) => call<Project>('pause',{project}),
@@ -86,15 +89,17 @@ export const api = {
   copy: (text: string) => call<void>('copy',{text}),
   choosePacket: (language: Language) => call<Packet|null>('choose_packet',{language}),
   importPacket: (project: string, packet: Packet) => call<void>('import_packet',{project,text:packet.json,confirmed:true}),
-  handoff: (project: string, target: Profile, language: Language, text: string) =>
-    call<Run>('handoff',{project,target,language,text,confirmed:true}),
+  handoff: (project: string, target: Profile, language: Language, text: string, partners: Profile[] = []) =>
+    call<Run>('handoff',{project,target,language,text,partners,confirmed:true}),
   runs: (project: string) => call<Run[]>('runs',{project}),
   start: (project: string, goal: string, agents: Profile[]) => call<Run>('start',{project,goal,agents,confirmed:true}),
   control: (project: string, run: string, action: TaskAction, task?: string, agent?: Profile) =>
     call<Run>('control',{project,run,action,task,agent,confirmed:true}),
   proposals: (project: string, run: string) => call<Change[]>('proposals',{project,run}),
   proposalPreview: (project: string, run: string, path: string) => call<Preview>('proposal_preview',{project,run,path}),
-  integrate: (project: string, run: string, changes: Change[]) => call<unknown>('integrate',{project,run,...selection(changes)}),
+  integrate: (project: string, run: string, changes: Change[]) => call<unknown>('integrate',{
+    project,run,...selection(changes),proposed: Object.fromEntries(changes.map(c => [c.path,c.after]))
+  }),
   openWorkspace: (project: string, run: string, task: string) => call<void>('open_workspace',{project,run,task}),
   showProject: (project: string) => call<void>('show_project',{project}),
   settings: (fields: Settings) => call<State>('settings',{fields}),

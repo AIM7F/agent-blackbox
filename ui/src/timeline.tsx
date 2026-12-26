@@ -5,7 +5,7 @@ import type { RecordedEvent, Snapshot } from './api'
 import { readableError, useApp, useOperation, useProject } from './app-context'
 import { useLanguage } from './locale'
 import { Alert, Empty, Modal, Select, Spinner } from './shared'
-import { Changes, FilePreview } from './changes'
+import { Changes, FilePages, FilePreview, filesPerPage } from './changes'
 import type { Comparison } from './changes'
 
 function useEventLabels() {
@@ -64,7 +64,7 @@ function FileBrowser({ source, onClose }: { source: Comparison; onClose: () => v
   const [active, setActive] = useState('')
   const [query, setQuery] = useState('')
   const [error, setError] = useState('')
-  const [limit, setLimit] = useState(100)
+  const [offset, setOffset] = useState(0)
   useEffect(() => {
     let live = true
     api.files(project.id, source.id).then(value => {
@@ -72,25 +72,28 @@ function FileBrowser({ source, onClose }: { source: Comparison; onClose: () => v
     }).catch(e => { if (live) setError(readableError(e, t)) })
     return () => { live = false }
   }, [project.id, source.id, language])
-  const result = files?.filter(path => path.toLowerCase().includes(query.trim().toLowerCase())) ?? []
+  const needle = query.trim().toLowerCase()
+  const result = (needle ? files?.filter(path => path.toLowerCase().includes(needle)) : files) ?? []
+  const page = result.slice(offset, offset + filesPerPage)
+  const current = page.includes(active) ? active : page[0]
   return <Modal wide title={t('浏览已保存的文件', 'Browse saved files')} onClose={onClose}>
     {error && <Alert tone="bad">{error}</Alert>}
     {!files && !error && <Spinner />}
     {files && <div className="review-grid">
       <div className="change-list">
         <div className="change-filter"><label className="search"><Search size={15} />
-          <input type="search" value={query} onChange={e => { setQuery(e.target.value); setLimit(100) }}
+          <input type="search" value={query} onChange={e => { setQuery(e.target.value); setOffset(0) }}
             aria-label={t('搜索文件', 'Search files')} placeholder={t('搜索文件', 'Search files')} />
         </label></div>
-        <div className="change-scroll">
+        <div className="change-scroll" key={offset + ':' + needle}>
           {!result.length && <p className="hint">{t('未找到文件', 'No files found')}</p>}
-          {result.slice(0, limit).map(path => <div key={path} className={'change-item ' + (active === path ? 'selected' : '')}>
-            <button onClick={() => setActive(path)} title={path}><span className="break" dir="ltr">{path}</span></button>
+          {page.map(path => <div key={path} className={'change-item ' + (current === path ? 'selected' : '')}>
+            <button onClick={() => setActive(path)} aria-pressed={current === path} title={path}><span className="break" dir="ltr">{path}</span></button>
           </div>)}
-          {result.length > limit && <button className="text-button" onClick={() => setLimit(limit + 100)}>{t('显示更多', 'Show more')}</button>}
         </div>
+        <FilePages total={result.length} offset={offset} onPage={setOffset} />
       </div>
-      {active && <FilePreview key={active} source={source} path={active} />}
+      {current && <FilePreview key={current} source={source} path={current} />}
     </div>}
   </Modal>
 }
@@ -164,7 +167,7 @@ function EventNote({ onClose, onSave }: { onClose: () => void; onSave: () => voi
     <Select label={t('事件类型', 'Event type')} value={kind} onChange={value => setKind(value as typeof kind)}>
       {['note','decision','request'].map(key => <option key={key} value={key}>{event(key)}</option>)}
     </Select>
-    <textarea aria-label={t('记录内容', 'Event text')} rows={5} maxLength={4000} value={text} onChange={e => setText(e.target.value)} data-testid="event-text"
+    <textarea aria-label={t('记录内容', 'Event text')} rows={5} maxLength={16000} value={text} onChange={e => setText(e.target.value)} data-testid="event-text"
       placeholder={t('补充需求、决策或尚未完成的工作。请勿输入密钥。', 'Record a requirement, decision or open item. Do not include secrets.')} />
     {op.error && <Alert tone="bad">{op.error}</Alert>}
   </Modal>
@@ -235,9 +238,12 @@ export function Timeline({ initialSnapshot }: { initialSnapshot?: string }) {
       </button> : <button className="button" onClick={() => setNoting(true)} data-testid="event-add"><Plus size={16} />{t('添加记录', 'Add event')}</button>}
     </div>
     {(error || op.error) && <Alert tone="bad">{error || op.error}</Alert>}
+    {!versions && project.session_linked && project.session_partial && <Alert>
+      {t('关联的会话仅读取了一部分，事件可能不完整。', 'Only part of the linked session was read. Some events may be missing.')}
+    </Alert>}
     {size === undefined && !error && <Spinner />}
     {versions && current && <div className="card timeline-master">
-      <aside className="save-list">
+      <aside className="save-list" aria-label={t('版本列表', 'Saved versions')}>
         {saves?.map(item => <button key={item.id} aria-pressed={current.id === item.id}
           onClick={() => setSelected(item)} data-testid="snapshot">
           <span className="save-dot" />

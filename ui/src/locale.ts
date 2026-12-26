@@ -38,6 +38,7 @@ export function agentName(id: string) {
     case 'codex': return 'Codex CLI'
     case 'claude': return 'Claude Code'
     case 'gemini': return 'Gemini CLI'
+    case 'antigravity': return 'Antigravity CLI'
     default: return id
   }
 }

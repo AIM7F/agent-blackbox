@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, FileMinus2, FilePenLine, FilePlus2, RefreshCw, Search, ShieldCheck } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, FileMinus2, FilePenLine, FilePlus2, RefreshCw, Search, ShieldCheck } from 'lucide-react'
 import { api } from './api'
 import type { Change, Preview } from './api'
 import { readableError, useApp, useOperation, useProject } from './app-context'
@@ -10,6 +10,22 @@ import { Alert, Empty, Modal, Spinner } from './shared'
 export type Comparison =
   | { type: 'snapshot'; id: string; at: string }
   | { type: 'proposal'; id: string; at: string; blocked: boolean }
+
+export const filesPerPage = 80
+
+export function FilePages({ total, offset, onPage }: {
+  total: number; offset: number; onPage: (next: number) => void
+}) {
+  const { t, number } = useLanguage()
+  if (total <= filesPerPage) return null
+  return <div className="pagination file-pages">
+    <button className="icon-button" onClick={() => onPage(offset - filesPerPage)} disabled={!offset}
+      aria-label={t('上一页文件', 'Previous files')}><ChevronLeft size={16} /></button>
+    <span role="status">{number(Math.floor(offset / filesPerPage) + 1)} / {number(Math.ceil(total / filesPerPage))}</span>
+    <button className="icon-button" onClick={() => onPage(offset + filesPerPage)} disabled={offset + filesPerPage >= total}
+      aria-label={t('下一页文件', 'Next files')}><ChevronRight size={16} /></button>
+  </div>
+}
 
 function ContentDiff({ preview }: { preview: Preview }) {
   const { t } = useLanguage()
@@ -45,7 +61,9 @@ function ContentDiff({ preview }: { preview: Preview }) {
   </>
 }
 
-export function FilePreview({ source, path, current }: { source: Comparison, path: string, current?: Change }) {
+export function FilePreview({ source, path, current, markStale }: {
+  source: Comparison; path: string; current?: Change; markStale?: (stale: boolean) => void
+}) {
   const project = useProject()
   const { t, language } = useLanguage()
   const [preview, setPreview] = useState<Preview>()
@@ -59,12 +77,14 @@ export function FilePreview({ source, path, current }: { source: Comparison, pat
       : api.preview(project.id, source.id, path)
     request.then(value => {
       if (!active) return
-      if (current && 'before_hash' in value && current.before !== value.before_hash) {
+      if (current && (('before_hash' in value && current.before !== value.before_hash) ||
+        ('after_hash' in value && current.after !== value.after_hash))) {
+        markStale?.(true)
         setError(t('当前文件在比较后又发生了变化。请重新比较。', 'The file changed after comparison. Refresh the comparison.'))
       } else setPreview(value)
     }).catch(e => { if (active) setError(readableError(e, t)) })
     return () => { active = false }
-  }, [source.type, source.id, project.id, path, current, language])
+  }, [source.type, source.id, project.id, path, current, language, markStale])
   return <div className="file-preview">
     <div className="file-title" title={path} dir="ltr">{path}</div>
     {error ? <Alert tone="bad">{error}</Alert> : preview ? <ContentDiff preview={preview} /> : <Spinner />}
@@ -89,6 +109,9 @@ export function Changes({ source, onClose, onApplied }: {
   const [selected, setSelected] = useState(new Set<string>())
   const [active, setActive] = useState('')
   const [filter, setFilter] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [confirmOffset, setConfirmOffset] = useState(0)
+  const [stale, setStale] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
@@ -102,6 +125,8 @@ export function Changes({ source, onClose, onApplied }: {
     setError('')
     setConfirm(false)
     setFilter('')
+    setStale(false)
+    setOffset(0)
     const request = source.type === 'proposal' ? api.proposals(project.id, source.id) : api.diff(project.id, source.id)
     request.then(data => {
       if (!alive) return
@@ -112,12 +137,25 @@ export function Changes({ source, onClose, onApplied }: {
     return () => { alive = false }
   }, [source.type, source.id, project.id, revision, language])
 
-  const visible = (changes ?? []).filter(c => c.path.toLowerCase().includes(filter.trim().toLowerCase()))
-  const chosen = (changes ?? []).filter(c => selected.has(c.path) && !c.conflict)
-  const match = changes?.find(c => c.path === active)
-  const all = Boolean(changes?.length && chosen.length === changes.length)
+  const needle = filter.trim().toLowerCase()
+  const visible = useMemo(() => needle ? changes?.filter(c => c.path.toLowerCase().includes(needle)) ?? []
+    : (changes ?? []), [changes, needle])
+  const chosen = useMemo(() => (changes ?? []).filter(c => selected.has(c.path) && !c.conflict), [changes, selected])
+  const page = visible.slice(offset, offset + filesPerPage)
+  const match = page.find(c => c.path === active) ?? page[0]
+  const matching = needle ? visible.filter(c => selected.has(c.path)).length : chosen.length
+  const hidden = chosen.length - matching
+  const all = Boolean(visible.length && matching === visible.length)
   const removed = chosen.filter(c => c.kind === 'deleted').length
   const replaced = chosen.filter(c => c.kind === 'modified').length
+  function toggleMatches() {
+    const next = new Set(selected)
+    for (const item of visible) {
+      if (all) next.delete(item.path)
+      else if (!item.conflict) next.add(item.path)
+    }
+    setSelected(next)
+  }
   function toggle(path: string) {
     const next = new Set(selected)
     if (next.has(path)) next.delete(path)
@@ -125,7 +163,7 @@ export function Changes({ source, onClose, onApplied }: {
     setSelected(next)
   }
   function apply() {
-    if (blocked || !confirm || !chosen.length) return
+    if (blocked || stale || !confirm || !chosen.length) return
     void op.run(async () => {
       if (merging) await api.integrate(project.id, source.id, chosen)
       else await api.restore(project.id, source.id, chosen)
@@ -141,7 +179,7 @@ export function Changes({ source, onClose, onApplied }: {
   return <Modal title={title} wide={!confirm} onClose={onClose} busy={op.busy} footer={<>
     {confirm ? <>
       <button className="button" disabled={op.busy} onClick={() => { op.clear(); setConfirm(false) }}>{t('返回比较', 'Back to comparison')}</button>
-      <button className={'button ' + (removed || replaced ? 'danger' : 'primary')} disabled={op.busy || blocked || !chosen.length}
+      <button className={'button ' + (removed || replaced ? 'danger' : 'primary')} disabled={op.busy || blocked || stale || !chosen.length}
         onClick={apply} data-testid="confirm-file-write">
         {op.busy ? <Spinner /> : <ShieldCheck size={16} />}
         {merging ? t('备份并合并', 'Back up and integrate') : t('备份并恢复', 'Back up and restore')}
@@ -152,8 +190,8 @@ export function Changes({ source, onClose, onApplied }: {
       </button>
       <div className="grow" />
       <button className="button" onClick={onClose}>{t('关闭', 'Close')}</button>
-      {!blocked && Boolean(changes?.length) && <button className="button primary" disabled={!chosen.length}
-        data-testid="review-file-write" onClick={() => setConfirm(true)}>{action} · {number(chosen.length)}</button>}
+      {!blocked && Boolean(changes?.length) && <button className="button primary" disabled={stale || !chosen.length}
+        data-testid="review-file-write" onClick={() => { setConfirmOffset(0); setConfirm(true) }}>{action} · {number(chosen.length)}</button>}
     </>}
   </>}>
     {confirm ? <>
@@ -161,7 +199,9 @@ export function Changes({ source, onClose, onApplied }: {
       <div className="hint break">{project.root}</div>
       <Alert>{t(`新建 ${chosen.length - removed - replaced} 项，替换 ${replaced} 项，删除 ${removed} 项。操作前先保存安全备份。`,
         `Add ${chosen.length - removed - replaced}, replace ${replaced}, delete ${removed}. A safety backup will be made first.`)}</Alert>
-      <div className="confirm-files">{chosen.map(c => <div key={c.path}><ChangeLabel change={c} /><span dir="ltr">{c.path}</span></div>)}</div>
+      <div className="confirm-files" key={confirmOffset} tabIndex={0}>{chosen.slice(confirmOffset, confirmOffset + filesPerPage).map(c =>
+        <div key={c.path}><ChangeLabel change={c} /><span dir="ltr">{c.path}</span></div>)}</div>
+      <FilePages total={chosen.length} offset={confirmOffset} onPage={setConfirmOffset} />
       {op.error && <Alert tone="bad">{op.error}</Alert>}
     </> : <>
       {error && <Alert tone="bad">{error}</Alert>}
@@ -172,30 +212,39 @@ export function Changes({ source, onClose, onApplied }: {
       {changes && changes.length > 0 && <>
         <p className="small-text">{t('当前工程', 'Current project')} → {merging ? t('协作结果', 'Proposed result') : time(source.at)} · {t('列表显示实际将执行的文件操作。', 'The list shows the actions that will be applied.')}</p>
         {blocked && <Alert>{t('存在冲突或尚未通过审查。请先查看任务详情并处理问题。', 'Conflicts or a pending review prevent integration. Check the tasks first.')}</Alert>}
+        {stale && <Alert tone="bad">{t('文件已有变化，请先重新比较。', 'Files changed. Compare again before proceeding.')}</Alert>}
+        {!blocked && hidden > 0 && <div className="row between wrap filter-notice">
+          <span role="status">{t(`另有 ${number(hidden)} 项已选文件被筛选隐藏。`, `${number(hidden)} selected files are hidden by the filter.`)}</span>
+          <button className="text-button compact" data-testid="select-matches"
+            onClick={() => setSelected(new Set(visible.filter(c => !c.conflict).map(c => c.path)))}>
+            {t('仅选择匹配项', 'Select matches only')}
+          </button>
+        </div>}
         <div className="review-grid">
           <div className="change-list">
             <div className="change-filter">
               <label className="search"><Search size={15} />
                 <input type="search" placeholder={t('筛选文件', 'Filter files')} aria-label={t('筛选文件', 'Filter files')}
-                  value={filter} onChange={event => setFilter(event.target.value)} />
+                  value={filter} onChange={event => { setOffset(0); setFilter(event.target.value) }} />
               </label>
-              {!blocked && <label className="check-line"><input type="checkbox" checked={all}
-                onChange={() => setSelected(all ? new Set() : new Set(changes.map(c => c.path)))} />
-                {t('选择全部文件', 'Select all files')} ({number(chosen.length)}/{number(changes.length)})</label>}
+              {!blocked && <label className="check-line"><input type="checkbox" checked={all} disabled={!visible.length}
+                ref={node => { if (node) node.indeterminate = matching > 0 && !all }} onChange={toggleMatches} />
+                {needle ? t('选择匹配项', 'Select matches') : t('选择全部文件', 'Select all files')} ({number(matching)}/{number(visible.length)})</label>}
             </div>
-            <div className="change-scroll">
+            <div className="change-scroll" key={offset + ':' + needle}>
               {!visible.length && <p className="hint">{t('没有匹配的文件', 'No matching files')}</p>}
-              {visible.map(c => <div className={'change-item ' + (active === c.path ? 'selected' : '')} key={c.path}>
+              {page.map(c => <div className={'change-item ' + (match?.path === c.path ? 'selected' : '')} key={c.path}>
                 {!blocked && <input aria-label={c.path} type="checkbox" checked={selected.has(c.path)}
                   onChange={() => toggle(c.path)} />}
-                <button onClick={() => setActive(c.path)} title={c.path}>
+                <button onClick={() => setActive(c.path)} title={c.path} aria-pressed={match?.path === c.path}>
                   <span className="break" dir="ltr">{c.path}</span>
                   <ChangeLabel change={c} />{c.conflict && <span className="bad">{t('冲突', 'Conflict')}</span>}
                 </button>
               </div>)}
             </div>
+            <FilePages total={visible.length} offset={offset} onPage={setOffset} />
           </div>
-          {match && <FilePreview key={active} path={active} current={match} source={source} />}
+          {match && <FilePreview key={match.path} path={match.path} current={match} markStale={setStale} source={source} />}
         </div>
       </>}
     </>}

@@ -19,6 +19,7 @@
   padding: 12px; border-radius: 11px; border: 1px solid #45504a; background: #27312d;
 }
 .switch-field:hover, .switch-field:focus-within { border-color: #91b5a2; }
+.switch-field:has(select:focus-visible) { outline: 2px solid #a9e3c9; outline-offset: 3px; }
 .switch-field > div { flex: 1; }
 .switch-field strong, .switch-field span { display: block; }
 .switch-field span { font-size: 12px; color: #bdcac3; }
@@ -53,7 +54,8 @@
   z-index: 4; max-width: min(75vw, 660px);
 }
 .toast > svg { color: #a6e7bf; }
-.toast button { color: #f2f8f4; }
+.toast button { color: #f2f8f4; min-width: 26px; min-height: 26px; }
+.toast button:focus-visible { outline-color: #a9e3c9; }
 .picked-path { display: flex; align-items: center; gap: 12px; background: #f2f6f2; border-radius: 12px; padding: 14px; }
 .picked-path > svg, .setup-points svg { color: var(--green); }
 .setup-points { display: grid; gap: 10px; }
@@ -105,6 +107,10 @@
 .art-file-code i:nth-child(6) { width: 30px; background: #779e87; }
 .art-status { position: absolute; bottom: 53px; right: 15px; display: grid; place-items: center; width: 57px; height: 57px; border-radius: 50%; background: #167858; color: #fff; border: 5px solid #f4faf4; box-shadow: 0 8px 24px #102f2526; }
 .agent-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.agent-list.expanded { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.agent-list.expanded .agent-row { gap: 11px; }
+.agent-list.expanded .agent-row:not(:first-child) { padding-left: 14px; }
+.agent-list.expanded .agent-row:not(:last-child) { padding-right: 12px; }
 .agent-row { display: flex; align-items: center; gap: 13px; padding: 4px 22px; border-left: 1px solid var(--rule); }
 .agent-row:first-child { padding-left: 0; border-left: 0; }
 .agent-row:last-child { padding-right: 0; }
@@ -153,5 +159,48 @@
   .welcome-hero { min-height: 255px; }
   .welcome-copy { padding-block: 28px; }
   .welcome-copy p { margin: 12px 0 21px; }
+}
+/* Keep the full page names and project selector available when the window is zoomed. */
+@media (max-width: 1130px) {
+  .agent-list.expanded { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 11px; }
+  .agent-list.expanded .agent-row:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .agent-list.expanded .agent-row:nth-child(even) { padding-right: 0; }
+}
+@media (max-width: 855px) {
+  .shell { grid-template-columns: 155px minmax(0, 1fr); }
+  .sidebar { padding: 14px 10px; gap: 16px; }
+  .sidebar .brand { font-size: 15px; padding-inline: 3px; gap: 3px; white-space: normal; }
+  .sidebar .brand strong { display: block; margin-top: 3px; }
+  .sidebar nav button { padding: 9px; min-height: 40px; line-height: 1.35; }
+  .sidebar .switch-field { gap: 6px; padding: 8px; }
+  .rail-add { padding-inline: 8px; }
+  .rail-status { padding-inline: 2px; gap: 7px; }
+  .page { padding-inline: 16px; }
+  .welcome-copy { width: 67%; padding: 23px; }
+  .welcome-copy h2 { font-size: 25px; }
+  .welcome-copy p { line-height: 1.6; }
+  .project-art { width: 35%; }
+  .art-platform { position: absolute; left: 50%; transform: translate(-50%, 6px) scale(.65); }
+  .agent-list, .agent-list.expanded { grid-template-columns: minmax(0,1fr); row-gap: 0; }
+  .agent-list.expanded .agent-row:not(:first-child), .agent-list.expanded .agent-row:not(:last-child) { padding-inline: 0; }
+  .agent-row, .agent-row:last-child { padding: 8px 0; border-left: 0; }
+  .agent-row + .agent-row { border-top: 1px solid var(--rule); }
+  .agent-row .grow { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .agent-row .availability { margin-top: 0; }
+  .quick-actions button { padding: 13px 9px; }
+  .quick-actions button > svg:last-child { display: none; }
+  .project-fact { padding-inline: 9px; }
+  .agent-scan.stack { gap: 10px; }
+  .toast { width: max-content; max-width: calc(100vw - 40px); bottom: 12px; }
+}
+@media (max-height: 515px) {
+  .sidebar { padding-block: 11px; gap: 11px; }
+  .sidebar nav { gap: 3px; }
+  .sidebar nav button { min-height: 35px; padding-block: 7px; }
+  .rail-status { padding-block: 11px 0; }
+  .page { padding-block: 12px 20px; gap: 12px; }
+}
+@media (max-height: 440px) {
+  .project-switcher ~ .rail-status .grow span { display: none; }
 }
 

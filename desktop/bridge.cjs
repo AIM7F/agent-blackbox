@@ -2,11 +2,10 @@
 
 const { spawn } = require('node:child_process')
 const path = require('node:path')
-const readline = require('node:readline')
 
 // Inherit only paths, locale and transport settings required by the existing CLI.
 // Do not forward API credentials, user shell startup logic or Python injection flags.
-function serviceEnvironment() {
+function serviceEnvironment(bootstrap = false) {
   const env = {}
   const keys = [
     'PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'SYSTEMDRIVE',
@@ -14,9 +13,11 @@ function serviceEnvironment() {
     'USERPROFILE', 'USERNAME', 'APPDATA', 'LOCALAPPDATA', 'HOMEDRIVE', 'HOMEPATH',
     'HOME', 'USER', 'TMP', 'TEMP', 'TMPDIR', 'LANG', 'LANGUAGE', 'LC_ALL', 'TZ',
     'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
-    'NODE_EXTRA_CA_CERTS', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'GEMINI_CLI_HOME'
+    'NODE_EXTRA_CA_CERTS', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'GEMINI_CLI_HOME',
+    'BLACKBOX_AGY_MODEL', 'BLACKBOX_AGY_PROXY_PORT', 'BLACKBOX_AGY_EXPECTED_EXIT', 'BLACKBOX_AGY_UPSTREAM_PORT'
   ]
   for (const key of keys) {
+    if (bootstrap && !['SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'LANG', 'LANGUAGE', 'TZ'].includes(key)) continue
     if (process.env[key] !== undefined) env[key] = process.env[key]
   }
   return env
@@ -45,25 +46,47 @@ class ServiceBridge {
       this.disconnected = true
       for (const { reject } of this.pending.values()) reject(new Error(LOST))
       this.pending.clear()
-      if (!this.stopping) onStopped()
+      // Ask the process to finish pending file transactions and exit on EOF.
+      // A replacement must wait for 'close', after the library lock is gone.
+      if (!this.child.stdin.destroyed) this.child.stdin.end()
     }
     this.child.once('error', stop)
-    this.child.once('close', stop)
+    this.child.once('close', () => { stop(); if (!this.stopping) onStopped() })
     this.child.stdin.on('error', stop)
-    const lines = readline.createInterface({ input: this.child.stdout, crlfDelay: Infinity })
-    lines.on('line', line => {
+    this.child.stdout.on('error', stop)
+    const accept = line => {
       let response
-      try { response = JSON.parse(line) } catch { stop(); return }
+      try { response = JSON.parse(line) } catch { return stop() }
+      if (!response || typeof response !== 'object' || !Number.isSafeInteger(response.id) ||
+          !this.pending.has(response.id) || Object.hasOwn(response, 'error') === Object.hasOwn(response, 'result') ||
+          (Object.hasOwn(response, 'error') && (typeof response.error?.message !== 'string' ||
+            typeof response.error?.code !== 'string'))) return stop()
       const waiter = this.pending.get(response.id)
-      if (!waiter) return
       this.pending.delete(response.id)
       if (response.error) waiter.reject(new Error(response.error.message))
       else waiter.resolve(response.result)
+    }
+    let parts = [], size = 0
+    this.child.stdout.on('data', chunk => {
+      let offset = 0
+      while (!this.disconnected && offset < chunk.length) {
+        const nl = chunk.indexOf(10, offset)
+        const part = chunk.subarray(offset, nl < 0 ? chunk.length : nl)
+        size += part.length
+        if (size > 32 * 1024 * 1024) { parts = []; return stop() }
+        parts.push(part)
+        if (nl < 0) break
+        accept(Buffer.concat(parts, size).toString('utf8'))
+        parts = []
+        size = 0
+        offset = nl + 1
+      }
     })
   }
 
   request(method, params = {}) {
     if (this.disconnected || this.stopping) return Promise.reject(new Error(LOST))
+    if (this.pending.size >= 64 && method !== 'shutdown') return Promise.reject(new Error(TOO_LONG))
     const id = this.nextId++
     const line = JSON.stringify({ id, method, params }) + '\n'
     if (Buffer.byteLength(line) > 2 * 1024 * 1024) return Promise.reject(new Error(TOO_LONG))
@@ -89,8 +112,8 @@ class ServiceBridge {
       }
     }
     this.stopping = true
-    this.child.stdin.end()
+    if (!this.child.stdin.destroyed && !this.child.stdin.writableEnded) this.child.stdin.end()
   }
 }
 
-module.exports = { ServiceBridge }
+module.exports = { ServiceBridge, serviceEnvironment }

@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { api } from './api'
 import { profileName, projectProfile, useApp, useOperation, useProject } from './app-context'
-import { useLanguage } from './locale'
+import { agentName, useLanguage } from './locale'
 import { AgentMark, Alert, Badge, ProjectArt, Spinner } from './shared'
 import { Collaboration } from './collaboration'
 
@@ -31,14 +31,15 @@ export function Welcome() {
           {t('接入说明', 'Connection guide')}<ArrowRight size={15} />
         </button>
       </div>
-      <div className="agent-list">
+      <div className={state.agents.length >= 4 ? 'agent-list expanded' : 'agent-list'}>
         {state.agents.map(agent => <div className="agent-row" key={agent.id}>
           <AgentMark id={agent.id} />
           <div className="grow">
-            <strong>{agent.name}</strong>
-            <span className={'availability ' + (agent.available ? 'found' : '')}>
+            <strong>{agentName(agent.id)}</strong>
+            <span className={'availability ' + (agent.available && !state.blocked_agents.includes(agent.id) ? 'found' : '')}>
               {agent.available ? <CheckCircle2 size={13} /> : <span className="status-dot" />}
-              {agent.available ? (state.blocked_agents.includes(agent.id) ? t('已检测 · 启动关闭', 'Launch disabled') : t('已检测到', 'Detected')) : t('未检测到', 'Not detected')}
+              <span>{agent.id === 'antigravity' && t('实验性 · ', 'Preview · ')}
+                {agent.available ? (state.blocked_agents.includes(agent.id) ? t('已禁用启动', 'Launch disabled') : t('已检测到', 'Detected')) : t('未检测到', 'Not detected')}</span>
             </span>
           </div>
         </div>)}
@@ -52,7 +53,7 @@ export function Welcome() {
 }
 
 export function Overview({ initialRun }: { initialRun?: string }) {
-  const { go, refresh, notify } = useApp()
+  const { go, refresh, notify, state } = useApp()
   const project = useProject()
   const { t, time, number } = useLanguage()
   const op = useOperation()
@@ -67,6 +68,7 @@ export function Overview({ initialRun }: { initialRun?: string }) {
     notify(saved ? t('已保存新版本。', 'Version saved.') : t('没有需要保存的新变化。', 'No new changes to save.'))
   })
   const profile = projectProfile(project)
+  const localOnly = !project.profile && !project.session_linked && !state.agents.some(agent => agent.available)
   const status = project.error
     ? <Badge tone="bad">{t('需要检查', 'Needs attention')}</Badge>
     : project.active ? (project.last_saved
@@ -83,7 +85,8 @@ export function Overview({ initialRun }: { initialRun?: string }) {
               <h2 title={project.name} className="clip">{project.name}</h2>
               {status}
             </div>
-            <button className="project-path" onClick={() => op.run(() => api.showProject(project.id))}
+            <button className="project-path" aria-label={t('打开工程目录', 'Open project folder') + ' ' + project.root}
+              onClick={() => op.run(() => api.showProject(project.id))}
               title={project.root} disabled={op.busy}>
               <span className="clip">{project.root}</span><FolderOpen size={14} />
             </button>
@@ -105,9 +108,9 @@ export function Overview({ initialRun }: { initialRun?: string }) {
       <div className="project-detail">
         <div className="project-fact">
           <span>{t('常用代理', 'Preferred agent')}</span>
-          <div className="row"><AgentMark id={profile.id} small />
+          {localOnly ? <strong>{t('仅保护文件', 'Files only')}</strong> : <div className="row"><AgentMark id={profile.id} small />
             <strong className="clip" title={profileName(profile)}>{profileName(profile)}</strong>
-          </div>
+          </div>}
         </div>
         <div className="project-fact">
           <span>{t('上次成功保存', 'Last saved')}</span>

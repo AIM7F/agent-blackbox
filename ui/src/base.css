@@ -53,9 +53,10 @@ input:not([type="checkbox"],[type="radio"]), textarea, select {
   background: #fff;
   width: 100%;
 }
-input::placeholder, textarea::placeholder { color: #78817c; }
+input::placeholder, textarea::placeholder { color: #68726c; }
 textarea { display: block; resize: vertical; line-height: 1.6; min-height: 78px; }
 textarea:focus, input:focus, select:focus { outline: 2px solid #116d5440; border-color: var(--green); outline-offset: 0; }
+textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 select { appearance: none; padding: 8px 34px 8px 12px; text-overflow: ellipsis; }
 .select-wrap { min-width: 0; display: inline-flex; align-items: center; position: relative; }
 .select-wrap > svg { pointer-events: none; position: absolute; right: 11px; color: var(--muted); }
@@ -132,6 +133,7 @@ details[open] > summary { margin-bottom: 12px; }
 .agent-mark.codex { background: #eef1ef; color: #282e29; }
 .agent-mark.claude { background: #fcece2; color: #bc542a; }
 .agent-mark.gemini { background: #e9efff; color: #3c62ad; }
+.agent-mark.antigravity { background: #f0ebfa; color: #74549f; }
 .empty { display: grid; gap: 9px; justify-items: center; text-align: center; margin: auto; padding: clamp(28px, 5vw, 60px) 20px; }
 .empty-mark { display: grid; place-content: center; width: 52px; height: 52px; margin-bottom: 5px; color: var(--green); background: var(--mint); border-radius: 17px; }
 .empty p { max-width: 430px; color: var(--muted); }
@@ -144,11 +146,14 @@ details[open] > summary { margin-bottom: 12px; }
 .modal[open] { display: flex; flex-direction: column; overflow: hidden; }
 .modal::backdrop { background: #0b1b1670; }
 .modal.wide { width: min(970px, calc(100vw - 64px)); }
-.modal-header, .modal-footer { display: flex; align-items: center; gap: 9px; padding: 17px 23px; }
+.modal-header, .modal-footer { display: flex; flex-shrink: 0; align-items: center; gap: 9px; padding: 17px 23px; }
 .modal-header { justify-content: space-between; border-bottom: 1px solid var(--rule); }
 .modal-footer { border-top: 1px solid var(--rule); justify-content: flex-end; flex-wrap: wrap; }
 .modal-body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; overflow: auto; padding: 21px 23px; gap: 16px; }
 .modal-body > p { overflow-wrap: anywhere; }
+.modal-body { scroll-padding-block: 10px; }
+.modal-body:focus-visible, .line-diff:focus-visible, .brief:focus-visible, .source-preview:focus-visible { outline-offset: -3px; }
+.modal-header h2:focus, .page-head h1:focus { outline: none; }
 .spin { animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
@@ -158,4 +163,19 @@ details[open] > summary { margin-bottom: 12px; }
   .card.padded { padding: 18px 19px; }
   .stack { gap: 16px; }
   h1 { font-size: 24px; }
+}
+@media (max-height: 550px), (max-width: 680px) {
+  .modal, .modal.wide { max-height: calc(100vh - 18px); }
+  .modal.wide { width: calc(100vw - 22px); }
+  .modal-header, .modal-footer { padding: 9px 15px; }
+  .modal-body { padding: 12px 15px; gap: 10px; }
+  .modal-footer .button { padding-inline: 11px; }
+  .setup-points { gap: 5px; }
+  .picked-path { padding-block: 9px; }
+}
+@media (forced-colors: active) {
+  .button, .switch, .icon-button, button[aria-pressed], button[aria-current] { border: 1px solid ButtonText; }
+  .switch span { background: ButtonText; }
+  button[aria-pressed=true], button[aria-current=page] { border: 2px solid Highlight; text-decoration: underline; }
+  .status-dot { background: CanvasText; }
 }

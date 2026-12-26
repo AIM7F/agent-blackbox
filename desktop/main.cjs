@@ -2,17 +2,28 @@
 
 const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, session, shell, Tray } = require('electron')
 const fs = require('node:fs/promises')
+const nativeFS = require('node:fs')
+const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 const { pathToFileURL, fileURLToPath } = require('node:url')
 const crypto = require('node:crypto')
-const { ServiceBridge } = require('./bridge.cjs')
+const { ServiceBridge, serviceEnvironment } = require('./bridge.cjs')
 
 const root = app.getAppPath()
 const uiDir = path.join(root, 'out', 'ui')
 const entry = pathToFileURL(path.join(uiDir, 'index.html')).href
 const icon = app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(root, 'assets', 'icon.png')
-const scopes = new Set()
-const selectedLogs = new Map()
+const scopes = new Map()
+const lifetime = 10 * 60 * 1000
+function grant(purpose, location, project) {
+  scopes.set(purpose, { location, project, expires: performance.now() + lifetime })
+}
+function claim(purpose, location, project) {
+  const saved = scopes.get(purpose)
+  scopes.delete(purpose)
+  if (!saved || !location || location !== saved.location || project !== saved.project ||
+      performance.now() >= saved.expires) invalid()
+}
 const operations = new Set([
   'state', 'pause', 'resume', 'capture', 'edit', 'archive', 'unarchive', 'history',
   'files', 'diff', 'preview', 'restore', 'events', 'add_note', 'unlink_session',
@@ -29,6 +40,38 @@ let lastFailure = 0
 let menuSignature = ''
 
 app.setName('Agent Blackbox')
+function configurePortable() {
+  if (!app.isPackaged || process.platform !== 'win32') return false
+  const resources = process.resourcesPath
+  const marker = path.join(resources, 'portable.mode')
+  const base = path.resolve(resources, '..', '..', 'UserData')
+  if (!nativeFS.lstatSync(marker, { throwIfNoEntry: false })) {
+    if (path.basename(path.dirname(resources)) === 'App' &&
+        nativeFS.lstatSync(path.join(base, '.agent-blackbox-owner'), { throwIfNoEntry: false })) {
+      throw new Error('incomplete portable update')
+    }
+    return false
+  }
+  const runtime = path.join(resources, 'runtime')
+  const result = spawnSync(path.join(runtime, 'python.exe'), ['-I', '-B', '-m', 'blackbox.portable'], {
+    cwd: runtime, env: serviceEnvironment(true), shell: false, windowsHide: true, stdio: 'ignore', timeout: 15000
+  })
+  if (result.status !== 0) throw new Error('invalid portable layout')
+  const scratch = path.join(base, 'Scratch')
+  app.setPath('userData', base)
+  app.setPath('sessionData', path.join(base, 'Browser'))
+  app.setAppLogsPath(path.join(base, 'Logs'))
+  app.setPath('crashDumps', path.join(base, 'CrashDumps'))
+  app.setPath('temp', scratch)
+  process.env.TEMP = process.env.TMP = process.env.TMPDIR = scratch
+  return true
+}
+let portable = false
+try { portable = configurePortable() }
+catch {
+  dialog.showErrorBox('Agent Blackbox', '请将便携版完整解压至本机个人 NTFS 文件夹，并使用原 Windows 账户。请保留 UserData。\nExtract the complete portable ZIP to a private local NTFS folder. Keep UserData and use the original Windows account.')
+  app.exit(1)
+}
 if (!app.isPackaged && process.env.BLACKBOX_TEST_HOME) {
   const base = path.resolve(process.env.BLACKBOX_TEST_HOME)
   app.setPath('userData', base)
@@ -87,6 +130,8 @@ async function trayOperation(project) {
 }
 
 function handleState(value) {
+  value.portable = portable
+  if (portable) value.autostart = false
   language = value.language
   trayEnabled = value.tray
   const projects = value.projects.filter(p => !p.archived)
@@ -125,7 +170,7 @@ function loginOptions() {
 
 async function changeSettings(fields) {
   if (typeof fields?.autostart !== 'boolean') return handleState(await bridge.request('settings', { fields }))
-  if (!app.isPackaged || process.platform !== 'win32') {
+  if (!app.isPackaged || portable || process.platform !== 'win32') {
     throw new Error(translate('请在安装版中设置登录启动。', 'Open the installed Windows app to enable launch at sign-in.'))
   }
   const options = loginOptions()
@@ -147,6 +192,8 @@ async function pick(options) {
   if (canceled || !filePaths.length) return null
   const location = filePaths[0]
   if (!path.isAbsolute(location) || location.startsWith('\\\\') || location.startsWith('//')) invalid()
+  const relative = path.relative(app.getPath('userData'), location)
+  if (relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))) invalid()
   return location
 }
 
@@ -180,30 +227,37 @@ async function savePacket({ format, text }) {
 async function dispatch(method, params) {
   if (!params || typeof params !== 'object' || Array.isArray(params)) invalid()
   switch (method) {
+    case 'forget_selection':
+      scopes.delete(params.purpose)
+      return null
     case 'choose_folder': {
+      const purpose = params.purpose ?? 'project'
+      if (purpose !== 'project' && purpose !== 'profile') invalid()
       const location = await pick({ properties: ['openDirectory', 'createDirectory', 'dontAddToRecent'] })
-      if (location) scopes.add(location)
+      if (location) grant(purpose, location)
       return location
     }
     case 'choose_session': {
+      scopes.delete('session')
       const defaultPath = await bridge.request('session_directory', { project: params.project })
       const log = await pick({
         defaultPath, properties: ['openFile', 'dontAddToRecent'],
         filters: [{ name: translate('会话日志', 'Session log'), extensions: ['jsonl', 'json'] }]
       })
-      if (log) selectedLogs.set(params.project, log)
+      if (log) grant('session', log, params.project)
       return log
     }
     case 'link_session':
-      if (!params.log || selectedLogs.get(params.project) !== params.log) invalid()
+      claim('session', params.log, params.project)
+      return bridge.request(method, params)
+    case 'unlink_session':
+      scopes.delete('session')
       return bridge.request(method, params)
     case 'protect':
     case 'add_profile': {
       const chosen = method === 'protect' ? params.root : params.profile
-      if (!scopes.has(chosen)) invalid()
-      const result = await bridge.request(method, params)
-      scopes.delete(chosen)
-      return result
+      claim(method === 'protect' ? 'project' : 'profile', chosen)
+      return bridge.request(method, params)
     }
     case 'settings':
       return changeSettings(params.fields)
@@ -265,6 +319,7 @@ function initialize() {
     const next = Math.round(main.webContents.getZoomFactor() * 10) + direction
     main.webContents.setZoomFactor(direction ? Math.max(8, Math.min(15, next)) / 10 : 1)
   })
+  main.webContents.on('did-start-navigation', () => scopes.clear())
   main.webContents.on('will-navigate', event => event.preventDefault())
   main.webContents.on('will-attach-webview', event => event.preventDefault())
   main.on('close', event => {
@@ -294,9 +349,20 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault()
     if (quitting) return
     quitting = true
+    const timeout = setTimeout(() => {
+      if (!readyToQuit && main && !main.isDestroyed()) {
+        showWindow()
+        void dialog.showMessageBox(main, {
+          type: 'info', title: 'Agent Blackbox',
+          message: translate('正在完成本地保存，请稍候。请勿强制结束正在写入文件的程序。',
+            'Finishing a local save. Please wait for the write to finish before closing.')
+        })
+      }
+    }, 20000)
     // The child cancels only its owned worker processes. A normal exit waits
     // for any in-flight protected file transaction before releasing the lock.
     bridge.shutdown().finally(() => {
+      clearTimeout(timeout)
       readyToQuit = true
       tray?.destroy()
       app.quit()

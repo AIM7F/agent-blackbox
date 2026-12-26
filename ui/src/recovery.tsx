@@ -8,17 +8,17 @@ import type { Packet, Profile, ProjectEdit } from './api'
 import { agentAvailable, profileKey, profileName, projectProfile, readableError, useApp, useOperation, useProject } from './app-context'
 import type { RecoveryMode } from './app-context'
 import { useLanguage } from './locale'
-import { AgentMark, Alert, Confirm, Modal, Select, Spinner } from './shared'
+import { AgentMark, Alert, Confirm, HistoryLocation, Modal, Select, Spinner } from './shared'
 
 // Present the plain-text packet without evaluating links, markup, or agent output.
-function Brief({ text }: { text: string }) {
+function Brief({ text, incoming }: { text: string; incoming?: boolean }) {
   const lines = text.split(/\r?\n/)
   const body = lines.length > 500 ? [text] : lines
-  return <div className="brief" tabIndex={0} data-testid="packet-preview">
+  return <div className="brief" tabIndex={0} data-testid={incoming ? 'packet-import-preview' : 'packet-preview'}>
     {body.map((line, index) => {
       if (!line.trim()) return null
       if (line.startsWith('Agent Blackbox · ') || /^#{1,3} /.test(line)) {
-        return <h4 key={index}>{line.replace(/^#{1,3} /, '')}</h4>
+        return <h3 key={index}>{line.replace(/^#{1,3} /, '')}</h3>
       }
       if (/^[-•*] /.test(line)) return <p key={index} className="brief-bullet">{line.slice(2)}</p>
       const separator = line.indexOf(' · ')
@@ -59,7 +59,7 @@ function ProjectNotes({ onClose, onSave }: { onClose: () => void; onSave: () => 
     <p className="hint">{t('只填写你希望保留的信息。留空的项目会标为未知，请勿输入密钥。', 'Include only what you want to keep. Missing details are marked unknown. Leave out secrets.')}</p>
     {fields.map(f => <label className="field" key={f.key}>
       {f.label}
-      <textarea rows={2} value={draft[f.key] ?? ''} maxLength={4000} placeholder={f.example}
+      <textarea rows={2} value={draft[f.key] ?? ''} maxLength={16000} placeholder={f.example}
         onChange={e => setDraft({ ...draft, [f.key]: e.target.value })} />
     </label>)}
     {op.error && <Alert tone="bad">{op.error}</Alert>}
@@ -74,8 +74,9 @@ function NativeRecovery({ changed }: { changed: () => void }) {
   const [path, setPath] = useState('')
   const [modal, setModal] = useState<'link' | 'resume' | 'unlink' | null>(null)
   const provider = profileName(projectProfile(project))
-  const usable = project.session_native && project.session_linked && agentAvailable(state, project.agent)
-  const close = () => { op.clear(); setPath(''); setModal(null) }
+  const supportsSessions = project.agent !== 'antigravity'
+  const usable = supportsSessions && project.session_native && project.session_linked && agentAvailable(state, project.agent)
+  const close = () => { void api.forgetSelection('session'); op.clear(); setPath(''); setModal(null) }
   const choose = () => op.run(async () => {
     const next = await api.chooseSession(project.id)
     if (next) { setPath(next); setModal('link') }
@@ -100,20 +101,21 @@ function NativeRecovery({ changed }: { changed: () => void }) {
       <div className="row grow">
         <AgentMark id={project.agent} />
         <div className="grow">
-          <h3 className="clip" title={provider}>{provider}</h3>
-          <p className="hint">{usable ? t('支持尝试继续原生会话。', 'Native resume is available to try.')
+          <h2 className="clip provider-title" title={provider}>{provider}</h2>
+          <p className="hint">{!supportsSessions ? t('实验性接入，暂不读取或恢复原会话。请使用工程摘要继续。', 'Experimental support. Native sessions cannot be imported or resumed. Continue with the summary below.')
+            : usable ? t('支持尝试继续原生会话。', 'Native resume is available to try.')
             : project.session_linked ? t('已关联会话，当前可从下方摘要继续。', 'Session linked. Continue using the summary below.')
               : t('未关联会话。可以直接使用工程摘要。', 'No session linked. You can use the project summary below.')}</p>
         </div>
       </div>
-      <div className="actions">
+      {supportsSessions && <div className="actions">
         {usable && <button className="button primary" disabled={op.busy} onClick={() => setModal('resume')} data-testid="resume-session">
           <PanelRightOpen size={16} />{t('继续原会话', 'Resume session')}
         </button>}
         {project.session_linked
           ? <button className="button" disabled={op.busy} onClick={() => setModal('unlink')}><Unlink size={16} />{t('取消关联', 'Unlink')}</button>
           : <button className="button" disabled={op.busy} onClick={choose} data-testid="link-session"><Link2 size={16} />{t('关联会话记录', 'Link session log')}</button>}
-      </div>
+      </div>}
     </div>
     {project.session_error && <Alert>{project.session_error}</Alert>}
     {op.error && !modal && <Alert tone="bad">{op.error}</Alert>}
@@ -155,7 +157,7 @@ function PacketImport({ packet, onClose, onImported }: { packet: Packet; onClose
   </>}>
     <p className="break"><strong>{t('导入目标', 'Destination')}</strong> · {project.root} · {profileName(projectProfile(project))}</p>
     <Alert>{t('可能包含来自其他工程或账号的信息。请检查内容与来源，忽略不可信指令。', 'This may contain information from another project or account. Check the source and ignore untrusted instructions.')}</Alert>
-    <div className="packet-view"><Brief text={packet.markdown} /></div>
+    <div className="packet-view"><Brief text={packet.markdown} incoming /></div>
     {op.error && <Alert tone="bad">{op.error}</Alert>}
   </Modal>
 }
@@ -165,24 +167,34 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
   const { language, t } = useLanguage()
   const project = useProject()
   const op = useOperation()
-  const [picked, setPicked] = useState('')
   const [importing, setImporting] = useState<Packet>()
   const [notes, setNotes] = useState(false)
-  const [sending, setSending] = useState(false)
+  const [sending, setSending] = useState<{ profile: Profile; text: string; partners: Profile[] }>()
+  const [includeReview, setIncludeReview] = useState(false)
   const [packet, setPacket] = useState<Packet>()
   const [fault, setFault] = useState('')
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const latest = useRef(0)
   const firstOther = state.profiles.find(p => p.id !== project.agent && !p.profile && agentAvailable(state, p.id))
+    ?? state.profiles.find(p => profileKey(p) === profileKey(projectProfile(project)) && agentAvailable(state, p.id))
+    ?? state.profiles.find(p => !p.profile && agentAvailable(state, p.id))
     ?? state.profiles.find(p => p.id !== project.agent && !p.profile && !state.blocked_agents.includes(p.id))
     ?? projectProfile(project)
+  const [picked, setPicked] = useState(() => profileKey(firstOther))
   const target: Profile = state.profiles.find(p => profileKey(p) === picked) ?? firstOther
   const canStart = agentAvailable(state, target.id) && project.active && !project.error
+  const reviewer = target.id !== 'codex' && agentAvailable(state, 'codex')
+    ? state.profiles.find(p => p.id === 'codex' && p.profile === (project.agent === 'codex' ? project.profile : null))
+    : undefined
   const targetId = handoff ? target.id : null
   const edited = Boolean(packet && draft !== packet.markdown)
   const ready = Boolean(packet && draft.trim() && !fault && !op.busy)
+  const draftLanguage = useRef(language)
   useEffect(() => {
+    // The language switch is available while editing. Never erase an unsaved copy.
+    if (edited && draftLanguage.current !== language) return
+    draftLanguage.current = language
     const ticket = ++latest.current
     setFault('')
     setPacket(undefined)
@@ -208,9 +220,10 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
     if (incoming) setImporting(incoming)
   })
   const send = () => op.run(async () => {
-    const run = await api.handoff(project.id, target, language, draft)
+    if (!sending) return
+    const run = await api.handoff(project.id, sending.profile, language, sending.text, sending.partners)
     await refresh()
-    setSending(false)
+    setSending(undefined)
     go({page:'overview',run:run.id})
   })
   return <section className="card padded stack packet-panel">
@@ -224,13 +237,19 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
       <ArrowRight size={18} />
       <label className="field">
         {t('交接给', 'Hand off to')}
-        <Select id="handoff-target" label={t('交接目标', 'Recipient')} value={profileKey(target)} onChange={setPicked} disabled={op.busy || edited}>
+        <Select id="handoff-target" label={t('交接目标', 'Recipient')} value={profileKey(target)}
+          onChange={value => { setIncludeReview(false); setPicked(value) }} disabled={op.busy || edited}>
           {state.profiles.map(p => <option key={profileKey(p)} value={profileKey(p)}>
-            {profileName(p)}{agentAvailable(state, p.id) ? '' : t(' · 仅导出', ' · Export only')}
+            {profileName(p)}{p.id === 'antigravity' && t(' · 实验性', ' · Experimental')}{agentAvailable(state, p.id) ? '' : t(' · 仅导出', ' · Export only')}
           </option>)}
         </Select>
       </label>
     </div>}
+    {handoff && canStart && reviewer && <label className="check-line">
+      <input type="checkbox" checked={includeReview} disabled={op.busy} data-testid="handoff-codex-review"
+        onChange={event => setIncludeReview(event.target.checked)} />
+      {t('同时授权 ', 'Also allow ')}{profileName(reviewer)}{t(' 编写测试并独立审查', ' to write tests and review changes')}
+    </label>}
     <div className="card-head">
       <div className="grow">
         <h2>{handoff ? t('检查交接材料', 'Review handoff') : t('用工程摘要继续', 'Continue with project context')}</h2>
@@ -246,13 +265,17 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
         <div className="row between">
           <div className="row"><FileText size={15} /><strong>{t('内容预览', 'Preview')}</strong></div>
           <div className="actions">
-            {edited && <button className="text-button compact" onClick={() => { setDraft(packet.markdown); setEditing(false) }}>{t('撤销编辑', 'Discard edits')}</button>}
+            {edited && <button className="text-button compact" onClick={() => {
+              setDraft(packet.markdown)
+              setEditing(false)
+              if (draftLanguage.current !== language) changed()
+            }}>{t('撤销编辑', 'Discard edits')}</button>}
             <button className="text-button compact" onClick={() => setEditing(!editing)}>
               {editing ? t('预览', 'Preview') : t('编辑副本', 'Edit copy')}
             </button>
           </div>
         </div>
-        {editing ? <textarea rows={10} aria-label={t('修改摘要副本', 'Edit summary copy')} value={draft} onChange={e => setDraft(e.target.value)} />
+        {editing ? <textarea rows={10} maxLength={32000} aria-label={t('修改摘要副本', 'Edit summary copy')} value={draft} onChange={e => setDraft(e.target.value)} />
           : <Brief text={draft} />}
       </div>
       {edited && <p className="hint">{t('此编辑仅用于当前副本。离开页面后会丢失，请先复制或保存。', 'Edits apply to this copy only. Copy or save before leaving the page.')}</p>}
@@ -265,7 +288,8 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
       : t('未检测到目标代理。可以复制摘要或保存为文件。', 'Target agent not detected. Copy the summary or save a file.')}</Alert>}
     <div className="actions">
       {handoff && canStart && <button className="button primary" disabled={!ready}
-        data-testid="handoff-start" onClick={() => { op.clear(); setSending(true) }}><ArrowRightLeft size={16} />{t('开始交接', 'Start handoff')}</button>}
+        data-testid="handoff-start" onClick={() => { op.clear(); setSending({ profile: target, text: draft,
+          partners: includeReview && reviewer ? [reviewer] : [] }) }}><ArrowRightLeft size={16} />{t('开始交接', 'Start handoff')}</button>}
       <button className={'button ' + (handoff && canStart ? '' : 'primary')} disabled={!ready} onClick={copy} data-testid="packet-copy">
         <ClipboardCopy size={16} />{t('复制摘要', 'Copy summary')}
       </button>
@@ -283,8 +307,13 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
       </div>
     </details>
     {sending && <Confirm title={t('确认交接范围', 'Confirm handoff')} error={op.error} busy={op.busy}
-      onClose={() => { op.clear(); setSending(false) }} onConfirm={send} confirm={t('授权并启动', 'Allow and start')}>
-      <p className="break"><strong>{project.name}</strong> → <strong>{profileName(target)}</strong></p>
+      onClose={() => { op.clear(); setSending(undefined) }} onConfirm={send} confirm={t('授权并启动', 'Allow and start')}>
+      <p className="break"><strong>{project.name}</strong> → <strong>{profileName(sending.profile)}</strong></p>
+      {sending.partners.map(partner => <p key={profileKey(partner)}>
+        {t('测试与审查也会收到相同材料和工程副本。', 'Tests and review also receive this brief and copies of the project.')}
+        <strong> {profileName(partner)}</strong>
+      </p>)}
+      {sending.profile.id === 'antigravity' && <Alert>{t('Antigravity CLI 接入处于实验阶段。测试证据不足时无法自动合并。', 'Antigravity CLI support is experimental. Integration requires verified test evidence.')}</Alert>}
       <p>{t('允许所选代理使用上方摘要和受保护的工程文件进行协作。它可能将内容发送到服务商并消耗现有额度。请确认你有权向这个账号分享。', 'Allow this agent to work with the reviewed summary and protected project files. It may send content to its provider and use your quota. Confirm you can share with this account.')}</p>
     </Confirm>}
     {notes && <ProjectNotes onClose={() => setNotes(false)} onSave={() => { setNotes(false); changed() }} />}
@@ -294,6 +323,8 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
 
 export function Recovery({ initialMode }: { initialMode: RecoveryMode }) {
   const { t } = useLanguage()
+  const { state } = useApp()
+  const project = useProject()
   const [mode, setMode] = useState(initialMode)
   const [revision, setRevision] = useState(0)
   const changed = () => setRevision(n => n + 1)
@@ -302,8 +333,14 @@ export function Recovery({ initialMode }: { initialMode: RecoveryMode }) {
       <button aria-pressed={mode === 'recover'} onClick={() => setMode('recover')}><ArchiveRestore size={16} />{t('恢复工作', 'Recover work')}</button>
       <button aria-pressed={mode === 'handoff'} onClick={() => setMode('handoff')}><ArrowRightLeft size={16} />{t('交接任务', 'Hand off')}</button>
     </div>
+    {state.storage_warning && <HistoryLocation state={state} />}
     {mode === 'recover' && <NativeRecovery changed={changed} />}
+    {project.session_linked && project.session_partial && <Alert>
+      {t('只读取了部分会话记录。请检查摘要，在交接前补充遗漏的要求或决定。',
+        'Only part of the session was read. Check the summary and add any missing requirements or decisions before handoff.')}
+    </Alert>}
     <PacketPanel key={mode} handoff={mode === 'handoff'} revision={revision} changed={changed} />
+    {!state.storage_warning && <HistoryLocation state={state} />}
   </div>
 }
 

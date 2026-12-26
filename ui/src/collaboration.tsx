@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   ArrowRightLeft, Check, ChevronDown, CircleCheck, ClipboardList, Code2, FlaskConical, FolderOpen,
   GitMerge, Hand, Pause, Play, Plus, RefreshCw, RotateCcw, ScanSearch, Square,
@@ -42,6 +42,7 @@ function useRunLabels() {
     quota: t('当前代理额度不足或受到服务限制。请等待额度恢复。', 'The provider reports a quota or service limit. Wait for it to reset.'),
     access: t('请检查代理的登录状态与权限。', 'Check the agent’s sign-in and permissions.'),
     offline: t('无法连接代理服务。请检查网络，再重试。', 'Could not reach the provider. Check connectivity before retrying.'),
+    route_unavailable: t('未能确认指定连接。没有切换线路或改派代理。请在连接恢复后重试。', 'Required connection unverified. No alternate route or agent was used. Retry once the connection is restored.'),
     configuration: t('代理配置不可用。请检查所选环境。', 'The selected agent environment is unavailable. Check its configuration.'),
     permissions: t('无法访问独立副本。请检查该目录的读取权限。', 'The workspace could not be read. Check its folder permissions.'),
     scope: t('此任务改动了分工范围之外的文件。请重新分配或人工接管。', 'Changes fall outside this task’s file scope. Reassign or take over the task.'),
@@ -70,6 +71,7 @@ function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: (
   const project = useProject()
   const { t } = useLanguage()
   const [goal, setGoal] = useState('')
+  const consent = useId()
   const op = useOperation()
   const available = state.profiles.filter(p => agentAvailable(state, p.id))
   const preferredKey = profileKey(projectProfile(project))
@@ -101,26 +103,33 @@ function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: (
       {' '}<button className="inline-link" onClick={() => go({ page: 'settings' })}>{t('查看代理设置', 'Agent settings')}</button>
     </Alert> : <>
       <textarea rows={3} maxLength={16000} className="goal-input" placeholder={t('描述你要完成的任务，以及怎样算完成…', 'Describe the goal and what success looks like…')}
-        aria-label={t('总体需求', 'Project request')} data-testid="run-goal" value={goal} disabled={op.busy} onChange={e => setGoal(e.target.value)} />
+        aria-label={t('总体需求', 'Project request')} data-testid="run-goal" value={goal} disabled={op.busy}
+        onChange={e => {
+          // Once the request is being written, discovery must not swap accounts.
+          if (selected === null) setSelected(pool)
+          setGoal(e.target.value)
+        }} />
       <div className="row between wrap">
         <div role="group" aria-label={t('参与协作的代理', 'Participating agents')} className="agent-chips">
           {available.map(profile => {
             const chosen = pool.includes(profileKey(profile))
             return <button key={profileKey(profile)} aria-pressed={chosen} disabled={op.busy} onClick={() => toggle(profile)}
               data-testid={'team-' + profile.id + '-' + profile.label}>
-              <AgentMark id={profile.id} small /><span>{profileName(profile)}</span>
+              <AgentMark id={profile.id} small /><span>{profileName(profile)}{profile.id === 'antigravity' && t(' · 实验性', ' · Experimental')}</span>
               {chosen && <Check size={14} />}
             </button>
           })}
         </div>
         <button className="button primary" disabled={op.busy || !goal.trim() || !selectedAgents.length || !project.active || Boolean(project.error)}
+          aria-describedby={project.active && !project.error && selectedAgents.length ? consent : undefined}
           onClick={launch} data-testid="start-run">
           {op.busy ? <Spinner /> : <Play size={15} />}{t('启动协作', 'Start collaboration')}
         </button>
       </div>
       {!project.active || project.error ? <Alert>{t('请先恢复工程保护。', 'Restore project protection first.')}</Alert>
         : !selectedAgents.length ? <Alert>{t('请至少选择一个代理。', 'Select at least one agent.')}</Alert>
-          : <p className="hint">
+          : <p className="hint" id={consent}>
+            {selectedAgents.some(agent => agent.id === 'antigravity') && t('Antigravity CLI 属于实验性接入。没有可靠测试证据时无法合并。', 'Antigravity CLI support is experimental. Integration requires verified tests. ')}
             {multiple ? t('只在所选环境间协作。', 'Only selected environments participate. ')
               : t('一个代理也能分工协作。', 'One agent can run multiple workers. ')}
             {t('启动即授权代理使用工程文件和摘要，可能向服务商发送内容并消耗额度。合并需确认。',
@@ -242,7 +251,9 @@ function RunPanel({ run, onUpdated, newRun, runs, selectRun }: {
   const active = runs.find(isWorking)
   const otherActive = active && active.id !== run.id
   const ready = run.status === 'ready' && run.review?.tests === 'passed' && run.review?.verdict === 'approve'
-  const editable = !terminal && !run.integrated_files?.length && !otherActive && project.active
+  const agentBlocked = run.tasks.some(task => state.blocked_agents.includes(task.agent))
+    || run.authorized?.some(profile => state.blocked_agents.includes(profile.id))
+  const editable = !terminal && !run.integrated_files?.length && !otherActive && project.active && !agentBlocked
   const reviewer = run.tasks.find(task => task.id === 'review')
   const reviewAgain = editable && !paused && !ready && !active && reviewer && ['done','failed'].includes(reviewer.status)
   const retryingReview = command?.action === 'retry' && command.task?.id === 'review'
@@ -250,6 +261,7 @@ function RunPanel({ run, onUpdated, newRun, runs, selectRun }: {
   const eligible = state.profiles.filter(profile => agentAvailable(state, profile.id)
     && run.authorized?.some(a => a.id === profile.id && a.label === profile.label))
   function choices(task?: Task) {
+    if (task?.error === 'route_unavailable') return []
     return eligible.filter(p => !task || ((task.error !== 'quota' || p.id !== task.agent)
       && !(task.agent === p.id && task.label === p.label)))
   }
@@ -294,6 +306,9 @@ function RunPanel({ run, onUpdated, newRun, runs, selectRun }: {
       <pre>{run.conflicts.join('\n')}</pre>
     </Alert>}
     {paused && <Alert>{t('队列和成果已保留。继续后将启动未完成的任务。', 'Queue and results saved. Resume to restart unfinished work.')}</Alert>}
+    {!terminal && !ready && (agentBlocked || !project.active) && <Alert>{agentBlocked
+      ? t('本次协作包含禁止启动的代理。可以查看记录，无法继续执行。', 'A participant is disabled. You can inspect this run, but it cannot resume.')
+      : t('工程保护已暂停。请先继续保护，再恢复协作。', 'Project protection is paused. Resume protection before continuing the run.')}</Alert>}
     <div className="task-list">
       {run.tasks.map(task => <div key={task.id}>
         <TaskItem task={task} busy={op.busy} editable={editable} canReassign={choices(task).length > 0} request={request} />
@@ -321,7 +336,7 @@ function RunPanel({ run, onUpdated, newRun, runs, selectRun }: {
     {!terminal && !otherActive && <div className="actions">
       {reviewAgain && <button className="button primary" data-testid="review-again" disabled={op.busy}
         onClick={() => request({ action:'retry', task:reviewer })}><ScanSearch size={16} />{reviewAction}</button>}
-      {paused ? <button className="button primary" disabled={op.busy} onClick={() => request({action:'resume'})} data-testid="resume-run">
+      {paused ? <button className="button primary" disabled={op.busy || !editable} onClick={() => request({action:'resume'})} data-testid="resume-run">
         <Play size={15} />{t('继续协作', 'Resume run')}
       </button> : <>
         {!ready && <button className="button compact" disabled={op.busy} onClick={() => request({action:'pause'})} data-testid="pause-run">
@@ -362,23 +377,29 @@ export function Collaboration({ initialRun }: { initialRun?: string }) {
   const [composing, setComposing] = useState(false)
   const [error, setError] = useState('')
   const count = useRef(0)
+  const inFlight = useRef(0)
   const load = useCallback(async () => {
     const ticket = ++count.current
+    inFlight.current++
     try {
       const data = await api.runs(project.id)
       if (ticket === count.current) { setRuns(data); setError('') }
     } catch (e) {
       if (ticket === count.current) setError(readableError(e, t))
+    } finally {
+      inFlight.current--
     }
   }, [project.id, language])
   const working = runs?.some(isWorking)
   useEffect(() => {
     void load()
-    const visible = () => { if (!document.hidden) void load() }
+    return () => { ++count.current }
+  }, [load])
+  useEffect(() => {
+    const visible = () => { if (!document.hidden && !inFlight.current) void load() }
     const timer = working ? window.setInterval(visible, 3100) : undefined
     document.addEventListener('visibilitychange', visible)
     return () => {
-      ++count.current
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', visible)
     }

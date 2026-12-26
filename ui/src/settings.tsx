@@ -1,16 +1,16 @@
 import { useState } from 'react'
-import { Archive, ArchiveRestore, ChevronRight, FolderOpen, HardDrive, Languages, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronRight, FolderOpen, Languages, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import { api } from './api'
 import type { AgentId, Profile, Project, Settings as Preferences } from './api'
 import { profileName, projectProfile, useApp, useOperation } from './app-context'
 import { agentName, useLanguage } from './locale'
-import { AgentMark, Alert, Badge, Confirm, Modal, Select, Spinner } from './shared'
+import { AgentMark, Alert, Badge, Confirm, HistoryLocation, Modal, Select, Spinner } from './shared'
 
-function Switch({ checked, onChange, disabled, label, id }: {
-  checked: boolean; onChange: (next: boolean) => void; disabled: boolean; label: string; id: string
+function Switch({ checked, onChange, disabled, label, id, description }: {
+  checked: boolean; onChange: (next: boolean) => void; disabled: boolean; label: string; id: string; description?: string
 }) {
   return <button className="switch" role="switch" aria-checked={checked} aria-label={label} data-testid={id}
-    disabled={disabled} onClick={() => onChange(!checked)}><span /></button>
+    aria-describedby={description} disabled={disabled} onClick={() => onChange(!checked)}><span /></button>
 }
 
 function PreferencesPanel() {
@@ -29,13 +29,23 @@ function PreferencesPanel() {
     </div>
     <div className="setting-row">
       <div className="grow"><strong>{tray}</strong>
-        <p className="hint">{t('从系统托盘重新打开或完全退出。', 'Reopen or quit from the system tray.')}</p>
+        <p className="hint">{state.tray
+          ? t('从系统托盘重新打开或完全退出。', 'Reopen or quit from the system tray.')
+          : t('关闭窗口将退出软件，停止自动保护。', 'Closing the window quits the app and stops automatic protection.')}</p>
       </div>
       <Switch id="tray-toggle" checked={state.tray} label={tray} disabled={op.busy} onChange={value => save({tray:value})} />
     </div>
     <div className="setting-row">
-      <strong className="grow">{login}</strong>
-      <Switch id="startup-toggle" checked={state.autostart} label={login} disabled={op.busy} onChange={value => save({autostart:value})} />
+      <div className="grow">
+        <strong>{login}</strong>
+        {state.portable && <p className="hint" id="portable-startup-note">{t(
+          '便携版需要手动启动。仍可使用系统托盘在关闭窗口后继续保护。',
+          'Start the portable app manually. You can still keep protection running in the system tray.'
+        )}</p>}
+      </div>
+      <Switch id="startup-toggle" checked={!state.portable && state.autostart} label={login}
+        description={state.portable ? 'portable-startup-note' : undefined}
+        disabled={op.busy || state.portable} onChange={value => save({autostart:value})} />
     </div>
     {op.error && <Alert tone="bad">{op.error}</Alert>}
   </section>
@@ -45,11 +55,12 @@ function AddProfile({ onClose }: { onClose: () => void }) {
   const { state, refresh, notify } = useApp()
   const { t } = useLanguage()
   const op = useOperation()
-  const [agent, setAgent] = useState(state.agents[0]?.id ?? 'codex')
+  const configurable = state.agents.filter(item => item.id !== 'antigravity')
+  const [agent, setAgent] = useState<AgentId>(configurable[0]?.id ?? 'codex')
   const [label, setLabel] = useState('')
   const [path, setPath] = useState('')
   const browse = () => op.run(async () => {
-    const choice = await api.chooseFolder()
+    const choice = await api.chooseFolder('profile')
     if (choice) setPath(choice)
   })
   const add = () => op.run(async () => {
@@ -68,12 +79,17 @@ function AddProfile({ onClose }: { onClose: () => void }) {
     <label className="field">{t('编程代理', 'Coding agent')}
       <Select label={t('编程代理', 'Coding agent')} value={agent}
         onChange={value => { setAgent(value as typeof agent); setPath('') }} disabled={op.busy}>
-        {state.agents.map(item => <option key={item.id} value={item.id}>{agentName(item.id)}</option>)}
+        {configurable.map(item => <option key={item.id} value={item.id}>{agentName(item.id)}</option>)}
       </Select>
     </label>
     <label className="field">{t('环境名称', 'Environment name')}
       <input value={label} onChange={e => setLabel(e.target.value)} placeholder={t('例如，工作账号', 'For example, Work')} maxLength={60} />
     </label>
+    <p className="hint">{agent === 'gemini'
+      ? t('请选择包含 .gemini 子目录的账号主目录。', 'Choose the account home folder containing the .gemini subfolder.')
+      : agent === 'codex'
+        ? t('选择此账号的 Codex 配置目录，通常是 .codex。', 'Select this account’s Codex configuration folder, usually .codex.')
+        : t('选择此账号的 Claude Code 配置目录，通常是 .claude。', 'Select this account’s Claude Code configuration folder, usually .claude.')}</p>
     <div className="row wrap">
       <button className="button" onClick={browse} disabled={op.busy}><FolderOpen size={16} />{t('选择配置目录', 'Choose configuration folder')}</button>
       {path && <span className="hint break">{path}</span>}
@@ -114,16 +130,18 @@ function Agents() {
     {state.agents.map(agent => <div className="setting-row" key={agent.id}>
       <AgentMark id={agent.id} />
       <div className="grow">
-        <strong>{agent.name}</strong>
+        <strong>{agentName(agent.id)}{agent.id === 'antigravity' && t(' · 实验性', ' · Experimental')}</strong>
         <p className="hint clip" title={agent.path ?? undefined}>
           {agent.available ? agent.path ?? t('可在本机启动', 'Available locally')
             : t('请从官方渠道安装并登录，然后刷新。', 'Install from the provider, sign in and refresh.')}
         </p>
+        {agent.id === 'antigravity' && <p className="hint">{t('与 Gemini CLI 分开安装和授权。支持协作与交接，暂不支持原会话或独立账号环境。',
+          'Installed and authorized separately from Gemini CLI. Supports collaboration and handoff. Native sessions and separate profiles are unavailable.')}</p>}
       </div>
       <Badge tone={agent.available && !state.blocked_agents.includes(agent.id) ? 'good' : 'plain'}>
         {agent.available ? (state.blocked_agents.includes(agent.id) ? t('启动关闭', 'Launch disabled') : t('允许启动', 'Launch allowed')) : t('未检测到', 'Not detected')}
       </Badge>
-      <Switch id={'launch-' + agent.id} checked={!state.blocked_agents.includes(agent.id) && agent.available} label={t('允许启动 ', 'Allow launching ') + agent.name}
+      <Switch id={'launch-' + agent.id} checked={!state.blocked_agents.includes(agent.id) && agent.available} label={t('允许启动 ', 'Allow launching ') + agentName(agent.id)}
         disabled={op.busy || !agent.available} onChange={allowed => setAllowed(agent.id, allowed)} />
     </div>)}
     <details className="settings-details" open={custom.length > 0}>
@@ -138,7 +156,7 @@ function Agents() {
       <button className="button compact" onClick={() => setAdding(true)}><Plus size={15} />{t('添加独立环境', 'Add environment')}</button>
     </details>
     {op.error && !removing && <Alert tone="bad">{op.error}</Alert>}
-    {adding && <AddProfile onClose={() => setAdding(false)} />}
+    {adding && <AddProfile onClose={() => { void api.forgetSelection('profile'); setAdding(false) }} />}
     {removing && <Confirm title={t('从列表移除此环境？', 'Remove this environment?')} onConfirm={remove}
       confirm={t('移除环境', 'Remove')} busy={op.busy} error={op.error} onClose={() => { op.clear(); setRemoving(undefined) }}>
       <p className="break">{profileName(removing)} · {removing.profile}</p>
@@ -191,13 +209,14 @@ export function Settings() {
   const { state } = useApp()
   const { t } = useLanguage()
   return <div className="stack settings">
+    {state.storage_warning && <HistoryLocation state={state} />}
     <PreferencesPanel />
     <Agents />
     <Projects />
     <section className="card settings-group">
       <div className="row"><ShieldCheck size={19} /><h2>{t('隐私和保存范围', 'Privacy & coverage')}</h2></div>
       <p className="hint">{t('保护范围以工程中的源代码和文本为主。常见密钥、二进制文件、依赖和构建目录会被跳过。过滤无法识别所有敏感内容，请在导出或交接前检查。', 'Protection focuses on source and text files. Common secrets, binary files, dependencies and build directories are skipped. Filtering can miss sensitive information. Review content before exporting or sharing.')}</p>
-      <div className="row"><HardDrive size={16} /><span className="hint break">{state.data_dir}</span></div>
+      {!state.storage_warning && <HistoryLocation state={state} />}
       <div className="version-line">Agent Blackbox <ChevronRight size={13} /> {state.version}</div>
     </section>
   </div>

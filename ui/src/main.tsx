@@ -10,7 +10,7 @@ import type { Profile, State } from './api'
 import { AppContext, agentAvailable, profileKey, profileName, projectProfile, readableError, useApp, useOperation } from './app-context'
 import type { Location, Page } from './app-context'
 import { LanguageContext, useLanguage } from './locale'
-import { Alert, Brand, Empty, Modal, Select, Spinner } from './shared'
+import { Alert, Brand, Empty, HistoryLocation, Modal, Select, Spinner } from './shared'
 import { Overview, Welcome } from './overview'
 import { Timeline } from './timeline'
 import { Recovery } from './recovery'
@@ -65,10 +65,12 @@ function NewProject({ path, onPath, onClose }: {
       <Select value={profileKey(chosen)} label={t('常用编程代理', 'Preferred coding agent')} disabled={op.busy}
         onChange={setAgentKey}>
         {state.profiles.map(p => <option key={profileKey(p)} value={profileKey(p)}>
-          {profileName(p)}{agentAvailable(state, p.id) ? '' : state.blocked_agents.includes(p.id) ? t(' · 仅本地', ' · Local only') : t(' · 未检测到', ' · Not detected')}
+          {profileName(p)}{p.id === 'antigravity' && t(' · 实验性', ' · Experimental')}{agentAvailable(state, p.id) ? '' : state.blocked_agents.includes(p.id) ? t(' · 仅本地', ' · Local only') : t(' · 未检测到', ' · Not detected')}
         </option>)}
       </Select>
-      <span className="hint">{t('独立账号可先在设置中添加，再选择对应环境。', 'For a separate account, add its environment in Settings first.')}</span>
+      <span className="hint">{chosen.id === 'antigravity'
+        ? t('Antigravity CLI 和 Gemini CLI 是两个独立工具。当前只支持保护文件与交接摘要，不读取原会话。', 'Antigravity CLI is separate from Gemini CLI. File protection and context handoff are available. Native sessions are not read.')
+        : t('独立账号可先在设置中添加，再选择对应环境。', 'For a separate account, add its environment in Settings first.')}</span>
     </label> : <Alert tone="plain">
       {t('本机暂未检测到编程代理，文件保护仍可正常使用。', 'No coding agents were detected. File protection is still available.')}
     </Alert>}
@@ -82,25 +84,28 @@ function Sidebar({ page }: { page: Page }) {
   const projects = state.projects.filter(p => !p.archived)
   const active = projects.filter(p => p.active && !p.error).length
   const issues = projects.filter(p => p.error).length
+  const localOnly = !state.agents.some(agent => agent.available)
+  const labelFor = (p: typeof projects[number]) => localOnly && !p.profile && !p.session_linked
+    ? t('仅保护文件', 'Files only') : profileName(projectProfile(p))
   const links = [
     { page: 'overview', icon: LayoutGrid, label: t('工程总览', 'Overview') },
     { page: 'timeline', icon: Clock3, label: t('时间线', 'Timeline') },
     { page: 'recovery', icon: ArrowRightLeft, label: t('恢复与交接', 'Recovery & handoff') },
     { page: 'settings', icon: Settings2, label: t('设置', 'Settings') },
   ] as const
-  return <aside className="sidebar">
+  return <aside className="sidebar" aria-label={t('工程和导航', 'Projects and navigation')}>
     <Brand />
     {project && <div className="project-switcher">
       <div className="switch-field">
         <FolderOpen size={17} />
         <div className="clip">
           <strong className="clip">{project.name}</strong>
-          <span className="clip">{profileName({ id: project.agent, label: project.profile_label, profile: project.profile })}</span>
+          <span className="clip">{labelFor(project)}</span>
         </div>
         <ChevronDown size={15} />
         <select aria-label={t('切换工程', 'Switch project')} value={project.id} onChange={e => selectProject(e.target.value)}
           title={project.root}>
-          {projects.map(p => <option key={p.id} value={p.id}>{p.name} · {profileName(projectProfile(p))} · {p.root}</option>)}
+          {projects.map(p => <option key={p.id} value={p.id}>{p.name} · {labelFor(p)} · {p.root}</option>)}
         </select>
       </div>
       <button className="rail-add" onClick={addProject} data-testid="add-project">
@@ -129,19 +134,20 @@ function Sidebar({ page }: { page: Page }) {
 }
 
 function CurrentPage({ location }: { location: Location }) {
-  const { project, addProject } = useApp()
+  const { project, addProject, state } = useApp()
   const { t } = useLanguage()
   if (location.page === 'settings') return <Settings />
   if (!project) {
     if (location.page === 'overview') return <Welcome />
-    return <div className="card">
-      <Empty icon={location.page === 'timeline' ? Clock3 : ArchiveRestore}
+    return <div className="stack">
+      {location.page === 'recovery' && <HistoryLocation state={state} />}
+      <div className="card"><Empty icon={location.page === 'timeline' ? Clock3 : ArchiveRestore}
         title={t('先选择要保护的工程', 'Choose a project first')} action={
           <button className="button primary" onClick={addProject}><FolderOpen size={17} />{t('选择工程文件夹', 'Choose project folder')}</button>
         }>
         {location.page === 'timeline' ? t('保存后的工程版本和关键事件会显示在这里。', 'Saved versions and events will appear here.')
           : t('开始保护后，你可以恢复文件、整理上下文或交接给其他代理。', 'Protect a project to recover files and hand off its context.')}
-      </Empty>
+      </Empty></div>
     </div>
   }
   switch (location.page) {
@@ -161,6 +167,8 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
   const projects = state.projects.filter(p => !p.archived)
   const project = projects.find(p => p.id === selectedId) ?? projects[0]
   const main = useRef<HTMLElement>(null)
+  const pageHeading = useRef<HTMLHeadingElement>(null)
+  const initialized = useRef(false)
   const notify = useCallback((message: string) => setToast(message), [])
   const selectProject = useCallback((id: string) => {
     setSelectedId(id)
@@ -182,6 +190,8 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
   }, [toast])
   useEffect(() => {
     main.current?.scrollTo({ top: 0 })
+    if (initialized.current && !document.querySelector('dialog[open]')) pageHeading.current?.focus({ preventScroll: true })
+    initialized.current = true
     op.clear()
   }, [location, project?.id, op.clear])
   const pageTitle = {
@@ -196,7 +206,7 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
       <main className="page-scroll" ref={main}>
         <div className="page">
           <header className="page-head">
-            <h1>{pageTitle}</h1>
+            <h1 ref={pageHeading} tabIndex={-1}>{pageTitle}</h1>
             <button className="text-button locale-toggle" onClick={toggleLanguage} disabled={op.busy} data-testid="locale-toggle"
               aria-label={t('切换到英文', 'Switch to Chinese')}>
               <Languages size={16} />{t('English', '中文')}
@@ -214,7 +224,8 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
         <CircleCheck size={18} /><span>{toast}</span>
         <button aria-label={t('关闭提示', 'Dismiss message')} onClick={() => setToast('')}><X size={16} /></button>
       </div>}
-      {folder && <NewProject path={folder} onPath={setFolder} onClose={() => setFolder('')} />}
+      {folder && <NewProject path={folder} onPath={setFolder}
+        onClose={() => { void api.forgetSelection('project'); setFolder('') }} />}
     </div>
   </AppContext.Provider>
 }
