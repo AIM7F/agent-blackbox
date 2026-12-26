@@ -1,0 +1,76 @@
+{
+  "schema": "agent-blackbox.guest-headless-verification.v1",
+  "mode": "service-only",
+  "result": "PARTIAL",
+  "original_guest_result": "FAIL",
+  "service_result": "PASS",
+  "strict_gui_result": "FAIL",
+  "checks": {
+    "dedicated_folders": true,
+    "offline_configuration": true,
+    "guest_disposed": true,
+    "artifact_digests": true,
+    "same_run_marker": true,
+    "same_guest_identity": true,
+    "time_order": true,
+    "installed_runtime_checked": true,
+    "service_completed": true,
+    "service_checks_present_and_passed": true,
+    "sqlite_and_content_blocks_inspected": true,
+    "guest_local_system_custom_install": true,
+    "offline_before_service": true,
+    "offline_observed_after_service": true,
+    "payload_matches_package": true
+  },
+  "post_service_network_observation": "guest_final",
+  "scope": "Guest LocalSystem, Session 0, explicit destination. No ordinary user, default path, interactive desktop, portable UI, first-use, reboot, power loss or live agent claim.",
+  "core": {
+    "required_checks": 14,
+    "databases": 3,
+    "inflated_blocks": 7
+  },
+  "unit_counts": {
+    "planned": 312,
+    "tests_run": 312,
+    "successful": 308,
+    "failure_count": 0,
+    "error_count": 3,
+    "skip_count": 1
+  },
+  "unit_result": "FAIL",
+  "payload": {
+    "version": "0.1.0",
+    "files": 151,
+    "tree_digest": "0e704d4f9c5f855696aaae0964cd7785c40bb7d8278f53d8e6f935a47ee92c68",
+    "desktop_sha256": "b4c56e6bba4ad2fe962854c618a1f4ed7aac42f45af7e9919ce498341f29fb90",
+    "installer_sha256": "66a5960488eb3f9d3c46fb1c3c8bbd44dfbe8c3ab29dc51f0a366b2f9b681cca",
+    "portable_sha256": "c0f0d8c3d7068a67b8144d0ee962aae4730d42eec770eb1088693ba9dfd6bd00",
+    "phases": [
+      "installed",
+      "reinstalled"
+    ],
+    "entry": "session-zero",
+    "fresh_library_launch_policy": true,
+    "uninstaller_sha256": "b429be0b178d185d8ddc3497f11b46d2fe59e9739bb46b1bdd08d8d9107473ef"
+  },
+  "portable_diagnostics_bound": true,
+  "portable_diagnostics": {
+    "directory_dacl_matches_policy": true,
+    "directory_dacl_protected": true,
+    "directory_owner_alias": true,
+    "directory_owner_is_token_owner": true,
+    "directory_owner_is_user": true,
+    "directory_owner_text_is_user": false,
+    "directory_policy_accepts": false,
+    "elevated": true,
+    "marker_dacl_matches_policy": true,
+    "marker_dacl_protected": false,
+    "marker_owner_alias": true,
+    "marker_owner_is_token_owner": true,
+    "marker_owner_is_user": true,
+    "marker_owner_text_is_user": false,
+    "marker_policy_accepts": false,
+    "token_owner_is_user": true
+  },
+  "evidence_sha256": "31043487f07ffba46542acc2825404da4f1872b767cb06e277c7f83bb4b51f1d"
+}

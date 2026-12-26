@@ -4,6 +4,20 @@
 
 **以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
 
+## 两个真实命令行工具的桌面复测
+
+`09ced0c` 的[仓库构建](acceptance-results/windows-current-package.json)与[独立源码重建](acceptance-results/windows-current-rebuild.json)得到相同的应用文件树、桌面可执行文件和便携 ZIP。安装器摘要不同，以下沙箱回执只绑定仓库构建。两次都使用本机已缓存的依赖。没有用可重复的 ZIP 推断安装器也逐字节可重复。
+
+- [桌面观察](acceptance-results/windows-current-inspection.json)中，2026-12-26 21:27:43 UTC 同时观察到 Antigravity 和 Codex 在各自的工作副本运行。前者编写 Python 时长转换器，后者编写测试。两个任务完成后才观察到第三个进程执行审查。通过检查点校验了程序与进程创建时间。代理启动前执行了限定出口的预检，未逐个追踪后续连接。工程选择器由测试程序代选。
+- 退出后核对提案文件，再打开[确认合并与安全备份](acceptance-results/windows-current-integrated.json)。[独立复测](acceptance-results/windows-current-merge.json)重新编译、运行 11 项测试、核对 24 个额外案例和命令行输出，原始文件与批准的字节一致。启动时只授权两个工具，未启动 Claude Code。没有在这一轮中断真实混合代理。
+- `verify_published_live.py --current --self-test` 检查上述回执与构建报告的对应关系，拒绝了 28 种错误和 4 次跨版本替换。该步骤只比较已保存的记录。另见[便携版 60 秒检查](acceptance-results/windows-portable-preflight.json)、[独立桌面流程](acceptance-results/windows-electron-current.json)和[内置服务 21 项](acceptance-results/windows-current-packaged.json)。后者的源文件摘要与下节的源码服务相同。
+
+## 同批安装介质的隔离验收
+
+[无界面安装](acceptance-results/windows-sandbox-payload.json)通过 22 项核对，包括安装与重装各自的文件清单。沙箱禁网，使用 LocalSystem 和显式安装目录。重装后两个版本和原有决定仍可读取。[交互桌面](acceptance-results/windows-sandbox-no-desktop.json)未进入安装环节。12 次探测均未得到可验证的来宾桌面会话，环境已销毁。
+
+[另一次来宾单元测试](acceptance-results/windows-sandbox-current-units.json)完整执行了 312 项。308 项通过，Git 检查跳过，3 项便携存储检查在 `blackbox/portable.py:127` 发生 ValueError，整套失败。来宾诊断在同一临时区单独检查目录与标记文件，二进制所有者均与当前用户相同，访问列表均符合要求，所有者文本使用缩写而非数值 SID。原检查按数值文本匹配，两份诊断样本都被拒绝。探针未跟踪此前每次失败的原对象。普通权限结果独立记录。
+
 ## 离线浏览与旧任务授权
 
 产品源码截至 `6b546f4`。[源码服务](acceptance-results/windows-source-release.json)的 21 项非中断检查通过，包含工程移开后的历史内容检查。[普通权限](acceptance-results/windows-ordinary-release.json)的 8 项文件和 Git 检查通过。没有改变原用户的目录权限。另有[前端 54 组模拟检查](interaction-coverage.md)和[离线入门图解 12 项](acceptance-results/windows-illustrated-guide.json)。首次试跑最后一组文件复核时，脚本在中文界面找英文按钮而超时。改为按当前语言定位，重跑全部 7 组文件复核通过。没有把自动化耗时当成首次用户的操作速度。

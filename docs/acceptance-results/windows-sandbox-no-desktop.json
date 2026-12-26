@@ -1,0 +1,30 @@
+{
+  "schema": "agent-blackbox.guest-verification.v1",
+  "result": "FAIL",
+  "checks": {
+    "host_report_completed": false,
+    "dedicated_folders": true,
+    "offline_configuration": true,
+    "guest_disposed": true,
+    "artifact_digests": true,
+    "same_run_marker": false,
+    "same_guest_identity": false,
+    "interactive_desktop_install": false,
+    "time_order": false,
+    "guest_completed": false,
+    "guest_checks_present_and_passed": false,
+    "offline_at_both_boundaries": false,
+    "installed_runtime_checked": false,
+    "uninstall_and_retained_history": false,
+    "portable_library_separate": false,
+    "installed_ui_controls_and_exit": false,
+    "portable_ui_controls_and_exit": false,
+    "exit_codes": false,
+    "service_completed": false,
+    "service_checks_present_and_passed": false,
+    "sqlite_and_content_blocks_inspected": false,
+    "payload_matches_package": false
+  },
+  "scope": "Reported Sandbox evidence only. Excludes OS reboot, power loss and live providers. Desktop login alone does not demonstrate a non-elevated token.",
+  "evidence_sha256": "dd840878d950dd187bf038080344260b9fa1a14137fdf504a1c12034d091aadf"
+}

@@ -1,6 +1,7 @@
-"""Check only the four published, redacted Windows acceptance records.
+"""Check one fixed set of four redacted Windows acceptance records.
 
     python -B acceptance/verify_published_live.py --self-test
+    python -B acceptance/verify_published_live.py --current --self-test
 
 This is a consistency check for this particular 11 + 24 case fixture. No
 workers, applications, tests from the fixture, archives or private receipts
@@ -21,6 +22,10 @@ import sys
 NAMES = (
     "windows-live-desktop-inspection.json", "windows-live-desktop-integrated.json",
     "windows-desktop-merge-verification.json", "windows-package-verification.json",
+)
+CURRENT = (
+    "windows-current-inspection.json", "windows-current-integrated.json",
+    "windows-current-merge.json", "windows-current-package.json",
 )
 ROLES = ("implementation", "tests", "review")
 PROVIDERS = ("antigravity", "codex", "codex")
@@ -57,7 +62,7 @@ def unique(items):
     return result
 
 
-def load():
+def load(*, current=False):
     """Fixed paths only, no CLI-provided filenames or links to other reports."""
     docs = Path(__file__).absolute().parents[1] / "docs"
     folder = docs / "acceptance-results"
@@ -66,7 +71,7 @@ def load():
         need(stat.S_ISDIR(info.st_mode) and not getattr(info, "st_file_attributes", 0)
              & stat.FILE_ATTRIBUTE_REPARSE_POINT, "unexpected_directory")
     reports = []
-    for name in NAMES:
+    for name in (CURRENT if current else NAMES):
         path = folder / name
         info = path.lstat()
         need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 131072
@@ -232,11 +237,27 @@ def self_test(records):
 
 def main():
     try:
-        need(sys.argv[1:] in ([], ["--self-test"]), "arguments")
-        records = load()
+        args = sys.argv[1:]
+        need(len(set(args)) == len(args) and set(args) <= {"--current", "--self-test"}, "arguments")
+        current = "--current" in args
+        records = load(current=current)
         result = verify(*records)
-        if sys.argv[1:]:
+        if current:
+            result["reports"] = list(CURRENT)
+        if "--self-test" in args:
             result["rejected_in_memory_mutations"] = self_test(records)
+            if current:
+                earlier = load()
+                verify(*earlier)
+                for index in range(4):
+                    altered = records.copy()
+                    altered[index] = earlier[index]
+                    try:
+                        verify(*altered)
+                    except Mismatch:
+                        continue
+                    raise Mismatch("mixed_receipts_accepted")
+                result["rejected_cross_build_substitutions"] = 4
     except (OSError, ValueError, RecursionError, UnicodeError) as error:
         print(json.dumps({"result": "NOT_VERIFIED", "scope": SCOPE,
                           "check": str(error) if isinstance(error, Mismatch) else "invalid_input"}))

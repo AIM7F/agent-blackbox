@@ -1,0 +1,147 @@
+{
+  "format": "agent-blackbox.live-desktop.v1",
+  "status": "AWAITING_HUMAN_REVIEW",
+  "stage": "inspection",
+  "checks": [
+    "process_image_and_creation_self_check",
+    "complete_matching_portable_package",
+    "guarded_antigravity_preflight",
+    "packaged_application_and_fresh_private_scope",
+    "experimental_provider_enabled_in_settings",
+    "project_protected_through_user_gestures",
+    "agent_selection_and_role_swap",
+    "three_native_workers_with_parallel_authors",
+    "review_observed_and_two_complete_diffs_checked",
+    "clean_exit_unchanged_package_and_project_scope"
+  ],
+  "observations": [
+    {
+      "at": "2026-12-26T21:27:43.656Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "running"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "running"
+        ],
+        [
+          "review",
+          "codex",
+          0,
+          "queued"
+        ]
+      ]
+    },
+    {
+      "at": "2026-12-26T21:28:10.662Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "done"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "running"
+        ],
+        [
+          "review",
+          "codex",
+          0,
+          "queued"
+        ]
+      ]
+    },
+    {
+      "at": "2026-12-26T21:28:35.196Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "done"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "done"
+        ],
+        [
+          "review",
+          "codex",
+          1,
+          "running"
+        ]
+      ]
+    },
+    {
+      "at": "2026-12-26T21:29:16.629Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "done"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "done"
+        ],
+        [
+          "review",
+          "codex",
+          1,
+          "done"
+        ]
+      ]
+    }
+  ],
+  "clean_exit": true,
+  "integrated": false,
+  "substitutions": [
+    "native folder selection"
+  ],
+  "phase": "inspection",
+  "binary_sha256": "b4c56e6bba4ad2fe962854c618a1f4ed7aac42f45af7e9919ce498341f29fb90",
+  "tree_digest": "0e704d4f9c5f855696aaae0964cd7785c40bb7d8278f53d8e6f935a47ee92c68",
+  "observed_roles": [
+    "implementation",
+    "tests",
+    "review"
+  ],
+  "process_refs": [
+    "177251352a8d5eeb5378",
+    "68ee78c15ea3f32f0828",
+    "5a26f66d8944ce1c2bd3"
+  ],
+  "overlap": [
+    "177251352a8d5eeb5378",
+    "68ee78c15ea3f32f0828"
+  ],
+  "test_receipt": {
+    "runner": "unittest",
+    "executed": 11,
+    "binding": "listed",
+    "matched_files": [
+      "tests/test_duration_tool.py"
+    ],
+    "attempt": 1
+  },
+  "review_digest": "6533f337456602e37bac9170569bd1577064b67ce5dbd8bd79592e9e0ba1cdad",
+  "files": {
+    "duration_tool.py": "aafc2088d9895f1f9f4092d5f37c53e2bc660ad782959c9b48d375ca4fe5a711",
+    "tests/test_duration_tool.py": "238b412c6e38a489a037f8768bc08fbf532b9b4b65364b2d6c87eb6fd087b2c1"
+  }
+}

@@ -95,6 +95,7 @@ jobs:
           python -I -B acceptance/verify_soak.py --self-test
           if ($LASTEXITCODE -ne 0) { throw "Performance report consistency check failed." }
           python -I -B acceptance/verify_published_live.py --self-test
+          python -I -B acceptance/verify_published_live.py --current --self-test
           if ($LASTEXITCODE -ne 0) { throw "Independent review records disagree." }
           python -I -B acceptance/verify_delivery.py --self-test
           if ($LASTEXITCODE -ne 0) { throw "Delivery verifier self-test failed." }

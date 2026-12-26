@@ -107,7 +107,132 @@ def complete_fixture(desktop, skips=None):
     return proof, pkg
 
 
+def diagnostics_fixture(desktop, *, errors=True):
+    """Synthetic worker completed, with an optional three-case failure in the suite."""
+    from acceptance.guest_tests import PORTABLE_FIELDS
+
+    proof, _ = complete_fixture(desktop, True)
+    unit = proof["unit_suite"]
+    unit["portable_diagnostics"] = dict.fromkeys(PORTABLE_FIELDS, None)
+    unit["portable_diagnostics"].update(elevated=True, directory_owner_is_user=False)
+    if errors:
+        unit["modules"]["test_portable"] = 7
+        planned = sum(unit["modules"].values())
+        unit.update(result="FAIL", passed=False, error_count=3, errors=[{"type": "ValueError"} for _ in range(3)],
+                    planned=planned, tests_run=planned, successful=planned - 4)
+        proof["result"] = proof["guest"]["result"] = "FAIL"
+        proof["guest"]["checks"]["unit_suite"] = False
+        proof["guest"]["details"]["unit_exit"] = 1
+        proof["unit_summary"] = windows_sandbox.unit_summary(unit, proof["artifacts"]["unit.zip"])
+    return proof
+
+
+def review_fixture(proof, *args):
+    """Test only the verifier's JSON output with in-memory input."""
+    output = StringIO()
+    with (patch.object(sys, "argv", ["verify_guest.py", "synthetic.json", *args]),
+          patch.object(verify_guest, "receipt", return_value=(proof, "b" * 64)),
+          redirect_stdout(output)):
+        code = verify_guest.main()
+    return code, json.loads(output.getvalue())
+
+
 class GuestInventory(unittest.TestCase):
+    def test_system_identity_cannot_claim_gui_even_with_complete_ui_fields(self):
+        proof, _ = complete_fixture(True)
+        proof.update(session="guest-local-system", entry="session-zero")
+        del proof["ready"]
+        proof["guest"]["details"]["session_zero"] = True
+        proof["offline_service"]["guest_account"] = "system-session0"
+        result = verify_guest.assess(proof)
+        self.assertEqual(result["result"], "FAIL")
+        self.assertEqual([k for k, v in result["checks"].items() if not v], ["interactive_desktop_install"])
+        for key, value in (("custom_destination", True), ("custom_destination", 0), ("ui_attempted", False),
+                           ("ui_attempted", 1), ("session_zero", 0)):
+            changed, _ = complete_fixture(True)
+            changed["guest"]["details"][key] = value
+            result = verify_guest.assess(changed)
+            self.assertFalse(result["checks"]["interactive_desktop_install"])
+            self.assertEqual(result["result"], "FAIL")
+
+    def test_bound_diagnostics_can_explain_failed_tests_without_granting_credit(self):
+        for desktop, mode in ((True, []), (False, ["--headless"]), (False, ["--service-only"])):
+            proof = diagnostics_fixture(desktop)
+            code, report = review_fixture(proof, *mode)
+            self.assertEqual(code, 1)
+            self.assertEqual(report["result"], "PARTIAL" if "--service-only" in mode else "FAIL")
+            self.assertTrue(report["portable_diagnostics_bound"])
+            self.assertEqual(report["portable_diagnostics"], proof["unit_suite"]["portable_diagnostics"])
+            self.assertNotIn("ValueError", json.dumps(report))
+            # A later UI error can prevent the guest's final check. The two
+            # independent, successful unit-stage offline checks still bind.
+            del proof["guest"]["checks"]["offline_at_end"]
+            self.assertIsNotNone(verify_guest.bound_ownership_flags(proof))
+
+    def test_unbound_failure_diagnostics_are_never_exported(self):
+        proof = diagnostics_fixture(False)
+        bad = {
+            "units_requested": False, "input_read_only": False, "network": "Enable", "entry": "logon",
+            "guest.details.session_zero": False, "guest.details.custom_destination": False,
+            "guest.details.unit_exit": 0, "guest.checks.unit_suite": True, "guest.checks.hash_unit.zip": False,
+            "guest.checks.hash_guest_tests.py": False, "guest.checks.installed_runtime": False,
+            "guest.checks.offline_at_start": False, "guest.checks.offline_at_end": False,
+            "offline_service.guest_account": "wdag-interactive", "offline_service.nonce_sha256": "1" * 64,
+            "guest.nonce_sha256": "2" * 64, "unit_suite.nonce_sha256": "3" * 64,
+            "artifacts.guest_tests.py": "invalid", "artifacts.unit.zip": "4" * 64,
+            "unit_suite.account": "WDAGUtilityAccount", "unit_suite.unit_sha256": "5" * 64,
+            "unit_suite.worker_exit": False, "unit_suite.worker_error": {"line": 1}, "unit_suite.stage": "worker",
+            "unit_suite.checks.offline_at_end": False, "unit_suite.checks.offline_at_start": False,
+            "unit_suite.checks.suite_complete": False, "unit_suite.checks.runtime_and_source": False,
+            "unit_suite.passed": True, "unit_suite.full_pass": True, "unit_suite.result": "PASS",
+            "unit_summary.errors": 0, "unit_summary.result": "PASS",
+        }
+        for name, value in bad.items():
+            with self.subTest(name=name):
+                changed = deepcopy(proof)
+                branch, key = changed, name
+                while key not in branch and "." in key:
+                    parent, key = key.split(".", 1)
+                    branch = branch[parent]
+                branch[key] = value
+                code, report = review_fixture(changed, "--service-only")
+                self.assertEqual(code, 1)
+                self.assertFalse(report["portable_diagnostics_bound"])
+                self.assertNotIn("portable_diagnostics", report)
+        desktop = diagnostics_fixture(True)
+        desktop["ready"]["nonce_sha256"] = "1" * 64
+        self.assertIsNone(verify_guest.bound_ownership_flags(desktop))
+
+    def test_ambiguous_diagnostic_inputs_prevent_positive_result(self):
+        proof = diagnostics_fixture(False, errors=False)
+        code, report = review_fixture(proof, "--headless")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["result"], "PASS_WITH_SKIPS")
+        self.assertTrue(report["portable_diagnostics_bound"])
+        proof["artifacts"]["guest_tests.py"] = proof["artifacts"]["unit.zip"]
+        code, report = review_fixture(proof, "--headless")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["result"], "FAIL")
+        self.assertFalse(report["portable_diagnostics_bound"])
+        self.assertNotIn("portable_diagnostics", report)
+
+    def test_legacy_service_failure_receipt_keeps_only_service_credit(self):
+        proof = diagnostics_fixture(False)
+        for key in ("entry", "payload", "core_result", "unit_summary"):
+            del proof[key]
+        del proof["artifacts"]["guest_payload.py"]
+        del proof["offline_service"]["checks"]["fresh_library_launch_policy"]
+        del proof["guest"]["checks"]["offline_at_end"]
+        del proof["unit_suite"]["portable_diagnostics"]
+        proof["stages"] = ["offline-service", "unit-suite"]
+        code, report = review_fixture(proof, "--service-only")
+        self.assertEqual((code, report["result"], report["service_result"]), (1, "PARTIAL", "PASS"))
+        self.assertEqual(report["unit_result"], "FAIL")
+        self.assertEqual(report["unit_counts"]["error_count"], 3)
+        self.assertEqual(report["post_service_network_observation"], "following_unit_phase")
+        self.assertNotIn("portable_diagnostics_bound", report)
+        self.assertNotIn("portable_diagnostics", report)
+
     def test_headless_and_desktop_outcomes_never_mix_or_upgrade_skips(self):
         for desktop in (False, True):
             for skipped in (None, False, True):

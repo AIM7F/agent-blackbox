@@ -1,0 +1,30 @@
+{
+  "started": "2026-12-26T21:26:17.492Z",
+  "checks": [
+    "clean-offline-library-and-sandbox",
+    "choose-folder-start-first-save-exclusions",
+    "pause-resume-watch-manual-save",
+    "diff-cancel-confirm-selective-restore-backup",
+    "new-copy-preview-cancel-confirm-and-replay-refusal",
+    "add-time-stamped-event",
+    "recovery-preview-copy-export-no-overwrite",
+    "handoff-exact-preview-cancel-and-folder-isolation",
+    "target-preview-without-agent-launch",
+    "agent-launch-guard-disclosure",
+    "switch-language-tray-and-separate-empty-profile",
+    "second-project-isolated-until-explicit-transfer",
+    "archive-and-return",
+    "close-to-tray-normal-quit-reopen-library"
+  ],
+  "verified": true,
+  "startup": "not modified",
+  "substitutions": [
+    "native chooser selections",
+    "clipboard sink"
+  ],
+  "liveProvider": false,
+  "build": "development",
+  "firstSaveMs": 3726,
+  "primaryActions": 3,
+  "finished": "2026-12-26T21:26:30.431Z"
+}

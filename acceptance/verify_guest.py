@@ -152,6 +152,13 @@ def ownership_flags(unit):
     return {key: raw[key] for key in sorted(fields)}
 
 
+def guest_identity(proof, core, details):
+    system = proof.get("session") == "guest-local-system"
+    return (proof.get("session") in ("guest-local-system", "guest-desktop")
+            and details.get("session_zero") is system
+            and core.get("guest_account") == ("system-session0" if system else "wdag-interactive"))
+
+
 def unit_checks(proof, nonce, system, files, outcomes, details):
     unit = proof.get("unit_suite") or {}
     modules = unit.get("modules") or {}
@@ -202,6 +209,8 @@ def assess(proof, *, require_units=False):
     if system:
         scope += (" Guest LocalSystem in Session 0 cannot establish ordinary user permissions, "
                   "default install location or interactive UX.")
+    else:
+        scope += " Desktop login alone does not demonstrate a non-elevated token."
     checks = {
         "host_report_completed": host_completed(proof),
         "dedicated_folders": (
@@ -214,10 +223,12 @@ def assess(proof, *, require_units=False):
             and len({files[k] for k in ARTIFACTS}) == len(ARTIFACTS)
         ),
         "same_run_marker": digest(nonce) and core.get("nonce_sha256") == nonce,
-        "same_guest_identity": (
-            proof.get("session") in ("guest-local-system", "guest-desktop")
-            and details.get("session_zero") is system
-            and core.get("guest_account") == ("system-session0" if system else "wdag-interactive")
+        "same_guest_identity": guest_identity(proof, core, details),
+        # This check is deliberately outside the headless/service-only subset.
+        "interactive_desktop_install": (
+            proof.get("session") == "guest-desktop" and proof.get("entry") in ("logon", "existing-login")
+            and details.get("session_zero") is False and details.get("custom_destination") is False
+            and details.get("ui_attempted") is True and core.get("guest_account") == "wdag-interactive"
         ),
         "time_order": ordered(proof, core),
         "guest_completed": (
@@ -289,6 +300,45 @@ def unit_breakdown(unit):
                                 ("failures", "failure_count")))):
         return None
     return {k: unit[k] for k in values}
+
+
+def bound_ownership_flags(proof):
+    """A completed worker can report genuine test errors. Do not require a passing suite."""
+    unit = proof.get("unit_suite") or {}
+    guest = proof.get("guest") or {}
+    details, outcomes = guest.get("details") or {}, guest.get("checks") or {}
+    files = proof.get("artifacts") or {}
+    core = proof.get("offline_service") or {}
+    system = proof.get("session") == "guest-local-system"
+    nonce = guest.get("nonce_sha256")
+    counts = unit_breakdown(unit)
+    if not (
+        counts and proof.get("units_requested") is True and "entry" in proof and entry_matches(proof)
+        and guest_identity(proof, core, details) and details.get("custom_destination") is system
+        and core.get("schema") == "agent-blackbox.guest.v1" and core.get("nonce_sha256") == nonce
+        and proof.get("network") == "Disable" and proof.get("input_read_only") is True
+        and outcomes.get("offline_at_start") is True
+        and ("offline_at_end" not in outcomes or outcomes["offline_at_end"] is True)
+        and unit_checks(proof, nonce, system, files, outcomes, details)["unit_inputs_and_account_match"]
+        and files["guest_tests.py"] != files["unit.zip"]
+        and all(outcomes.get(k) is True for k in ("hash_guest_tests.py", "hash_unit.zip", "installed_runtime"))
+        and success(unit.get("worker_exit")) and unit.get("stage") == "finished" and not unit.get("worker_error")
+    ):
+        return None
+    # guest_tests.py exits 1 for assertion failures or errors after the worker
+    # successfully returned its counts and both of its own offline checks.
+    passed = not (counts["error_count"] or counts["failure_count"])
+    result = ("PASS_WITH_SKIPS" if counts["skip_count"] else "PASS") if passed else "FAIL"
+    summary = proof.get("unit_summary") or {}
+    if not (
+        number(details.get("unit_exit")) and details["unit_exit"] == (0 if passed else 1)
+        and outcomes.get("unit_suite") is passed and unit.get("passed") is passed
+        and unit.get("full_pass") is (result == "PASS") and unit.get("result") == result
+        and summary.get("result") == result
+        and all(number(summary.get(k)) and summary[k] == counts[v] for k, v in UNIT_TOTALS.items())
+    ):
+        return None
+    return ownership_flags(unit)
 
 
 def matching_history(proof, service):
@@ -515,15 +565,15 @@ def main():
         if failures:
             report["payload_failures"] = failures
         units = proof.get("unit_suite") or {}
-        if ("portable_diagnostics" in units and unit_breakdown(units) is not None
-                and digest(units.get("unit_sha256"))
-                and units["unit_sha256"] == (proof.get("artifacts") or {}).get("unit.zip")
-                and digest(units.get("nonce_sha256"))
-                and units["nonce_sha256"] == (proof.get("guest") or {}).get("nonce_sha256")):
-            flags = ownership_flags(units)
-            if flags is None:
+        if "portable_diagnostics" in units:
+            if ownership_flags(units) is None:
                 raise ValueError
-            report["portable_diagnostics"] = flags
+            observed = bound_ownership_flags(proof)
+            report["portable_diagnostics_bound"] = observed is not None
+            if observed is not None:
+                report["portable_diagnostics"] = observed
+            elif report["result"] in ("PASS", "PASS_WITH_SKIPS"):
+                report["result"] = "FAIL"
         report["evidence_sha256"] = fingerprint
     except (AttributeError, KeyError, OSError, OverflowError, RecursionError, TypeError, ValueError):
         print("Unsupported or unreadable Sandbox receipt.", file=sys.stderr)

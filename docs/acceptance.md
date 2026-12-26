@@ -11,6 +11,7 @@ python -I -B acceptance/verify_protocol.py
 python -I -B -X utf8 acceptance/test_protocol_boundaries.py
 python -I -B acceptance/verify_soak.py --self-test
 python -I -B acceptance/verify_published_live.py --self-test
+python -I -B acceptance/verify_published_live.py --current --self-test
 python -I -B acceptance/verify_delivery.py --self-test
 python -I -B scripts/handbook.py
 npm run ui
