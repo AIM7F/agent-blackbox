@@ -29,7 +29,7 @@ function NewProject({ path, onPath, onClose }: {
   const fallback: Profile = { id: 'codex', label: 'Codex CLI', profile: null }
   const recommended = state.profiles.find(p => !p.profile && agentAvailable(state, p.id)) ?? state.profiles[0] ?? fallback
   const chosen = state.profiles.find(p => profileKey(p) === agentKey) ?? recommended
-  const found = state.agents.some(a => a.available)
+  const found = state.agents.some(a => a.available) || state.profiles.some(p => p.profile)
   const start = () => op.run(async () => {
     const project = await api.protect({ root: path, agent: chosen.id, profile: chosen.profile, profile_label: chosen.label })
     await refresh()
@@ -70,7 +70,8 @@ function NewProject({ path, onPath, onClose }: {
         </option>)}
       </Select>
       <span className="hint">{chosen.id === 'antigravity'
-        ? t('Antigravity CLI 和 Gemini CLI 是两个独立工具。当前只支持保护文件与交接摘要，不读取原会话。', 'Antigravity CLI is separate from Gemini CLI. File protection and context handoff are available. Native sessions are not read.')
+        ? t('反重力命令行工具 Antigravity CLI（agy）支持协作与摘要交接，暂不读取或恢复原会话。它与桌面编辑器、Gemini CLI 分开安装。',
+          'Antigravity CLI (agy) supports team runs and summary handoffs. It is separate from the desktop editor and Gemini CLI. Blackbox cannot read or resume its past sessions.')
         : t('独立账号可先在设置中添加，再选择对应环境。', 'For a separate account, add its environment in Settings first.')}</span>
     </label> : <Alert tone="plain">
       {t('本机暂未检测到编程代理，文件保护仍可正常使用。', 'No coding agents were detected. File protection is still available.')}

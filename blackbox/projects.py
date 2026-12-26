@@ -14,11 +14,12 @@ from .messages import code_for, message
 from .observer import DirectoryObserver
 from .privacy import is_sensitive_path, redact
 from .storage import Registry, dump, fresh_id, local_folder, overlaps, utc
-from .vault import Vault
+from .vault import RescueVault, Vault
 from .vault_paths import path_key
 
 AGENTS = ("codex", "claude", "gemini", "antigravity")
 FIELDS = ("goal", "constraints", "architecture", "notes", "next_steps")
+_UNCLAIMED = "unclaimed_project/"
 
 
 def checked_text(value, limit=16000, *, required=False) -> str:
@@ -120,10 +121,10 @@ class Projects:
                     self._last_errors[key] = time.monotonic() + 8
                     code = code_for(exc)
                     if code not in {"pending_recovery", "root_changed", "storage", "storage_full",
-                                    "profile_changed", "project_overlap"}:
+                                    "profile_changed", "project_overlap", "overlap"}:
                         code = "protection"
                     try:
-                        if code == "project_overlap":
+                        if code in {"project_overlap", "overlap"}:
                             self.db.execute("UPDATE projects SET error=?,active=0 WHERE id=?", (code, key))
                         else:
                             self.db.execute("UPDATE projects SET error=? WHERE id=?", (code, key))
@@ -151,6 +152,23 @@ class Projects:
         if agent not in AGENTS or (agent == "antigravity" and profile is not None):
             raise ValueError("invalid_profile")
         if profile is None:
+            # The process default can change between launches. Never let a new
+            # selection of Default implicitly authorize a registered account.
+            # Keep listings and explicitly selected named profiles available.
+            named = self.db.rows(
+                "SELECT p.identity,b.device,b.folder_number FROM profiles p "
+                "LEFT JOIN profile_bindings b ON p.agent=b.agent AND p.identity=b.identity "
+                "WHERE p.agent=?", (agent,))
+            if named:
+                home = adapters.profile_home(agent)
+                name = identity(home)
+                if any(item["identity"] == name for item in named):
+                    raise ValueError("default_profile_alias")
+                config = home / ".gemini" if agent == "gemini" else home
+                current = folder_identity(config)
+                if current != ("", "") and any(
+                        (item["device"], item["folder_number"]) == current for item in named):
+                    raise ValueError("default_profile_alias")
             return {"id": agent, "profile": None, "label": "Default"}
         name = identity(local_folder(profile))
         found = self.db.rows(
@@ -198,10 +216,52 @@ class Projects:
             raise ValueError("profile_used")
         self.db.execute("DELETE FROM profiles WHERE agent=? AND folder=?", (agent, profile))
 
+    def _registered_roots(self, candidate: Path | None = None):
+        # Unmarked rows, including legacy and archived projects, always reserve
+        # their scope. A zero cached count alone never establishes an empty vault.
+        selected = _scope_parts(candidate) if candidate else ()
+        for row in self.db.rows(
+            "SELECT p.id,p.root,p.root_key,p.root_device,p.root_number,"
+            "(p.active=0 AND p.snapshots=0 AND p.latest IS NULL AND p.last_saved IS NULL "
+            "AND m.value='true') AS unclaimed FROM projects p "
+            "LEFT JOIN meta m ON m.name=? || p.id", (_UNCLAIMED,)
+        ):
+            if row["unclaimed"]:
+                if not candidate:
+                    continue
+                existing = _scope_parts(Path(row["root"]))
+                common = min(len(selected), len(existing))
+                if selected == existing or selected[:common] != existing[:common]:
+                    continue
+                # Recheck only a conflicting provisional registration on add or
+                # retry. Never open its checkout or create a missing history.
+                try:
+                    history = RescueVault(self.project_dir(row["id"]) / "history", row["root_key"],
+                                          row["root_device"], row["root_number"])
+                    if not history.history(1):
+                        continue
+                except (OSError, ValueError, sqlite3.Error):
+                    pass  # Unavailable or unknown history must retain its scope.
+            yield row
+
+    def _check_location(self, folder: Path):
+        if overlaps(folder, self.data):
+            raise ValueError("overlap")
+        for registered in self.profiles():
+            if overlaps(folder, config_directory(registered["id"], registered["profile"])):
+                raise ValueError("overlap")
+
     def root(self, row) -> Path:
         # Include archived/offline projects. Never touch their folders to check
         # ownership. This gate also covers dispatch and resuming old workspaces.
-        _separate_projects(Path(row["root"]), self.db.rows("SELECT DISTINCT root FROM projects"))
+        retry = self.db.setting(_UNCLAIMED + row["id"], False)
+        folder = Path(row["root"])
+        _separate_projects(folder, self._registered_roots(folder if retry else None), adding=retry)
+        # After a restart another provider's default profile can be located
+        # inside an existing checkout. Check it even before reusing a vault.
+        self._check_location(folder)
+        if retry:
+            self.profile(row, preview=True)
         try:
             root = local_folder(row["root"], project=True)
             info = root.stat()
@@ -268,30 +328,41 @@ class Projects:
     def protect(self, root, agent="codex", profile=None, goal="", profile_label=None):
         folder = local_folder(root, project=True)
         selected = self.resolve_profile(agent, profile)
-        if overlaps(folder, self.data):
-            raise ValueError("overlap")
-        for registered in self.profiles():
-            config = config_directory(registered["id"], registered["profile"])
-            if overlaps(folder, config):
-                raise ValueError("overlap")
-        home = adapters.profile_home(agent, Path(profile) if profile else None)
+        self._check_location(folder)
+        home = adapters.profile_home(agent, Path(selected["profile"]) if selected["profile"] else None)
         binding = (identity(folder), agent, identity(home))
-        found = self.db.rows("SELECT id FROM projects WHERE root_key=? AND agent=? AND profile_key=?", binding)
-        if found:
-            key = found[0]["id"]
-            self.activate(key)
-            return key
+        account = folder_identity(config_directory(agent, selected["profile"]))
+        existing = self.db.rows(
+            "SELECT p.id,p.profile,p.profile_key,b.device,b.folder_number FROM projects p "
+            "LEFT JOIN project_bindings b ON p.id=b.project WHERE p.root_key=? AND p.agent=?", binding[:2])
+        match = next((item for item in existing if item["profile_key"] == binding[2]), None)
+        if match:
+            key = match["id"]
+            with self.lock(key):
+                previous = self.db.project(key)
+                if previous["profile"] != selected["profile"]:
+                    raise ValueError("project_profile_alias")
+                if previous["archived"]:
+                    raise ValueError("project_archived")
+                if not previous["active"] and previous["log_path"]:
+                    raise ValueError("project_session_paused")
+                self.activate(key)
+                return key
+        # A selector reused for a different home, or the same account folder
+        # under a new name, must not create two indistinguishable histories.
+        if any(item["profile"] == selected["profile"] or
+               (account != ("", "") and (item["device"], item["folder_number"]) == account)
+               for item in existing):
+            raise ValueError("project_profile_alias")
         key = fresh_id()
         fields = {field: "" for field in FIELDS}
         fields["goal"] = checked_text(goal)
         info = folder.stat()
-        account = folder_identity(config_directory(agent, selected["profile"]))
         with self.lock(key):
             with self.db.transaction() as conn:
                 # Serialize the scope check with registration. No observer, vault
                 # or snapshot is created when the user selects a nested project.
-                roots = conn.execute("SELECT DISTINCT root FROM projects").fetchall()
-                _separate_projects(folder, roots, adding=True)
+                _separate_projects(folder, self._registered_roots(folder), adding=True)
                 conn.execute(
                     "INSERT INTO projects(id,root,root_key,root_device,root_number,agent,profile,profile_key,"
                     "profile_label,active,created,fields) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)",
@@ -306,10 +377,27 @@ class Projects:
                 self.capture(self.db.project(key), "initial", force=True)
             except Exception as exc:
                 self._stop_observing(key)
-                code = "storage_full" if code_for(exc) == "storage_full" else "protection"
-                self.db.execute("UPDATE projects SET error=?,active=0 WHERE id=?", (code, key))
+                self._failed_initial_capture(key, exc)
                 raise
         return key
+
+    def _failed_initial_capture(self, key, exc):
+        # A sync failure can occur *after* the snapshot transaction committed.
+        # Only an opened, still verifiable and empty vault may yield its scope.
+        empty = False
+        if vault := self._vaults.get(key):
+            try:
+                status = vault.status()
+                empty = (status["snapshots"] == 0 and status["latest"] is None
+                         and not status["pending_recovery"])
+            except Exception:
+                pass  # Preserve the capture error and keep the registration reserved.
+        code = "storage_full" if code_for(exc) == "storage_full" else "protection"
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE projects SET error=?,active=0 WHERE id=?", (code, key))
+            if empty:
+                conn.execute("INSERT INTO meta(name,value) VALUES (?,'true') ON CONFLICT(name) "
+                             "DO UPDATE SET value='true'", (_UNCLAIMED + key,))
 
     def set_fields(self, row, changes):
         if not isinstance(changes, dict) or not set(changes).issubset(FIELDS):
@@ -351,12 +439,25 @@ class Projects:
         )
 
     def capture(self, row, reason: str, force=False):
-        vault = self.vault(row)
-        if vault.status()["pending_recovery"]:
-            raise ValueError("pending_recovery")
-        snapshot = vault.capture(reason, force=force)
-        self.sync(row)
-        return snapshot
+        marker = _UNCLAIMED + row["id"]
+        retry = self.db.setting(marker, False)
+        if retry:
+            # Reserve before writing, including manual captures of paused rows.
+            # Concurrent registrations use the same registry transaction lock.
+            with self.db.transaction() as conn:
+                self.root(row)
+                conn.execute("UPDATE meta SET value='false' WHERE name=?", (marker,))
+        try:
+            vault = self.vault(row)
+            if vault.status()["pending_recovery"]:
+                raise ValueError("pending_recovery")
+            snapshot = vault.capture(reason, force=force)
+            self.sync(row)
+            return snapshot
+        except Exception as exc:
+            if retry:
+                self._failed_initial_capture(row["id"], exc)
+            raise
 
     def _refresh_session(self, row):
         stamp = None
