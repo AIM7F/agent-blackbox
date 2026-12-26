@@ -1,7 +1,7 @@
 'use strict'
 
 // Opt-in Windows x64 acceptance for a newly extracted, independently verified ZIP.
-// node acceptance/portable_desktop.cjs --root "<D-drive folder>\Agent Blackbox" --sha256 <exe SHA-256> --tree-sha256 <tree SHA-256> [--soak-seconds 5400 | --first-use]
+// node acceptance/portable_desktop.cjs --root "<D-drive folder>\Agent Blackbox" --sha256 <exe SHA-256> --tree-sha256 <tree SHA-256> [--soak-seconds 5400 | --first-use | --multi-project]
 // The caller verifies the archive and its manifest before extraction. This check
 // verifies every app file before launches and after quitting. It writes only synthetic
 // projects, isolated test state and the portable app's own new UserData.
@@ -319,15 +319,19 @@ async function soak({ seconds, instance, read, projectId, project, data, initial
 async function exercise() {
   const { values } = parseArgs({
     options: { root: { type: 'string' }, sha256: { type: 'string' }, 'tree-sha256': { type: 'string' }, 'soak-seconds': { type: 'string' },
-      'first-use': { type: 'boolean' } },
+      'first-use': { type: 'boolean' }, 'multi-project': { type: 'boolean' } },
     allowPositionals: false, strict: true,
   })
   const requested = values['soak-seconds']
   const firstUse = Boolean(values['first-use'])
-  requireCheck(!firstUse || requested === undefined, 'choose_one_exercise')
+  const multi = Boolean(values['multi-project'])
+  requireCheck([firstUse, multi, requested !== undefined].filter(Boolean).length <= 1, 'choose_one_exercise')
   if (firstUse) {
     report.format = 'agent-blackbox.first-use.v1'
     report.substitutions = ['native folder selection', 'native Markdown selection']
+  } else if (multi) {
+    report.format = 'agent-blackbox.multi-project.v1'
+    report.substitutions = ['native folder selection', 'native JSON save selection', 'native JSON open selection']
   }
   const seconds = requested === undefined ? 0 : Number(requested)
   requireCheck(requested === undefined || (/^[1-9]\d{1,3}$/.test(requested) && seconds >= 60 && seconds <= 7200),
@@ -372,10 +376,19 @@ async function exercise() {
   const env = privateEnvironment(scratch, osEnv)
   const { _electron: electron } = require('playwright')
   const { expect } = require('@playwright/test')
-  const trial = firstUse ? require('./first_use.cjs') : null
-  const fixture = trial?.firstUseSetup(scratch)
-  const project = firstUse ? fixture.project : path.join(scratch, 'Example project')
+  let setup, exerciseSession
   if (firstUse) {
+    const trial = require('./first_use.cjs')
+    setup = trial.firstUseSetup
+    exerciseSession = trial.firstUseSession
+  } else if (multi) {
+    const trial = require('./multi_project.cjs')
+    setup = trial.multiProjectSetup
+    exerciseSession = trial.multiProjectSession
+  }
+  const fixture = setup?.(scratch)
+  const project = fixture ? fixture.project : path.join(scratch, 'Example project')
+  if (fixture) {
     requireCheck(inside(scratch, project), 'unexpected_project_location')
     localDirectory(project)
   } else fs.mkdirSync(project)
@@ -384,7 +397,7 @@ async function exercise() {
   const initial = 'TITLE = "Original title"\n'
   const edited = 'TITLE = "Unwanted revision"\n'
   const kept = 'Keep this separate change.\n'
-  if (!firstUse) {
+  if (!fixture) {
     fs.writeFileSync(source, initial, { flag: 'wx' })
     fs.writeFileSync(other, 'Project notes.\n', { flag: 'wx' })
     fs.writeFileSync(path.join(project, '.env'), 'EXAMPLE=omit_me\n', { flag: 'wx' })
@@ -445,14 +458,15 @@ async function exercise() {
       requireCheck(snapshot.blocked_agents.includes('claude') && snapshot.blocked_agents.includes('antigravity') &&
         snapshot.agents.length >= 4 && snapshot.agents.every(agent => !agent.available), 'nonempty_agent_environment')
 
-      if (firstUse) {
-        requireCheck(snapshot.projects.length === (reopen ? 1 : 0), 'unexpected_first_use_scope')
-        const outcome = await trial.firstUseSession({
+      if (fixture) {
+        const expectedProjects = reopen ? (multi ? 2 : 1) : 0
+        requireCheck(snapshot.projects.length === expectedProjects, 'unexpected_trial_scope')
+        const outcome = await exerciseSession({
           fixture, reopen, instance, page, id, click, read, state, snapshot, expect, requireCheck, mark, poll, report,
         })
-        requireCheck(outcome?.projectId && outcome.initialId, 'missing_first_use_record')
+        requireCheck(outcome?.projectId && outcome.initialId, 'missing_trial_record')
         if (reopen) requireCheck(outcome.projectId === projectId && outcome.initialId === initialId,
-          'different_first_use_record')
+          'different_trial_record')
         projectId = outcome.projectId
         initialId = outcome.initialId
       } else if (!reopen) {
