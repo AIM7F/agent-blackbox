@@ -1,0 +1,371 @@
+"""Read only an existing Windows Sandbox receipt. Never create or control a VM."""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timedelta
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import sys
+
+
+ARTIFACTS = {"setup.exe", "portable.zip", "guest.ps1", "guest_ui.ps1", "guest_offline.py", "binary", "runtime"}
+GUEST_CHECKS = {
+    "offline_at_start", "offline_at_end", "fresh_guest", "installer_finished", "per_user_install",
+    "installed_binary", "installed_runtime", "installed_ui", "offline_core", "uninstaller_present",
+    "installed_ui_closed", "uninstall", "history_retained", "portable_binary", "fresh_portable",
+    "portable_ui", "portable_history", "portable_ownership", "libraries_separate",
+    "hash_setup.exe", "hash_portable.zip", "hash_guest_ui.ps1", "hash_guest_offline.py",
+}
+CORE_CHECKS = {
+    "fresh_fixture", "empty_library", "protect_and_capture", "bad_edit_preview",
+    "selective_restore", "pre_restore_backup", "local_handoff_import", "automatic_capture",
+    "interrupt_owned_service", "restart_and_recover", "watcher_resumed", "clean_reopen",
+    "sqlite_integrity_and_sentinel",
+}
+HEADLESS_CHECKS = {
+    "offline_at_start", "offline_at_end", "fresh_guest", "installer_finished", "per_user_install",
+    "installed_binary", "installed_runtime", "offline_core", "history_seeded", "uninstaller_present",
+    "no_running_ui", "uninstall", "history_retained", "reinstall", "reopened_records", "hash_setup.exe",
+    "hash_portable.zip", "hash_guest_ui.ps1", "hash_guest_offline.py", "hash_guest_records.py",
+}
+UI_CHECKS = {
+    "view_found", "cta_found", "settings_found", "claude_disabled", "antigravity_disabled",
+    "tray_disabled", "close_requested", "closed", "passed",
+}
+LEGACY_MODULES = {
+    "test_adapters", "test_connections", "test_continuity", "test_licenses", "test_portable",
+    "test_privacy", "test_scheduler", "test_service", "test_vault", "test_vault_stress",
+}
+PREVIOUS_MODULES = LEGACY_MODULES | {"test_mixed_lead", "test_session_binding"}
+UNIT_MODULES = PREVIOUS_MODULES | {"test_jobs_evidence", "test_scheduler_finalization"}
+GIT_CASE = "tests.test_vault.ProjectTest.test_git_evidence_staged_worktree_no_config_execution"
+
+
+def digest(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def number(value, minimum=0):
+    return type(value) is int and value >= minimum
+
+
+def success(value):
+    return number(value) and value == 0
+
+
+def flags(row, required):
+    return isinstance(row, dict) and required <= row.keys() and all(v is True for v in row.values())
+
+
+def ui(details, mode):
+    entry = details.get(mode) or {}
+    return (
+        entry.get("stage") == "complete" and entry.get("mode") == mode
+        and entry.get("language") in ("zh", "en") and entry.get("tray_before") in ("On", "Off")
+        and number(entry.get("elapsed_ms"), 1) and success(entry.get("exit_code"))
+        and all(entry.get(k) is True for k in UI_CHECKS)
+    )
+
+
+def ordered(proof, core):
+    timestamps = (proof.get("started"), core.get("started_utc"), core.get("finished_utc"), proof.get("finished"))
+    if not all(isinstance(t, str) for t in timestamps):
+        return False
+    start, before, after, end = [datetime.fromisoformat(t) for t in timestamps]
+    if any(t.utcoffset() is None for t in (start, before, after, end)):
+        return False
+    # Host timestamps have whole-second precision. Allow small guest clock skew.
+    tolerance = timedelta(seconds=3)
+    return start < end and start - tolerance <= before < after <= end + tolerance
+
+
+def unit_checks(proof, nonce, system, files, outcomes, details):
+    unit = proof.get("unit_suite") or {}
+    modules = unit.get("modules") or {}
+    skipped = unit.get("skipped")
+    count = unit.get("tests_run")
+    return {
+        "unit_suite_requested_and_reported": (
+            proof.get("units_requested") is True and success(details.get("unit_exit"))
+            and all(outcomes.get(k) is True for k in ("unit_suite", "hash_guest_tests.py", "hash_unit.zip"))
+            and success(unit.get("worker_exit")) and unit.get("passed") is True
+            and unit.get("stage") == "finished" and not unit.get("worker_error")
+        ),
+        "unit_inputs_and_account_match": (
+            unit.get("account") == ("SYSTEM" if system else "WDAGUtilityAccount")
+            and digest(nonce) and unit.get("nonce_sha256") == nonce
+            and digest(files.get("guest_tests.py")) and digest(files.get("unit.zip"))
+            and unit.get("unit_sha256") == files["unit.zip"]
+            and flags(unit.get("checks"), {"offline_at_start", "offline_at_end", "runtime_and_source",
+                                           "suite_complete"})
+        ),
+        "unit_counts_match": (
+            number(count, 1) and number(unit.get("planned"), 1) and unit["planned"] == count
+            and modules.keys() == UNIT_MODULES and all(number(n, 1) for n in modules.values())
+            and sum(modules.values()) == count and number(unit.get("successful"), 1)
+            and number(unit.get("skip_count")) and unit["successful"] + unit["skip_count"] == count
+        ),
+        "unit_failures_and_errors_absent": (
+            success(unit.get("failure_count")) and success(unit.get("error_count"))
+            and unit.get("errors") == [] and unit.get("failures") == []
+        ),
+        "unit_skips_explicit": (
+            skipped in ([], [GIT_CASE]) and unit.get("skip_count") == len(skipped)
+            and unit.get("full_pass") is (not skipped)
+            and unit.get("result") == ("PASS_WITH_SKIPS" if skipped else "PASS")
+        ),
+    }
+
+
+def assess(proof, *, require_units=False):
+    guest = proof.get("guest") or {}
+    outcomes = guest.get("checks") or {}
+    details = guest.get("details") or {}
+    core = proof.get("offline_service") or {}
+    files = proof.get("artifacts") or {}
+    nonce = guest.get("nonce_sha256")
+    system = proof.get("session") == "guest-local-system"
+    scope = "Reported Sandbox evidence only. Excludes OS reboot, power loss and live providers."
+    if system:
+        scope += (" Guest LocalSystem in Session 0 cannot establish ordinary user permissions, "
+                  "default install location or interactive UX.")
+    checks = {
+        "host_report_completed": proof.get("result") == "PASS" and not proof.get("error"),
+        "dedicated_folders": (
+            proof.get("input_read_only") is True and proof.get("output") == "separate new directory"
+        ),
+        "offline_configuration": proof.get("network") == "Disable",
+        "guest_disposed": proof.get("stopped") is True,
+        "artifact_digests": (
+            ARTIFACTS <= files.keys() and all(digest(files[k]) for k in ARTIFACTS)
+            and len({files[k] for k in ARTIFACTS}) == len(ARTIFACTS)
+        ),
+        "same_run_marker": digest(nonce) and core.get("nonce_sha256") == nonce,
+        "same_guest_identity": (
+            proof.get("session") in ("guest-local-system", "guest-desktop")
+            and details.get("session_zero") is system
+            and core.get("guest_account") == ("system-session0" if system else "wdag-interactive")
+        ),
+        "time_order": ordered(proof, core),
+        "guest_completed": (
+            guest.get("result") == "PASS" and guest.get("stage") == "finished"
+            and not details.get("error_type") and number(details.get("os_build"), 1)
+        ),
+        "guest_checks_present_and_passed": flags(outcomes, GUEST_CHECKS),
+        "offline_at_both_boundaries": all(
+            outcomes.get(k) is True for k in ("offline_at_start", "offline_at_end")
+        ),
+        "installed_runtime_checked": all(
+            outcomes.get(k) is True for k in ("fresh_guest", "installer_finished", "per_user_install",
+                                              "installed_binary", "installed_runtime", "hash_setup.exe",
+                                              "hash_guest_offline.py")
+        ) and success(details.get("setup_exit")),
+        "uninstall_and_retained_history": all(
+            outcomes.get(k) is True for k in ("uninstaller_present", "installed_ui_closed", "uninstall",
+                                              "history_retained")
+        ) and success(details.get("uninstall_exit")),
+        "portable_library_separate": all(
+            outcomes.get(k) is True for k in ("hash_portable.zip", "portable_binary", "fresh_portable",
+                                              "portable_history", "portable_ownership", "libraries_separate")
+        ),
+        "installed_ui_controls_and_exit": ui(details, "installed"),
+        "portable_ui_controls_and_exit": ui(details, "portable"),
+        "exit_codes": all(success(details.get(k)) for k in ("setup_exit", "core_exit", "uninstall_exit")),
+        "service_completed": (
+            core.get("schema") == "agent-blackbox.guest.v1" and core.get("result") == "PASS"
+            and core.get("passed") is True and not core.get("failure_step") and not core.get("exception_type")
+            and success(core.get("provider_launches_requested")) and success(details.get("core_exit"))
+            and outcomes.get("offline_core") is True
+        ),
+        "service_checks_present_and_passed": flags(core.get("checks"), CORE_CHECKS),
+        "sqlite_and_content_blocks_inspected": (
+            number(core.get("sqlite_databases_checked"), 3) and number(core.get("blocks_inflated"), 3)
+        ),
+    }
+    include_units = (require_units or proof.get("units_requested") is True or "unit_suite" in proof
+                     or "unit.zip" in files or "unit_suite" in outcomes)
+    if include_units:
+        checks.update(unit_checks(proof, nonce, system, files, outcomes, details))
+    report = {
+        "schema": "agent-blackbox.guest-verification.v1",
+        "result": "PASS" if all(checks.values()) else "FAIL",
+        "checks": checks,
+        "scope": scope,
+    }
+    if include_units and report["result"] == "PASS":
+        unit = proof["unit_suite"]
+        report["unit_counts"] = {k: unit[k] for k in ("planned", "tests_run", "successful", "skip_count")}
+        if unit["skipped"]:
+            report["result"] = "PASS_WITH_SKIPS"
+            report["scope"] += " One Git-dependent test was skipped."
+    return report
+
+
+def unit_breakdown(unit):
+    """Allow explicit failure counts, without printing any test names or exception messages."""
+    modules = unit.get("modules") or {}
+    values = ("planned", "tests_run", "successful", "failure_count", "error_count", "skip_count")
+    if (not all(number(unit.get(k)) for k in values)
+            or modules.keys() not in (UNIT_MODULES, PREVIOUS_MODULES, LEGACY_MODULES)
+            or not all(number(n, 1) for n in modules.values())
+            or not unit["planned"] == unit["tests_run"] == sum(modules.values())
+            or unit["tests_run"] != sum(unit[k] for k in values[2:])
+            or unit["skipped"] not in ([], [GIT_CASE])
+            or any(not isinstance(unit[k], list) or len(unit[k]) != unit[n]
+                   for k, n in (("skipped", "skip_count"), ("errors", "error_count"),
+                                ("failures", "failure_count")))):
+        return None
+    return {k: unit[k] for k in values}
+
+
+def matching_history(proof, service):
+    history = proof.get("history") or {}
+    seed, reopened = history.get("seed") or {}, history.get("reopen") or {}
+    nonce = service.get("nonce_sha256")
+    if not digest(nonce) or not digest(seed.get("binding")) or seed.get("binding") != reopened.get("binding"):
+        return False
+    for expected, item in (("seed", seed), ("reopen", reopened)):
+        if (item.get("phase") != expected or item.get("nonce_sha256") != nonce
+                or item.get("verified") is not True or not number(item.get("versions"), 2)):
+            return False
+    times = [datetime.fromisoformat(t) for t in (service["finished_utc"], seed["at"], reopened["at"],
+                                                 proof["finished"])]
+    return (all(t.utcoffset() is not None for t in times)
+            and times[0] <= times[1] < times[2] <= times[3] + timedelta(seconds=3)
+            and reopened["versions"] >= seed["versions"])
+
+
+def assess_service(proof, *, headless=False):
+    """Verify a narrower claim without assigning any UI or overall unit-suite credit."""
+    full = assess(proof)
+    strict = full["checks"]
+    guest = proof.get("guest") or {}
+    details = guest.get("details") or {}
+    outcomes = guest.get("checks") or {}
+    service = proof.get("offline_service") or {}
+    units = proof.get("unit_suite") or {}
+    files = proof.get("artifacts") or {}
+    stages = proof.get("stages") or []
+    counts = unit_breakdown(units) if units else None
+    # A later phase can establish a second offline observation for the service
+    # only. Never use this substitute for whole-guest end-of-run verification.
+    later_observation = (
+        proof.get("units_requested") is True and strict.get("unit_inputs_and_account_match") is True
+        and success(units.get("worker_exit")) and units.get("stage") == "finished" and counts is not None
+        and outcomes.get("hash_guest_tests.py") is True and outcomes.get("hash_unit.zip") is True
+        and "offline-service" in stages and "unit-suite" in stages
+        and stages.index("offline-service") < stages.index("unit-suite")
+    )
+    end = outcomes.get("offline_at_end") is True
+    checks = {k: strict[k] for k in (
+        "dedicated_folders", "offline_configuration", "guest_disposed", "artifact_digests",
+        "same_run_marker", "same_guest_identity", "time_order", "installed_runtime_checked",
+        "service_completed", "service_checks_present_and_passed", "sqlite_and_content_blocks_inspected",
+    )}
+    checks.update({
+        "guest_local_system_custom_install": (
+            proof.get("session") == "guest-local-system" and details.get("custom_destination") is True
+            and number(details.get("os_build"), 1)
+        ),
+        "offline_before_service": outcomes.get("offline_at_start") is True,
+        "offline_observed_after_service": end or later_observation,
+    })
+    service_passed = all(checks.values())
+    if headless:
+        checks.update({
+            "headless_run_finished": strict["host_report_completed"] and strict["guest_completed"],
+            "no_ui_claims": (
+                details.get("ui_attempted") is False and "installed" not in details and "portable" not in details
+                and not {"installed_ui", "portable_ui", "installed_ui_closed"}.intersection(outcomes)
+            ),
+            "records_script_digest": digest(files.get("guest_records.py")),
+            "same_history_across_reinstall": matching_history(proof, service),
+            "all_headless_checks": flags(outcomes, HEADLESS_CHECKS),
+            "guest_final_offline_check": end,
+            "lifecycle_exit_codes": all(success(details.get(k)) for k in (
+                "setup_exit", "core_exit", "seed_exit", "uninstall_exit", "reinstall_exit", "reopen_exit"
+            )),
+        })
+        if proof.get("units_requested") or units or "unit.zip" in files:
+            checks.update({k: v for k, v in strict.items() if k.startswith("unit_")})
+    result = "PASS" if all(checks.values()) else "FAIL"
+    if result == "PASS" and not headless:
+        result = "PARTIAL"
+    if result == "PASS" and counts and counts["skip_count"]:
+        result = "PASS_WITH_SKIPS"
+    report = {
+        "schema": "agent-blackbox.guest-headless-verification.v1",
+        "mode": "headless-install-lifecycle" if headless else "service-only",
+        "result": result,
+        "original_guest_result": proof.get("result") if proof.get("result") in ("PASS", "FAIL") else "INCOMPLETE",
+        "service_result": "PASS" if service_passed else "FAIL",
+        "strict_gui_result": full["result"],
+        "checks": checks,
+        "post_service_network_observation": (
+            "guest_final" if end else "following_unit_phase" if later_observation else "absent"
+        ),
+        "scope": ("Guest LocalSystem, Session 0, explicit destination. No ordinary user, default path, "
+                  "interactive desktop, portable UI, first-use, reboot, power loss or live agent claim."),
+    }
+    if service_passed:
+        report["core"] = {"required_checks": len(CORE_CHECKS), "databases": service["sqlite_databases_checked"],
+                          "inflated_blocks": service["blocks_inflated"]}
+    if headless and checks["same_history_across_reinstall"]:
+        report["history_versions"] = {phase: proof["history"][phase]["versions"] for phase in ("seed", "reopen")}
+    if counts:
+        report["unit_counts"] = counts
+        report["unit_result"] = (units["result"] if units.get("result") in ("PASS", "PASS_WITH_SKIPS", "FAIL")
+                                 else "INCOMPLETE")
+    return report
+
+
+def unique(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError
+    return result
+
+
+def invalid_constant(_):
+    raise ValueError
+
+
+def receipt(path, max_bytes):
+    if (path.drive.startswith("\\") or path.is_symlink() or not path.is_file()
+            or path.stat().st_nlink != 1):
+        raise ValueError
+    with path.open("rb") as stream:
+        raw = stream.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError
+    return json.loads(raw, object_pairs_hook=unique, parse_constant=invalid_constant), sha256(raw).hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("receipt", type=Path)
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--require-units", action="store_true", help="require the optional offline unit report")
+    scope.add_argument("--service-only", action="store_true",
+                       help="review partial Session 0 service evidence, never grant an overall pass")
+    scope.add_argument("--headless", action="store_true",
+                       help="require a complete Session 0 install, uninstall and history reopen without UI")
+    args = parser.parse_args()
+    try:
+        proof, fingerprint = receipt(args.receipt, 262144)
+        if args.service_only or args.headless:
+            report = assess_service(proof, headless=args.headless)
+        else:
+            report = assess(proof, require_units=args.require_units)
+        report["evidence_sha256"] = fingerprint
+    except (AttributeError, KeyError, OSError, OverflowError, RecursionError, TypeError, ValueError):
+        print("Unsupported or unreadable Sandbox receipt.", file=sys.stderr)
+        return 2
+    print(json.dumps(report, indent=2))
+    return 0 if report["result"] in {"PASS", "PASS_WITH_SKIPS"} else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
