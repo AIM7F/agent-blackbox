@@ -18,6 +18,18 @@ The runner verifies the pinned CPython 3.13.15 files and compares every installe
 
 Check the receipt nonce and archive hashes. `PASS` requires complete discovery and no skips. `PASS_WITH_SKIPS` permits only the Git-specific test when Git is absent. `FAIL` or `INCOMPLETE`, missing receipts or mismatched hashes leave verification open. Reports contain counts, identifiers and source locations without exception text or console logs. Discard the guest after collecting the report. This suite does not establish real-provider, restart or end-user desktop coverage.
 
+## Ordinary Windows account
+
+Use the separate [non-elevated runner](../acceptance/ordinary_user.py) for the seven portable policy and storage cases plus the isolated staged and unstaged Git test. The sandbox receipts keep their original failures and skips. This second run checks an interactive Windows process with medium integrity, no effective administrator membership, private test folders and an explicitly reviewed Git executable. It does not change the account or access personal repositories. It cannot establish host network isolation or test the GUI.
+
+Run with the tested CPython 3.13 on a local NTFS D drive in a clean test environment. The parent of the new work directory must exist. The Git entry point must be a regular, single-link file. A normal Git for Windows installation may have hard-linked launchers in `cmd`, so check the trusted `bin` launcher separately. Use a reviewed digest for the 12 names in `SOURCES` in the runner. For each name compute SHA-256 with CRLF bytes normalized to LF, then SHA-256 of the sorted UTF-8 lines `name SHA256\n`. Compare the result with a trusted source inventory before executing.
+
+~~~powershell
+python -I -S -B acceptance/ordinary_user.py --work 'D:\BlackboxQA\abx-ordinary-001' --git 'C:\Program Files\Git\bin\git.exe' --source-sha256 '<reviewed-source-digest>'
+~~~
+
+Only a full eight-case pass with fixture cleanup and both Git statuses observed qualifies. No personal identifiers, command output or paths appear in the resulting `report.json`.
+
 ## 中文说明
 
 仅在获准使用的全新 Windows 沙盒中运行。关闭沙盒网络和剪贴板，仅映射只读输入目录和独立的空结果目录。宿主机只调用 `stage_inputs` 准备清单中的 Git 暂存文件。运行前须暂存已审查的改动，并确保安装包内的后端源码与暂存内容一致。切勿在宿主机执行上述访客命令。

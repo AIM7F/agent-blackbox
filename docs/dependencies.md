@@ -59,6 +59,8 @@ The MPL-2.0 entries are Lightning CSS 1.33.0 and its platform packages. Other bu
 
 ## Outstanding release review
 
+See the [Windows distribution review and release checklist](distribution-review.md) · [Windows 分发审核和发布前核对表](distribution-review.md).
+
 1. **Electron and Chromium.** The local HTML credits include FFmpeg, Node.js, V8, SQLite, SwiftShader and DirectX entries. Some FFmpeg terms depend on the compiled features. Identify the exact upstream build and corresponding source, then review required attribution, source availability and replacement conditions before redistribution. A license index cannot establish which optional features were enabled.
 2. **CPython and native libraries.** Review Microsoft Distributable Code terms in the upstream Python notice. Check the embedded DLLs, including Visual C++ runtime components, SQLite and the cryptography libraries, against the actual redistributable package. Hash agreement establishes file identity only.
 3. **Installer.** Review NSIS, its plug-ins and downloaded packaging components separately. The npm license of electron-builder does not cover every generated installer component. Keep a record of versions and upstream evidence for the exact release candidate.

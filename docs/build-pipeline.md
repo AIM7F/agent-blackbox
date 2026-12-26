@@ -1,0 +1,69 @@
+# Windows build and release review · Windows 构建与发布审核
+
+## Build from a clean checkout
+
+Use 64-bit Windows, Git, Node.js 24.19.0 and CPython 3.13.15. Run these commands from the repository root. Build tools download the locked npm dependencies, Electron binaries, NSIS tools and the official embedded Python archive. The packaged application includes its private Python runtime. [Node.js distribution](https://nodejs.org/en/blog/release/v24.19.0) · [Python distribution](https://www.python.org/downloads/release/python-31315/) · [Runtime verification](../scripts/runtime.py)
+
+```powershell
+python acceptance/check_release.py
+python -m unittest discover -s tests -t .
+python acceptance/run.py
+npm ci --no-audit --no-fund
+npm run typecheck
+npm run test:ui
+node --test acceptance/bridge.test.cjs
+npm run ui
+npm run test:desktop
+npm run build
+python acceptance/check_package.py
+npm run portable
+python acceptance/check_package.py --portable --static-only
+python acceptance/run.py --packaged-python release/win-unpacked/resources/runtime/python.exe
+```
+
+The installer is `release/Agent-Blackbox-<version>-x64-Setup.exe`. An extracted source archive also supports `npm ci --no-audit --no-fund` and `npm run build`. The history scan requires a full Git clone. Review all third-party notices, the resulting installer and [acceptance evidence](acceptance.md) before distribution. Test binaries are unsigned unless separately signed by a release maintainer.
+
+[Package verification](../acceptance/check_package.py) runs after building in a clean checkout or from the verified source ZIP. It compares unpacked Python sources to the Git index or the source manifest with CRLF normalization, checks the embedded interpreter against the pinned original ZIP, checks [ASAR](https://github.com/electron/asar#format) entries against the desktop sources and renderer build, and checks Electron code, notices, PE versions and size limits. If the original archive is in another temporary directory, use `--runtime-archive <path-to-python-3.13.15-embed-amd64.zip>`. Only after those checks pass does the verifier start the isolated CLI, request its empty state and confirm clean shutdown in a disposable library. It never launches the installer or an agent. The installer hash and version do not prove that its compressed payload matches the unpacked staging directory. Independently check the installed files in a disposable Windows VM before publishing.
+
+### Source ZIP
+
+To create a reviewed archive, run `python -B scripts/source.py` in a complete Git checkout without tracked changes. The [exporter](../scripts/source.py) runs the release scanner, records the commit and each tracked file's SHA-256, and refuses to overwrite an existing archive. It does not include the Git database, untracked files, dependencies or a working library. Compare the ZIP digest with the trusted release checksums **before** extracting it. A self-contained manifest detects edits but cannot authenticate a third-party archive.
+
+To rebuild without a checkout, extract the archive into a fresh local directory outside other repositories. Keep the manifest in place, change to its directory and run the same dependency installation, build and packaging commands above. Omit the Git history review and source export commands in that copy. A generic hosting-provider ZIP may lack the manifest. Use a full checkout or this project's reviewed source ZIP for portable builds.
+
+### Portable ZIP
+
+[Portable packaging](../scripts/portable.py) produces `release/Agent-Blackbox-<version>-x64-Portable.zip` from the verified staging tree. It accepts a Git checkout with indexed source files or an extracted project source archive carrying the original `SOURCE-MANIFEST.json`. It adds a bilingual readme and a fixed marker at `Agent Blackbox/App/resources/portable.mode`. The final comparison checks every ZIP member against the reviewed file set. No working installation or `UserData` folder is copied. Use `npm run portable -- --runtime-archive <path>` if the verified Python ZIP is elsewhere. The `--static-only` switch skips service startup and does not count as a smoke test.
+
+For a portable release review, extract the whole archive to a new writable location on a private local NTFS drive in a disposable Windows VM. Confirm the app uses `UserData` beside `App`, retains a sample project after a clean restart under the same Windows account and leaves the installed edition's library and login settings alone. Check that another Windows user or an unsafe destination gets a clear warning. Never publish a ZIP of that used folder. Windows and separately installed coding agents can still use the system drive. Keep free space on both the library and project drives. See [storage limits](vault.md#low-disk-space).
+
+### Continuous integration
+
+[Windows verification](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. It checks a complete Git history, verifies agreement among package, lockfile and service versions, runs unit and process-level tests, exercises the UI in Electron, builds Windows x64 and tests the embedded service. These checks use controlled local fixtures. They cannot establish authentication, live multi-agent task completion, actual reboot behavior or macOS/Linux support.
+
+The job requests read access to repository contents. Checkout credentials are discarded, automatic npm caching is disabled and no provider credentials or code-signing secrets are supplied. Do not run CI on a personal machine with active coding-agent accounts. Keep the workflow on disposable GitHub-hosted runners. The pinned official action revisions can be reviewed at [checkout](https://github.com/actions/checkout/tree/3d3c42e5aac5ba805825da76410c181273ba90b1), [setup-python](https://github.com/actions/setup-python/tree/6d4fd22b20465ccc0f7354476588e8df7c9ca0e0), [setup-node](https://github.com/actions/setup-node/tree/8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce) and [upload-artifact](https://github.com/actions/upload-artifact/tree/cf430e030ddbb5b0abf93d22962f4752f3646cd9).
+
+### Prepare a release candidate
+
+1. Obtain the owner's approval for the repository name, license, public scope and exact source revision before any public push or tag. Inspect the complete proposed Git history and index for private files.
+2. On an approved repository, use an existing version tag such as `v0.1.0`. The manual [release workflow](../.github/workflows/release.yml) requires that tag as both the run ref and the confirmation input. A branch, mismatched version or wrong commit fails validation. From a trusted GitHub CLI session, an equivalent dispatch is `gh workflow run release.yml --ref v0.1.0 -f confirm_tag=v0.1.0`.
+3. A successful dispatch stores a seven-day review artifact inside the workflow run, subject to repository access controls. It contains the installer, portable ZIP, tracked-source ZIP, source and embedded-service acceptance reports, `BUILD.json` and `SHA256SUMS`. Review artifacts on public repositories can be accessible to other users. Keep review builds in a private repository until disclosure has been approved.
+4. Match the commit in `BUILD.json` against the approved tag. Verify each SHA-256 after extraction and repeat installation, launch, recovery and uninstallation checks in a disposable Windows VM. Review any unverified acceptance items separately.
+
+The workflows have no Git push, release creation, package publication, signing or provider-login step. Artifact hashes identify one build. Changes to runners, external tools and embedded timestamps may change installer bytes across rebuilds. Public distribution is a separate owner-approved action. [GitHub workflow security](https://docs.github.com/en/actions/reference/security/secure-use)
+
+## 中文说明
+
+在干净的 Windows x64 工程目录中使用 Git、Node.js 24.19.0 和 Python 3.13.15，依次执行上面的构建命令。只需要从源码压缩包生成安装程序时，运行 `npm ci --no-audit --no-fund` 和 `npm run build` 即可。检查完整历史需要包含 `.git` 的完整仓库。构建阶段会下载依赖和工具，安装版内置独立的 Python 运行时。
+
+打包后，`acceptance/check_package.py` 会比对 Git 索引或发行源码清单中的源码、原版 Python 压缩包、界面资源、第三方声明和 Windows 程序版本。若构建时使用了其他临时目录，可通过 `--runtime-archive` 指定原始 Python ZIP 文件。静态检查全部通过后，校验程序才会用临时资料库启动内置后端，检查空白状态、正常退出及数据库完整性。它不会安装软件或启动编程代理。安装程序的版本与摘要无法证明安装后的文件与构建目录相同，发布前仍须在隔离的 Windows 虚拟机中实际安装并核对。
+
+生成独立源码包时，在完整且无待提交修改的 Git 工作区运行 `python -B scripts/source.py`。先对照可信校验表检查源码 ZIP，再解压至其他仓库之外的新目录。保留 `SOURCE-MANIFEST.json` 即可在无 Git 工作区的环境下构建和核验安装版及免安装版。自带清单只用于检测内容变动，不能证明来源可信。执行 `npm run portable` 后，构建目录中会生成 `Agent-Blackbox-<版本>-x64-Portable.zip`。打包脚本只选择已核对的程序文件，另加双语说明和固定标记，逐个核验压缩包内的文件。指定 `--static-only` 会跳过后端启动，不能据此认定实际启动成功。
+
+请在隔离的 Windows 虚拟机中把整个 ZIP 解压到本机 NTFS 磁盘上私有、可写的新文件夹，确认资料库位于与 `App` 同级的 `UserData` 中，使用原 Windows 账号重开程序后工程记录仍在，安装版资料库和登录启动设置保持不变。使用其他账号或测试无法安全写入的目录时，应看到明确提示。用过的免安装文件夹可能含有私人记录，禁止直接打包发布。Windows 和外部代理仍可能占用系统盘。详见[磁盘空间说明](vault.zh-CN.md#磁盘空间不足时)。
+
+提交到 `main` 或创建拉取请求后，Windows 校验流程会扫描完整历史、核对版本、执行源代码与进程测试、检查桌面交互、生成安装程序并测试内置服务。CI 使用受控测试工程。真实账号登录、多代理执行、实际系统重启和其他桌面系统需要单独验收。
+
+首次公开推送或创建公开标签之前，需要项目所有者确认仓库名、许可证、公开范围和准确的源代码版本。准备候选版本时，手动选择已有版本标签，并输入完全一致的标签作为确认。验证通过后，工作流保留七天的审核产物，包括安装程序、免安装 ZIP、源码 ZIP、两份验收报告、构建信息和 SHA-256 校验表。公开仓库的审核产物可能被其他用户下载。批准公开前请保留在私有仓库中。
+
+审核时先确认提交标识与目标标签一致，核对各文件摘要，再用独立 Windows 测试账号验证安装、启动、恢复及卸载。工作流只申请仓库内容读取权限，发布需要所有者另行确认。各次编译所用工具、系统镜像和时间戳可能不同，摘要仅用于核验当次构建。

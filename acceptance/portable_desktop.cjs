@@ -432,7 +432,24 @@ async function exercise() {
 
         if (seconds) {
           report.stage = 'desktop_soak'
+          // Test the normal background path. Only the disposable instance created
+          // above is addressed. Leave the user's foreground application alone.
+          const hidden = await instance.evaluate(({ BrowserWindow }) => {
+            const windows = BrowserWindow.getAllWindows()
+            if (windows.length !== 1) return false
+            windows[0].close()
+            return !windows[0].isDestroyed() && !windows[0].isVisible()
+          })
+          requireCheck(hidden, 'soak_tray_unavailable')
           lastProbe = await soak({ seconds, instance, read, projectId, project, data, initialId })
+          const restored = await instance.evaluate(({ BrowserWindow }) => {
+            const windows = BrowserWindow.getAllWindows()
+            if (windows.length !== 1 || windows[0].isVisible()) return false
+            windows[0].showInactive()
+            return windows[0].isVisible()
+          })
+          requireCheck(restored, 'soak_window_not_restored')
+          mark('tray_background_and_window_return')
           requireCheck(fs.readFileSync(source, 'utf8') === initial &&
             fs.readFileSync(other, 'utf8') === 'Project notes.\n', 'fixture_changed_during_soak')
         }
