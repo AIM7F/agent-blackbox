@@ -128,7 +128,9 @@ def _combine(run: dict) -> None:
 def _history_binding(run: dict) -> str:
     """Identify the exact team and text previously shown, not a new event-log summary."""
     recipients = [(a["id"], a["label"], a["identity"]) for a in run["_agents"]]
-    record = ["history-v1", run["id"], run["_snapshot"], run["goal"], recipients, run["_context"]]
+    contract = [[task[k] for k in ("id", "scope", "acceptance")] for task in run["tasks"]]
+    record = ["history-v2", run["id"], run["_snapshot"], run["goal"], recipients,
+              run["_context"], run["plan"], contract, run.get("_handoff")]
     return sha256(json.dumps(record, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -660,7 +662,7 @@ class Scheduler:
                 raise ValueError("A current protected baseline is required.")
             baseline = self.vault.manifest(snapshot["id"])
             context = redact(context)
-            blueprint = plan(goal, list(baseline), context=context)
+            blueprint = plan(goal, list(baseline), context=context, handoff=handoff)
             run = {
                 "id": fresh_id(), "at": utc(), "goal": goal, "_context": context,
                 "_agents": selected, "_snapshot": snapshot["id"], "_mode": "active", "_handoff": handoff,
@@ -668,8 +670,6 @@ class Scheduler:
                 "_ignore": IgnoreRules(self.root).fingerprint, "_applied": [], "plan": blueprint,
                 "tasks": [], "review": dict(_PENDING), "conflicts": [], "changes": 0,
             }
-            if context:
-                run["_history_approval"] = _history_binding(run)
             reviewer = next((i for i, a in enumerate(selected) if a["id"] == "codex"), 0)
             for index, descriptor in enumerate(roles(blueprint)):
                 choice = reviewer if descriptor["id"] == "review" else index % len(selected)
@@ -681,6 +681,8 @@ class Scheduler:
                     "workspace": None, "files": [], "_changes": {}, "output": "", "evidence": [],
                     "attempts": [], "_retries": 0, "feedback": "", "error": None, "activity": None,
                 })
+            if context:
+                run["_history_approval"] = _history_binding(run)
             self._save(run)
             self._drive(run["id"])
             return self.get(run["id"])
@@ -1146,6 +1148,15 @@ class Scheduler:
             if (not isinstance(text, str) or len(text) > 32_000 or "\0" in text
                     or contains_secret(text) or redact(text) != text):
                 raise ValueError("unsafe_text")
+            # The plan itself is included in worker messages. Do not resend an obsolete
+            # historical requirement when only its new summary was shown to the user.
+            handoff = run.get("_handoff", run["goal"] in _LEGACY_HANDOFF_GOALS and run["plan"].get("handoff"))
+            baseline = self.vault.manifest(run["_snapshot"])
+            checked = plan(run["goal"], list(baseline), context=text, handoff=handoff)
+            if (checked != run["plan"] or any(task[k] != expected[k]
+                    for task, expected in zip(run["tasks"], roles(checked))
+                    for k in ("id", "scope", "acceptance"))):
+                raise ValueError("history_plan_changed")
             for member in run["_agents"]:
                 self._verify_profile(member)
             recipients = [{"id": a["id"], "label": a["label"]} for a in run["_agents"]]
@@ -1335,7 +1346,12 @@ class Scheduler:
             run["integrated_files"] = sorted(run["_applied"])
             run["_mode"] = "integrated" if len(run["_applied"]) == len(run["_proposal"]) else "active"
             run["detail"] = "All reviewed files were integrated after a safety backup."
-            self._save(run)
+            try:
+                self._save(run)
+            except _SAVE_ERRORS:
+                # The previous durable record is still 'committing'. Startup
+                # reconciles the approved bytes without replaying file writes.
+                raise OSError("applied_sync_pending") from None
             return {**receipt, "run": _public(run)}
 
     def shutdown(self) -> None:

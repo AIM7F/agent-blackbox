@@ -2,6 +2,8 @@
 
 ## 从需求到合并
 
+调度器只根据明确的交接操作启动交接。在普通需求里提到“已确认的交接材料”不会让旧目标替换本次要求。重新授权旧队列时，会从当时的文件清单、目标和本次确认的文字重算工作计划。若原计划或任务范围不再匹配，队列保持暂停。请查看原有副本，再按当前需求启动新任务。
+
 **交接与普通协作的权限不同。** 在交接中勾选 Codex 仅授权它负责测试和审查。如果开发方离线，系统在原环境重试，跨角色改派需要额外操作。普通协作的离线任务可以转给其他已选服务商。需要指定线路的反重力任务和已部分合并的任务不会自动转派。触发额度限制时不使用换账号的办法继续执行。审查方收到变更内容和执行次数统计。完整的本地命令记录不会作为审查回执再次转发。工程文件和已授权的摘要内仍可能包含命令内容。
 
 选中一个正在保护的工程，输入需求，选择愿意分享该工程的代理环境，然后点击**启动协作**。一个已授权的 CLI 可以同时运行两个独立任务。执行过程中可能消耗所选服务商的额度。应用本身的本地记录、快照和恢复功能无需模型或额外 API。
@@ -62,6 +64,8 @@ Choose a protected project, enter the goal, select authorized local agents and s
 New runs receive the current request and protected files. Adding historical text requires a separate preview. Changing participants removes it. Runs already started keep their original context. Older approvals without a matching record of the proposal, roles, baseline and reviewer evidence require a new review before merging. A partial merge locks authorship. A second review requires unchanged approved files.
 
 The offline planner extracts requirements, filenames, interfaces and test expectations. It assigns production code and tests to separate working copies of a recorded snapshot. After both workers finish, an independent read-only process receives an assembled copy, the change set and observed evidence. The reviewer must cover the changed paths and explicitly approve them. The scheduler also checks for a recognized test command with a successful exit and evidence of executed tests. Missing evidence keeps integration disabled. Codex is preferred for review when selected. CLI versions that cannot report tool exit status may be unable to verify a review.
+
+Only the explicit handoff action selects handoff mode. Mentioning a handoff in an ordinary request leaves its goal unchanged. On reauthorization, the original baseline and reviewed text must reproduce the saved plan, responsibilities and acceptance criteria. Otherwise the old queue stays paused, with its workspaces available for inspection.
 
 For an approved handoff, the offline planner extracts the original goal and pending steps in either language, matches changed paths to the current snapshot and flags earlier errors for independent checking. Historical claims, imported notes and recorded commands cannot authorize additional actions. Live activity uses event classes, command counts and a run-scoped session reference. A lack of new activity alone does not establish a failure.
 

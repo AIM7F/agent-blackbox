@@ -43,7 +43,6 @@ def owns(role: str, path: str) -> bool:
     return (role == "tests" and is_test) or (role == "implementation" and not is_test)
 
 
-_HANDOFF = re.compile(r"reviewed handoff|已确认的交接材料|已確認的交接材料", re.I)
 _MEMORY_FIELDS = {
     "goal": ("Goal", "First request", "Latest collaboration goal", "原始目标", "首条请求", "最近一次协作目标"),
     "next": ("Next steps", "后续计划"),
@@ -108,10 +107,12 @@ def _names(text: str) -> list[str]:
     return names
 
 
-def plan(goal: str, files: list[str], *, context: str = "") -> dict:
+def plan(goal: str, files: list[str], *, context: str = "", handoff: bool = False) -> dict:
     """Derive a shared contract locally, even if a planning endpoint is unavailable."""
     memory = _memory(context, files)
-    continuation = bool(_HANDOFF.search(goal))
+    # Only the dedicated handoff action may elevate a quoted goal to a planning reference.
+    # Mentioning a handoff (including a negative instruction) never changes the action.
+    continuation = handoff is True
     previous = "\n".join(dict.fromkeys(memory.pop(k, "") for k in ("next", "goal"))).strip()
     reference = bool(continuation and previous)
     if reference:

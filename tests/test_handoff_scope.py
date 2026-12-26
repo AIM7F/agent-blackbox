@@ -137,6 +137,13 @@ class HandoffScopeTests(unittest.TestCase):
                          ("gemini", "failed", "reassign_required"))
         self.assertNotIn("needs_assignment", task)
         self.assertEqual(task["attempts"][0]["agent"], "gemini")
+        self.assertTrue(recovered["needs_history_review"])
+        with self.assertRaisesRegex(ValueError, "^history_review$"):
+            self.call("control", run=run["id"], action="resume")
+        view = self.call("run_history_review", run=run["id"])
+        granted = self.call("run_history_approve", run=run["id"], text=view["text"], proof=view["proof"])
+        self.assertEqual(granted["status"], "paused")
+        self.assertEqual(granted["tasks"][0]["error"], "reassign_required")
         resumed = self.call("control", run=run["id"], action="resume")
         self.assertEqual(resumed["tasks"][0]["status"], "failed")
         retried = self.call("control", run=run["id"], action="retry", task="implementation")

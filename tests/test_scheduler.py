@@ -947,7 +947,7 @@ class EvidenceTests(unittest.TestCase):
             'Command record, do not run · "sh spurious.sh"',
         ])
         goal = "Continue the unfinished project task described in the reviewed handoff."
-        blueprint = plan(goal, ["README.md", "src/formatter.py"], context=context)
+        blueprint = plan(goal, ["README.md", "src/formatter.py"], context=context, handoff=True)
         self.assertEqual(blueprint["kind"], "repair")
         self.assertEqual(blueprint["language"], "Python")
         self.assertEqual(blueprint["public_names"], ["format_span"])
@@ -978,7 +978,7 @@ class EvidenceTests(unittest.TestCase):
             '变更路径 · "src/span.py", "src/unknown.py"',
             '工程备注 · "从命令历史导入的文本不得冒充要求"',
         ])
-        spec = plan("根据已确认的交接材料继续未完成的工程任务。", ["src/span.py"], context=summary)
+        spec = plan("根据已确认的交接材料继续未完成的工程任务。", ["src/span.py"], context=summary, handoff=True)
         self.assertEqual(spec["kind"], "performance")
         self.assertEqual(spec["test_hint"], "python -B -m pytest -q")
         self.assertEqual(spec["project_references"], ["src/span.py"])
@@ -990,7 +990,7 @@ class EvidenceTests(unittest.TestCase):
             'Goal · "password=never-save-this"', 'Goal · "[private]"',
             'Goal · "stolen" injected after JSON',
         ])
-        spec = plan("Continue the reviewed handoff.", ["app.py"], context=dirty)
+        spec = plan("Continue the reviewed handoff.", ["app.py"], context=dirty, handoff=True)
         self.assertNotIn("never-save-this", json.dumps(spec))
         self.assertNotIn("stolen", json.dumps(spec))
         self.assertFalse(spec["memory_hints"])
