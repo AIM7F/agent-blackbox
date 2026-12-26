@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from copy import deepcopy
 from dataclasses import dataclass, field
 import errno
 from hashlib import sha256
@@ -26,6 +27,8 @@ from .vault_paths import Excluded, IgnoreRules, check_regular, path_key, validat
 
 _PENDING = {"verdict": "pending", "reviewed_files": [], "tests": "unverified", "reason": ""}
 _ACTIVE = ("running", "collecting")
+_SAVE_ERRORS = (sqlite3.Error, OSError)
+_SAVE_DETAIL = "Queue storage unavailable. An update is pending. Check free space before closing."
 _PROVIDERS = ("codex", "claude", "gemini", "antigravity")
 _HOME_KEYS = {"codex": "CODEX_HOME", "claude": "CLAUDE_CONFIG_DIR", "gemini": "GEMINI_CLI_HOME"}
 _DAG = {"implementation": [], "tests": [], "review": ["implementation", "tests"]}
@@ -41,6 +44,11 @@ _LOOPBACK = re.compile(r"http://(?:127\.0\.0\.1|localhost|\[::1\]):([1-9][0-9]{0
 class _Attempt:
     cancel: threading.Event = field(default_factory=threading.Event)
     future: Future | None = None
+    number: int = 0
+    live: dict = field(default_factory=dict)
+    result: dict | None = None
+    cancelled: bool = False
+    finished_at: str | None = None
 
 
 def _task(run: dict, task_id: str) -> dict:
@@ -48,6 +56,18 @@ def _task(run: dict, task_id: str) -> dict:
         if task["id"] == task_id:
             return task
     raise ValueError("Choose an existing task.")
+
+
+def _eligible(run: dict, task: dict) -> bool:
+    return (task["status"] == "queued"
+            and all(_task(run, name)["status"] == "done" for name in task["depends"])
+            and (task["id"] != "review" or bool(run["_proposal"] and not run["conflicts"])))
+
+
+def _needs_resume(run: dict) -> bool:
+    """Independent queued work can remain even when a sibling is blocked."""
+    return (run["_mode"] == "active" and not any(t["status"] in _ACTIVE for t in run["tasks"])
+            and any(_eligible(run, t) for t in run["tasks"]))
 
 
 def _public(value: Any) -> Any:
@@ -151,6 +171,7 @@ class Scheduler:
         self._lock = threading.RLock()
         self._controls = threading.Lock()
         self._active: dict[tuple[str, str], _Attempt] = {}
+        self._pending_modes: dict[str, str] = {}
         self._previews: dict[str, dict] = {}
         self._closed = False
         self._capacity, self._timeout = max_workers, timeout
@@ -296,14 +317,7 @@ class Scheduler:
                     run["recovery"] = "recheck"
                 self._save(run)
                 continue
-            runnable = any(
-                task["status"] == "queued"
-                and all(_task(run, name)["status"] == "done" for name in task["depends"])
-                for task in run["tasks"]
-            )
-            if not any(t["status"] in _ACTIVE for t in run["tasks"]) and (
-                run["_mode"] != "active" or not runnable
-            ):
+            if not any(t["status"] in _ACTIVE for t in run["tasks"]) and not _needs_resume(run):
                 continue
             mode = "stopped" if run["_mode"] == "stopped" else "paused"
             for task in run["tasks"]:
@@ -317,11 +331,33 @@ class Scheduler:
 
     def get(self, run_id: str) -> dict:
         with self._lock:
-            return _public(self._load(run_id))
+            self._flush_pending()
+            return self._view(self._load(run_id))
+
+    def _view(self, run: dict) -> dict:
+        """A volatile completion is neither a live process nor a durable success."""
+        result = _public(run)
+        mode = self._pending_modes.get(run["id"])
+        if mode:
+            result.update(status=mode, pending_save=True, detail=_SAVE_DETAIL)
+        for task in result["tasks"]:
+            attempt = self._active.get((run["id"], task["id"]))
+            if not attempt:
+                continue
+            if attempt.result is not None:
+                task.update(status="collecting", error="pending_save", detail=_SAVE_DETAIL,
+                            pid=None, finished_at=attempt.finished_at)
+            elif attempt.live:
+                task.update(_public(attempt.live))
+            else:
+                continue
+            result.update(pending_save=True, detail=_SAVE_DETAIL)
+        return result
 
     def list_runs(self, limit: int = 50, *, offset: int = 0) -> list[dict]:
         """Bounded history for display or export. Never use a page for authorization."""
         with self._lock:
+            self._flush_pending()
             rows = self._db.execute(
                 "SELECT id,created,payload FROM runs ORDER BY created DESC, rowid DESC LIMIT ? OFFSET ?",
                 (max(1, min(limit, 100)), max(0, offset)),
@@ -329,7 +365,7 @@ class Scheduler:
             result = []
             for key, created, raw in rows:
                 try:
-                    result.append(_public(self._decode(key, raw)))
+                    result.append(self._view(self._decode(key, raw)))
                 except ValueError:
                     result.append({"id": key, "at": created, "updated": created, "goal": _CORRUPT,
                                    "status": "blocked", "error": "queue_corrupt", "detail": _CORRUPT,
@@ -340,7 +376,7 @@ class Scheduler:
     def busy_id(self, *, except_run: str | None = None, providers: set[str] | None = None) -> str | None:
         """Check the complete queue, including workers still draining a pause or stop."""
         with self._lock:
-            active = {key[0] for key in self._active}
+            active = {key[0] for key in self._active} | self._pending_modes.keys()
             for run_id in active:
                 if run_id != except_run and (providers is None or any(
                     a["id"] in providers for a in self._load(run_id)["_agents"]
@@ -379,6 +415,7 @@ class Scheduler:
         if type(limit) is not int or not 1 <= limit <= 50 or type(offset) is not int or not 0 <= offset < 2**31:
             raise ValueError("invalid_request")
         with self._lock:
+            items = self.list_runs(limit, offset=offset)
             busy = self.busy_id()
             position = None
             if busy:
@@ -388,7 +425,7 @@ class Scheduler:
                 ).fetchone()[0]
                 position = count // limit * limit
             return {
-                "items": self.list_runs(limit, offset=offset),
+                "items": items,
                 "total": self._db.execute("SELECT COUNT(*) FROM runs").fetchone()[0],
                 "busy_id": busy, "busy_offset": position,
             }
@@ -558,50 +595,57 @@ class Scheduler:
                     "attempts": [], "_retries": 0, "feedback": "", "error": None, "activity": None,
                 })
             self._save(run)
-            self._drive()
+            self._drive(run["id"])
             return self.get(run["id"])
 
-    def _drive(self) -> None:
-        if self._closed or len(self._active) >= self._capacity:
+    def _drive(self, run_id: str) -> None:
+        """A request or completion authorizes dependencies of this run only."""
+        if (self._closed or len(self._active) >= self._capacity or self._pending_modes
+                or any(a.result is not None for a in self._active.values())):
             return
-        rows = self._db.execute(
-            "SELECT id,payload FROM runs WHERE status IN ('queued','running','blocked','review') "
-            "ORDER BY created,rowid"
-        ).fetchall()
-        for run_id, raw in rows:
+        run = self._load(run_id)
+        if run["_mode"] != "active":
+            return
+        for task in run["tasks"]:
+            if len(self._active) >= self._capacity:
+                return
+            key = (run_id, task["id"])
+            if key in self._active or not _eligible(run, task):
+                continue
+            task["attempt"] += 1
+            folder = self._work.path(run_id, task["id"], task["attempt"])
+            task.update(status="running", detail="Preparing a separate working copy.", started_at=utc(),
+                        finished_at=None, workspace=str(folder), pid=None, output="", evidence=[], error=None,
+                        exit_code=None, launched_at=None, activity=None, temp_retained=False)
+            attempt = self._active[key] = _Attempt(number=task["attempt"])
             try:
-                run = self._decode(run_id, raw)
-            except ValueError:
-                continue
-            if run["_mode"] != "active":
-                continue
-            for task in run["tasks"]:
-                if len(self._active) >= self._capacity:
-                    return
-                if task["status"] != "queued" or any(
-                    _task(run, name)["status"] != "done" for name in task["depends"]
-                ):
-                    continue
-                if task["id"] == "review" and (run["conflicts"] or not run["_proposal"]):
-                    continue
-                task["attempt"] += 1
-                folder = self._work.path(run["id"], task["id"], task["attempt"])
-                task.update(status="running", detail="Preparing a separate working copy.", started_at=utc(),
-                            finished_at=None, workspace=str(folder), pid=None, output="", evidence=[], error=None,
-                            exit_code=None, launched_at=None, activity=None, temp_retained=False)
                 self._save(run)
-                key = (run["id"], task["id"])
-                attempt = self._active[key] = _Attempt()
-                attempt.future = self._pool.submit(self._worker, key, attempt, self._load(run["id"]))
+                attempt.future = self._pool.submit(self._worker, key, attempt, deepcopy(run))
+            except (sqlite3.Error, OSError, RuntimeError):
+                # A failed dispatch must not strand a durable 'running' row.
+                # If even the start did not commit, the original task stays queued.
+                self._pending_modes[run_id] = "paused"
+                attempt.cancel.set()
+                attempt.finished_at = utc()
+                attempt.result = {"status": "failed", "error": "worker_start",
+                                  "detail": "Could not start this worker. Check storage before retrying."}
+                self._flush_pending()
+                return
 
     def _update_live(self, key: tuple, **fields) -> None:
         with self._lock:
-            if key not in self._active or self._active[key].cancel.is_set():
+            active = self._active.get(key)
+            if not active or active.cancel.is_set() or active.result is not None:
                 return
-            run = self._load(key[0])
-            task = _task(run, key[1])
-            task.update(**fields)
-            self._save(run)
+            pending, active.live = {**active.live, **fields}, {}
+            try:
+                run = self._load(key[0])
+                _task(run, key[1]).update(pending)
+                self._save(run)
+            except _SAVE_ERRORS:
+                # A missed heartbeat must never tear down an otherwise healthy child.
+                # Carry only the latest per-field progress into the next save.
+                active.live = pending
 
     def _clean(self, value: str, run: dict, settings: dict) -> str:
         clean = redact(str(value))
@@ -645,6 +689,9 @@ class Scheduler:
         return records
 
     def _worker(self, key: tuple, active: _Attempt, run: dict) -> None:
+        with self._lock:
+            if self._active.get(key) is not active or active.result is not None:
+                return
         task = _task(run, key[1])
         result = {"status": "failed", "error": "worker", "detail": "The worker could not complete. Its folder has been retained."}
         try:
@@ -666,6 +713,10 @@ class Scheduler:
             if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
                 result.update(error="storage_full",
                               detail="Not enough free space for a safe working copy. Free space before retrying.")
+        except Exception:
+            # Unexpected worker exceptions must not make Future.result() abort
+            # a pause or prevent the remaining owned processes from draining.
+            result.update(error="worker")
         finally:
             with self._lock:
                 self._finalize(key, active, result)
@@ -682,7 +733,7 @@ class Scheduler:
             return {}
         self._update_live(key, _materialized=task["attempt"])
         material = self._work.review_material(run) if review else ""
-        prompt = instructions(run, task, material)
+        prompt = instructions(run, task, material, workspace=workspace) if review else instructions(run, task, material)
         profile = Path(agent["profile"]) if agent["profile"] else None
         if active.cancel.is_set():
             return {}
@@ -726,10 +777,9 @@ class Scheduler:
                 )
         finally:
             if scratch.retained:
+                # Persist with the result, even if cancellation was requested.
                 with self._lock:
-                    current = self._load(key[0])
-                    _task(current, key[1])["temp_retained"] = True
-                    self._save(current)
+                    active.live["temp_retained"] = True
         if active.cancel.is_set():
             return {}
         if result.truncated:
@@ -762,7 +812,8 @@ class Scheduler:
             if self._work.collect(run, task, baseline=expected):
                 return {**fields, "status": "failed", "error": "review_write",
                         "detail": "The reviewer modified its working copy. The review cannot be trusted."}
-            verdict = review_result(parsed["text"], [] if parsed.get("partial") else parsed["events"], list(additions))
+            verdict = review_result(parsed["text"], [] if parsed.get("partial") else parsed["events"],
+                                    list(additions), workspace=workspace)
             verdict["reason"] = self._clean(verdict["reason"], run, settings)
             return {**fields, "status": "done", "detail": verdict["reason"], "_review": verdict}
         return {**fields, **self._result(task["id"], self._work.collect(run, task))}
@@ -787,17 +838,73 @@ class Scheduler:
         task["attempts"] = [*task["attempts"][-19:], record]
 
     def _finalize(self, key: tuple, active: _Attempt, result: dict) -> None:
-        self._active.pop(key, None)
+        """Keep ownership until the terminal transition is committed exactly once."""
+        if self._active.get(key) is not active or active.result is not None:
+            return
+        active.result = dict(result)
+        active.cancelled = active.cancel.is_set()
+        active.finished_at = utc()
+        self._flush_pending(fresh=key)
+        if not self._closed and not self._pending_modes and key not in self._active:
+            try:
+                self._drive(key[0])
+            except _SAVE_ERRORS:
+                # A failed queue read after commit must not retry the finished
+                # attempt or lose track of its still-queued dependencies.
+                self._pending_modes[key[0]] = "paused"
+
+    def _flush_pending(self, *, fresh: tuple | None = None) -> None:
+        """Retry storage only. A poll must never start another process."""
+        for run_id, mode in list(self._pending_modes.items()):
+            try:
+                run = self._load(run_id)
+                run.update(_mode=mode, detail="Queue stopped. Saved work and previous folders were retained.")
+                self._save(run)
+            except _SAVE_ERRORS:
+                continue
+            self._pending_modes.pop(run_id, None)
+        for key, active in list(self._active.items()):
+            if key[0] in self._pending_modes:
+                continue
+            if active.result is None:
+                if fresh is None and active.live and not self._closed:
+                    self._update_live(key)
+                continue
+            try:
+                self._commit_attempt(key, active, recovered=key != fresh)
+            except _SAVE_ERRORS:
+                continue
+            if self._active.get(key) is active:
+                del self._active[key]
+
+    def _unsaved(self, run_id: str) -> bool:
+        return run_id in self._pending_modes or any(
+            k[0] == run_id and a.result is not None for k, a in self._active.items()
+        )
+
+    def _commit_attempt(self, key: tuple, active: _Attempt, *, recovered: bool) -> None:
+        # Re-read on every retry. A sibling may have saved a different task
+        # since this worker finished. Never replace it with a stale run copy.
         run = self._load(key[0])
         task = _task(run, key[1])
-        task["finished_at"] = utc()
-        if active.cancel.is_set():
+        if task["attempt"] != active.number:
+            return
+        if task["status"] not in _ACTIVE:
+            # The commit may have succeeded before the caller saw an error.
+            # Do not append an archive record or apply a retry a second time.
+            if recovered and _needs_resume(run):
+                run.update(_mode="paused", detail="Queue storage recovered. Resume when ready.")
+                self._save(run)
+            return
+        task.update(active.live)
+        task["finished_at"] = active.finished_at
+        if active.cancelled:
             task.update(status="stopped" if run["_mode"] == "stopped" else "paused",
                         detail="The isolated process stopped. Its previous work folder is retained.")
         else:
-            if "_review" in result:
-                run["review"] = result.pop("_review")
-            task.update(result)
+            if "_review" in active.result:
+                run["review"] = active.result["_review"]
+            task.update({k: v for k, v in active.result.items() if k != "_review"})
         self._archive(task)
         task["pid"] = None
         # A single bounded retry for interruption or connectivity only. Never rotate
@@ -811,8 +918,11 @@ class Scheduler:
                 if backup is not None:
                     self._assign(task, choices, backup)
             task.update(status="queued", detail="Retrying once in a separate folder.")
+        if recovered and run["_mode"] == "active":
+            _derive_state(run)
+            if _needs_resume(run):
+                run.update(_mode="paused", detail="Queue storage recovered. Resume when ready.")
         self._save(run)
-        self._drive()
 
     @staticmethod
     def _assign(task: dict, choices: list[dict], index: int) -> None:
@@ -863,6 +973,9 @@ class Scheduler:
             with self._lock:
                 if self._closed:
                     raise RuntimeError("The collaboration service is closing.")
+                self._flush_pending()
+                if action not in ("pause", "stop") and self._unsaved(run_id):
+                    raise ValueError("pending_save")
                 run = self._load(run_id)
                 mode = run["_mode"]
                 if mode in ("integrated", "committing"):
@@ -885,7 +998,7 @@ class Scheduler:
                             task.update(status="queued", detail="Resuming in a fresh working copy.")
                     run["_mode"] = "active"
                     self._save(run)
-                    self._drive()
+                    self._drive(run_id)
                     return self.get(run_id)
                 if action in ("pause", "stop"):
                     run["_mode"] = "paused" if action == "pause" else "stopped"
@@ -909,10 +1022,17 @@ class Scheduler:
                         raise ValueError("The independent reviewer cannot approve its own edits.")
                     targets = {task_id, "review"}
                     run["_mode"] = "paused"  # keep new dependencies from starting while workers drain
-                self._save(run)
+                try:
+                    self._save(run)
+                    self._pending_modes.pop(run_id, None)
+                except _SAVE_ERRORS:
+                    if action not in ("pause", "stop"):
+                        raise
+                    # A full disk is not permission to ignore a stop request.
+                    self._pending_modes[run_id] = run["_mode"]
                 stopping = [
                     attempt for (rid, role), attempt in self._active.items()
-                    if rid == run_id and role in targets
+                    if rid == run_id and role in targets and attempt.result is None
                 ]
                 for attempt in stopping:
                     attempt.cancel.set()
@@ -920,9 +1040,12 @@ class Scheduler:
                 if attempt.future is not None:
                     attempt.future.result()
             with self._lock:
+                self._flush_pending()
                 run = self._load(run_id)
                 if action in ("pause", "stop"):
-                    return _public(run)
+                    return self._view(run)
+                if self._unsaved(run_id):
+                    raise ValueError("pending_save")
                 task = _task(run, task_id)
                 run["_mode"] = mode if mode != "stopped" else "paused"
                 try:
@@ -946,7 +1069,7 @@ class Scheduler:
                                     _retries=0, error=None)
                 finally:
                     self._save(run)
-                    self._drive()
+                    self._drive(run_id)
                 return self.get(run_id)
 
     def preview(self, run_id: str) -> list[dict]:
@@ -971,6 +1094,9 @@ class Scheduler:
         if proposed is not None and (not isinstance(proposed, dict) or set(paths) != set(proposed)):
             raise ValueError("The selected files do not match the reviewed proposal.")
         with self._controls, self._lock:
+            self._flush_pending()
+            if self._unsaved(run_id):
+                raise ValueError("pending_save")
             run = self._load(run_id)
             if self.busy_id(except_run=run_id):
                 raise ValueError("active_run")
@@ -1007,16 +1133,24 @@ class Scheduler:
             return {**receipt, "run": _public(run)}
 
     def shutdown(self) -> None:
-        with self._lock:
-            if self._closed:
-                return
-            self._closed = True
-            for run_id, _ in set(self._active):
-                run = self._load(run_id)
-                run.update(_mode="paused", detail="Paused when Agent Blackbox closed.")
-                self._save(run)
-            for active in self._active.values():
-                active.cancel.set()
-        self._pool.shutdown(wait=True)
-        self._db.close()
-        self._owner.close()
+        with self._controls:
+            with self._lock:
+                if self._closed:
+                    return
+                self._closed = True
+                for (run_id, _), active in self._active.items():
+                    if active.result is None:
+                        self._pending_modes.setdefault(run_id, "paused")
+                        active.cancel.set()
+            try:
+                self._pool.shutdown(wait=True)
+                with self._lock:
+                    # If the disk stays unwritable, _recover() will pause the
+                    # last durable running row and retain its workspace on open.
+                    self._flush_pending()
+            finally:
+                with self._lock:
+                    try:
+                        self._db.close()
+                    finally:
+                        self._owner.close()
