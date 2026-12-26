@@ -76,6 +76,19 @@ def _disputed(run: dict) -> bool:
     )
 
 
+def _check_test_exit(run: dict) -> bool:
+    """Compare a passing review with each task's last known test exit, without inferring failure."""
+    if run["review"]["verdict"] != "approve" or run["review"]["tests"] != "passed":
+        return False
+    for task in run["tasks"]:
+        for item in reversed(task["evidence"]):
+            if item["kind"] == "test" and item["exit_code"] is not None:
+                if item["exit_code"] != 0:
+                    return True
+                break  # A later zero clears the hint for this task only.
+    return False
+
+
 def _suggestion(packet: dict, en: bool) -> str:
     has_goal = (packet["project"]["goal"] or any(e["kind"] == "request" for e in packet["events"])
                 or any(r["goal"] for r in packet["runs"]))
@@ -233,6 +246,10 @@ def render(packet: dict, language: str, max_chars: int) -> str:
                 add(tr("冲突路径", "Conflicting paths"), run["ref"] + " · " + paths, weight)
         if _disputed(run):
             add(tr("批准记录不完整或存在矛盾，请重新核验", "Incomplete or conflicting approval. Verify again"),
+                run["ref"], 0 if i == 0 else weight)
+        elif _check_test_exit(run):
+            add(tr("测试汇总为通过。记录中有非零测试退出码，请核对预期和重跑记录。",
+                   "Tests marked passed. Check the nonzero test exit against expectations and reruns."),
                 run["ref"], 0 if i == 0 else weight)
         if run["integrated_files"]:
             add(tr("已集成路径记录", "Recorded integrated paths"),

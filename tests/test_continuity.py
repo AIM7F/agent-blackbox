@@ -351,6 +351,56 @@ class ContinuityTests(unittest.TestCase):
         for language, phrase in (("en", "conflicting approval"), ("zh", "存在矛盾")):
             self.assertIn(phrase, render_packet(packet, language, max_chars=1000))
 
+    def test_nonzero_test_exit_is_advisory_and_survives_compaction(self):
+        job = runs()[0]
+        job.update(status="ready", conflicts=[], review={"verdict": "approve", "tests": "passed"})
+        job["tasks"][-1].update(status="done", detail=None)
+        metadata = dict(project(), name="n" * 90, goal="g" * 200, constraints="c" * 200,
+                        next_steps="p" * 200)
+        packet = build_packet(metadata, events(), [snapshot()], [job])
+        original = dump_packet(packet)
+        for lang, marker in (("en", "nonzero test exit"), ("zh", "非零测试退出码")):
+            for cap in (1000, MAX_RENDER_CHARS):
+                text = render_packet(packet, lang, max_chars=cap)
+                self.assertLessEqual(len(text), cap)
+                self.assertEqual(text.count(marker), 1)
+                self.assertIn(packet["runs"][0]["ref"], next(s for s in text.splitlines() if marker in s))
+        english = render_packet(packet, "en")
+        self.assertIn("tests passed", english)
+        self.assertIn("exit 1", english)
+        self.assertNotIn("conflicting approval", english)
+        self.assertEqual(dump_packet(packet), original)
+
+    def test_nonzero_test_exit_uses_the_latest_known_code_per_task(self):
+        job = runs()[0]
+        job.update(status="ready", conflicts=[], review={"verdict": "approve", "tests": "passed"})
+        existing = job["tasks"][-1]
+        existing["status"] = "done"
+        job["tasks"][0]["evidence"] = [{"kind": "test", "exit_code": 0}]
+        cases = [
+            ([("test", -1), ("result", 0), ("test", None)], True),
+            ([("test", 1), ("command", 0)], True),
+            ([("test", None), ("error", 1)], False),
+            ([("command", 1), ("result", 1)], False),
+            ([("test", 1), ("test", 0)], False),
+            ([("test", 0), ("test", 2)], True),
+        ]
+        for records, expected in cases:
+            with self.subTest(records=records):
+                existing["evidence"] = [{"kind": kind, "exit_code": code} for kind, code in records]
+                packet = build_packet(project(), [], [], [job])
+                self.assertEqual("nonzero test exit" in render_packet(packet, "en"), expected)
+        job["tasks"].reverse()
+        self.assertIn("nonzero test exit", render_packet(build_packet(project(), [], [], [job]), "en"))
+        for verdict, summary in (("pending", "passed"), ("approve", "unverified")):
+            modified = dict(job, review={"verdict": verdict, "tests": summary})
+            text = render_packet(build_packet(project(), [], [], [modified]), "en")
+            self.assertNotIn("nonzero test exit", text)
+        job["conflicts"] = ["src/main.py"]
+        text = render_packet(build_packet(project(), [], [], [job]), "en")
+        self.assertIn("conflicting approval", text)
+        self.assertNotIn("nonzero test exit", text)
+
     def test_rendered_markdown_keeps_links_and_images_inert(self):
         goal = "Read [example](docs/file.md), [reference][target], ![image](test.png)"
         text = render_packet(build_packet({"goal": goal}, [], [], []), "en")
