@@ -42,6 +42,10 @@ SOURCE_REQUIRED = {
     "assets/icon.png", "assets/icon.ico", "ui/index.html", "ui/src/main.tsx", "desktop/main.cjs",
     "desktop/bridge.cjs", "desktop/preload.cjs", "blackbox/__main__.py", "blackbox/__init__.py",
     "acceptance/check_package.py", "acceptance/check_release.py", "scripts/portable.py", "scripts/runtime.py",
+    "scripts/check_licenses.py", "scripts/handbook.py", "docs/start.html", "README.md", "README.en.md",
+    "ui/src/api.ts", "ui/src/app-context.ts", "ui/src/base.css", "ui/src/changes.tsx", "ui/src/collaboration.tsx",
+    "ui/src/diff.ts", "ui/src/layout.css", "ui/src/locale.ts", "ui/src/overview.tsx", "ui/src/recovery.tsx",
+    "ui/src/settings.tsx", "ui/src/shared.tsx", "ui/src/timeline.tsx", "ui/src/workspace.css",
 }
 PORTABLE_REQUIRED = {
     "Agent Blackbox.exe", "resources/app.asar", "resources/icon.png", "resources/portable.mode",
@@ -404,6 +408,10 @@ def fixtures(ci=False, fault=""):
     sources = {n: b"synthetic\n" for n in SOURCE_REQUIRED}
     sources["package.json"] = encode({"name": "agent-blackbox-desktop", "version": VERSION})
     sources["package-lock.json"] = encode({"version": VERSION, "packages": {"": {"version": VERSION}}})
+    if fault == "missing-screen":
+        del sources["ui/src/overview.tsx"]
+    if fault == "missing-audit":
+        del sources["scripts/check_licenses.py"]
     if fault == "zip-traversal":
         sources["docs/../copy"] = b"bad"
     if fault == "source-private":
@@ -470,6 +478,7 @@ def self_test():
     passed = []
     failures = ("digest", "duplicate", "path", "extra", "json-duplicate", "lock", "manifest",
                 "commit", "unlisted", "zip-link", "zip-case", "zip-traversal", "source-private",
+                "missing-screen", "missing-audit",
                 "userdata", "marker", "backend", "pack", "reports", "pin", "hardlink", "directory")
     with tempfile.TemporaryDirectory(prefix="abx-delivery-") as temporary:
         base = Path(temporary)

@@ -20,6 +20,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 if __package__:
     from .check_release import SIGNATURES
 else:
+    # Isolated script launches omit the directory of the script from sys.path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from check_release import SIGNATURES
 
 

@@ -138,7 +138,7 @@ jobs:
         run: npm run build
 
       - name: Inspect the Windows installer and verify its isolated runtime
-        run: python acceptance/check_package.py
+        run: python -I -B acceptance/check_package.py
 
       - name: Check packaged license texts against pinned notices
         run: python -B scripts/check_licenses.py --packaged
@@ -147,7 +147,7 @@ jobs:
         run: npm run portable
 
       - name: Check the final ZIP against the unpacked application
-        run: python acceptance/check_package.py --portable --static-only
+        run: python -I -B acceptance/check_package.py --portable --static-only
 
       - name: Verify the embedded service with an isolated project
         run: >-
@@ -198,7 +198,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Source ZIP portable build failed." }
             python -B scripts/check_licenses.py --packaged
             if ($LASTEXITCODE -ne 0) { throw "Source ZIP notice verification failed." }
-            $result = python -B acceptance/check_package.py --portable --static-only
+            $result = python -I -B acceptance/check_package.py --portable --static-only
             if ($LASTEXITCODE -ne 0) { throw "Source ZIP package verification failed." }
             $audit = ConvertFrom-Json -InputObject ($result -join '')
             if ($audit.result -cne 'PASS' -or $audit.source -cne 'source-manifest') {
