@@ -6,6 +6,7 @@ import json
 from pathlib import PurePosixPath
 import re
 
+from . import jobs_evidence
 from .privacy import contains_secret, redact
 from .vault_paths import validate_path
 
@@ -203,7 +204,7 @@ def roles(blueprint: dict) -> list[dict]:
     ]
 
 
-def instructions(run: dict, task: dict, review_material: str = "") -> str:
+def instructions(run: dict, task: dict, review_material: str = "", *, workspace=None) -> str:
     role = task["id"]
     contract = {key: value for key, value in run["plan"].items() if key != "features"}
     pieces = [
@@ -256,6 +257,13 @@ def instructions(run: dict, task: dict, review_material: str = "") -> str:
         if task.get("feedback"):
             pieces.append("Review feedback on the previous attempt:\n" + task["feedback"])
     else:
+        if workspace is not None:
+            pieces.append(
+                "Run all changed tests in the current review copy. For Python, the transcript must "
+                "name the changed test modules and show each executed test separately. For pytest "
+                "use python -B -m pytest -v rather than a quiet run. Use the direct discovery command "
+                "below for unittest. Do not rely on counts from a different folder or a subset."
+            )
         if task.get("feedback"):
             pieces.append("Previous review feedback (reference only):\n" + task["feedback"])
         pieces.extend([
@@ -315,17 +323,23 @@ _FAIL = re.compile(
 )
 
 
-def _direct_runner(command: str) -> bool:
+def _runner_command(command: str) -> str:
     """Accept one direct runner, optionally framed by the provider's native Windows shell."""
     command = command.strip()
-    if re.search(r"[|;&><\r\n\x60$%!^]", command):
-        return False
+    if len(command) > 8192 or re.search(r"[|;&><\r\n\x60$%!^]", command):
+        return ""
     shell = _PS.match(command) or _CMD.match(command)
     if shell:
         command = command[shell.end():].strip()
         if len(command) > 1 and command[0] in ("'", '"') and command[-1] == command[0]:
             command = command[1:-1]
-    return bool(_RUNNERS.match(command))
+    if not _RUNNERS.match(command):
+        return ""
+    return command
+
+
+def _direct_runner(command: str) -> bool:
+    return bool(_runner_command(command))
 
 
 def _unverified_explanation(events: list[dict]) -> str:
@@ -373,8 +387,27 @@ def test_verdict(events: list[dict]) -> str:
     return "passed" if passed else "unverified"
 
 
-def review_result(text: str, events: list[dict], changed_paths: list[str]) -> dict:
+def _python_receipt(events, workspace, files):
+    for event in events:
+        if (event.get("kind") not in ("test", "result") or event.get("truncated")
+                or type(event.get("exit_code")) is not int or event["exit_code"] != 0):
+            continue
+        command = _runner_command(str(event.get("command") or ""))
+        output = re.sub(r"\x1b\[[0-9;]*m", "", str(event.get("output") or ""))
+        if command and (value := jobs_evidence.receipt(command, output, workspace, files)):
+            return value
+    return None
+
+
+def review_result(text: str, events: list[dict], changed_paths: list[str], *, workspace=None) -> dict:
     proof = test_verdict(events)
+    receipt = None
+    unbound = False
+    if workspace is not None and proof == "passed" and (tests := jobs_evidence.python_tests(changed_paths)):
+        receipt = _python_receipt(events, workspace, tests)
+        if not receipt:
+            proof = "unverified"
+            unbound = True
     fallback = {"verdict": "unverified", "tests": proof, "reviewed_files": [],
                 "reason": "The reviewer did not return a verifiable assessment."}
     body = text.strip()
@@ -402,7 +435,14 @@ def review_result(text: str, events: list[dict], changed_paths: list[str]) -> di
         if not changed_paths or set(files) != set(changed_paths):
             verdict = "unverified"
             reason = "Not every changed file was accounted for. " + reason
+        elif unbound:
+            verdict = "unverified"
+            reason = ("The test output could not be matched to the changed tests in this review copy. "
+                      "Run a verbose suite in the review folder.")
         elif proof != "passed":
             verdict = "unverified"
             reason = _unverified_explanation(events) + " " + reason
-    return {"verdict": verdict, "tests": proof, "reviewed_files": known, "reason": reason}
+    result = {"verdict": verdict, "tests": proof, "reviewed_files": known, "reason": reason}
+    if receipt:
+        result["test_receipt"] = receipt
+    return result
