@@ -1,0 +1,377 @@
+"""End-to-end storage and restore tests use disposable folders and real SQLite files."""
+
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zlib
+
+from blackbox.vault import Vault, validate_path
+from blackbox.vault_io import ProjectFiles
+from blackbox.vault_paths import MAX_FILE_BYTES, TEMP_PREFIX
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class ProjectTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.root = self.base / "demo project"
+        self.root.mkdir()
+        self.store = self.base / "private store"
+        self.vault = Vault(self.root, self.store)
+
+    def write(self, relative, content):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        return path
+
+    def db(self):
+        db = sqlite3.connect(self.store / "vault.sqlite3")
+        self.addCleanup(db.close)
+        return db
+
+    def restore(self, snap, select=None):
+        changes = self.vault.diff(snap["id"])
+        expected = {d["path"]: d["before"] for d in changes if select is None or d["path"] in select}
+        return self.vault.restore(snap["id"], list(expected), expected)
+
+    def test_incremental_history_and_sparse_storage(self):
+        self.assertEqual(self.vault.history(), [])
+        self.assertIsNone(self.vault.status()["latest"])
+        self.write("one.py", b"old")
+        self.write("two.py", b"old")
+        (self.root / "empty").mkdir()
+        initial = self.vault.capture("protect")
+        self.assertEqual(self.vault.directories(initial["id"]), ["empty"])
+        self.assertEqual(initial["changes"], 2)
+        with patch("blackbox.vault.git_status", side_effect=AssertionError("poll invoked Git")):
+            with patch("blackbox.vault.read_regular", side_effect=AssertionError("poll read content")):
+                self.assertIsNone(self.vault.capture())
+        self.assertIsNotNone(self.vault.capture(force=True))
+        self.write("two.py", b"updated")
+        latest = self.vault.capture()
+        self.assertEqual(latest["changes"], 1)
+        self.assertEqual(latest["paths"], ["two.py"])
+        self.assertEqual(self.vault.history(1), [latest])
+        self.assertEqual(self.vault.manifest(initial["id"])["two.py"], sha(b"old"))
+        self.assertEqual(self.vault.manifest(latest["id"])["two.py"], sha(b"updated"))
+        with self.vault.reader() as read:
+            self.assertEqual(read(sha(b"updated")), b"updated")
+        db = self.db()
+        self.assertEqual(db.execute("SELECT count(*) FROM versions").fetchone()[0], 3)
+        self.assertEqual(db.execute("SELECT count(*) FROM blocks").fetchone()[0], 2)
+        self.assertEqual(db.execute("SELECT count(*) FROM coverage").fetchone()[0], 1)
+        self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_staggered_recheck_catches_restored_timestamp(self):
+        path = self.write("same.txt", b"aaaa")
+        self.vault.capture()
+        first = path.stat()
+        path.write_bytes(b"bbbb")
+        os.utime(path, ns=(first.st_atime_ns, first.st_mtime_ns))
+        with patch("blackbox.vault.time.time", return_value=first.st_mtime + 300):
+            new = self.vault.capture()
+        self.assertEqual(new["changes"], 1)
+        self.assertEqual(self.vault.manifest(new["id"])["same.txt"], sha(b"bbbb"))
+
+    def test_add_modify_delete_preview_restore_and_undo(self):
+        original = self.write("docs/原稿.md", "起點\r\n".encode("utf-16"))
+        self.write("main.py", b"one\r\n")
+        self.write("empty.txt", b"")
+        first = self.vault.capture()
+        original.unlink()
+        original.parent.rmdir()
+        self.write("main.py", b"two\n")
+        self.write("added.txt", b"new")
+        self.write("empty.txt", b"now")
+        actions = {d["path"]: d["kind"] for d in self.vault.diff(first["id"])}
+        self.assertEqual(actions, {"docs/原稿.md": "added", "added.txt": "deleted",
+                                   "main.py": "modified", "empty.txt": "modified"})
+        preview = self.vault.preview(first["id"], "docs/原稿.md")
+        self.assertIsNone(preview["before"])
+        self.assertEqual(preview["after"], "起點\r\n")
+        self.assertEqual(self.vault.preview(first["id"], "empty.txt")["after"], "")
+        result = self.restore(first, {"main.py", "added.txt", "docs/原稿.md"})
+        self.assertEqual(result["restored"], 3)
+        self.assertEqual(result["backup"]["reason"], "before-restore")
+        self.assertEqual(result["snapshot"]["reason"], "restore")
+        self.assertEqual((self.root / "main.py").read_bytes(), b"one\r\n")
+        self.assertEqual((self.root / "empty.txt").read_bytes(), b"now")
+        self.assertEqual(original.read_bytes(), "起點\r\n".encode("utf-16"))
+        self.assertFalse((self.root / "added.txt").exists())
+        self.restore(result["backup"])
+        self.assertFalse(original.exists())
+        self.assertEqual((self.root / "added.txt").read_bytes(), b"new")
+        self.assertEqual((self.root / "main.py").read_bytes(), b"two\n")
+
+    def test_prune_leaves_exact_retained_states(self):
+        self.write("a", b"1")
+        self.write("long-lived", b"unchanged")
+        first = self.vault.capture()
+        self.write("a", b"2")
+        second = self.vault.capture()
+        self.write("a", b"3")
+        third = self.vault.capture()
+        self.assertEqual(self.vault.prune(2), {"snapshots": 1, "blocks": 1})
+        self.assertEqual(self.vault.history(), [third, second])
+        with self.assertRaises(ValueError):
+            self.vault.manifest(first["id"])
+        self.assertEqual(self.vault.manifest(second["id"])["long-lived"], sha(b"unchanged"))
+        self.restore(second)
+        self.assertEqual((self.root / "a").read_bytes(), b"2")
+        with self.assertRaises(ValueError):
+            self.vault.prune(0)
+
+    def test_sensitive_opaque_and_ignored_data_never_persist(self):
+        marker = b"local-qa-canary-1640"
+        self.write(".env.local", marker)
+        self.write(".codex/auth.json", marker)
+        self.write(".aws/config", marker)
+        self.write("notes.md", b'password="' + marker + b'"')
+        self.write("utf16.md", ("password=" + marker.decode()).encode("utf-16"))
+        self.write("opaque", b"\0" + marker)
+        self.write("large.txt", b"q" * (MAX_FILE_BYTES + 1))
+        self.write("asset.png", marker)
+        self.write(".blackboxignore", b"ignored/\n**/omit-*.py\n")
+        self.write("ignored/example.py", marker)
+        self.write("src/omit-2.py", marker)
+        self.write("src/ok.py", b"print(1)")
+        record = self.vault.capture()
+        self.assertEqual(set(self.vault.manifest(record["id"])), {"src/ok.py"})
+        self.assertEqual(record["skipped_reasons"]["sensitive_content"], 2)
+        self.assertEqual(record["skipped_reasons"]["ignored"], 2)
+        self.assertEqual(record["skipped_reasons"]["too_large"], 1)
+        db = self.db()
+        for (compressed,) in db.execute("SELECT compressed FROM blocks"):
+            self.assertNotIn(marker, zlib.decompress(compressed))
+        for path in self.store.iterdir():
+            if path.is_file():
+                self.assertNotIn(marker, path.read_bytes())
+        with self.assertRaises(ValueError):
+            self.vault.apply_changes({"write.py": b"secret=" + marker}, {"write.py": None})
+        self.assertFalse((self.root / "write.py").exists())
+
+    def test_excluded_bytes_never_become_implicit_deletions(self):
+        target = self.write("src/runtime.cfg", b"secret=value123")
+        secret = self.vault.capture()
+        target.write_bytes(b"normal configuration")
+        clean = self.vault.capture()
+        self.assertEqual(self.vault.diff(secret["id"]), [])
+        with self.assertRaises(ValueError):
+            self.vault.restore(secret["id"], ["src/runtime.cfg"], {"src/runtime.cfg": sha(target.read_bytes())})
+        self.write(".blackboxignore", b"src/\n")
+        ignored = self.vault.capture()
+        self.assertEqual(self.vault.diff(clean["id"]), [])
+        (self.root / ".blackboxignore").unlink()
+        self.assertEqual(self.vault.diff(ignored["id"]), [])
+        target.write_bytes(b"secret=other")
+        self.assertEqual(self.vault.diff(clean["id"]), [])
+        with self.assertRaises(ValueError):
+            self.vault.preview(clean["id"], "src/runtime.cfg")
+        with self.assertRaises(ValueError):
+            self.vault.restore(clean["id"], ["src/runtime.cfg"], {"src/runtime.cfg": None})
+        self.assertEqual(target.read_bytes(), b"secret=other")
+
+    def test_unsupported_ignore_aborts_without_new_snapshot(self):
+        self.write("file", b"first")
+        first = self.vault.capture()
+        self.write(".blackboxignore", b"!include-all\n")
+        with self.assertRaises(ValueError):
+            self.vault.capture()
+        self.assertEqual(self.vault.history(), [first])
+
+    def test_stale_preview_invalid_ids_and_scope(self):
+        file = self.write("one", b"1")
+        first = self.vault.capture()
+        file.write_bytes(b"2")
+        row = self.vault.diff(first["id"])[0]
+        file.write_bytes(b"3")
+        with self.assertRaises(ValueError):
+            self.vault.restore(first["id"], ["one"], {"one": row["before"]})
+        self.assertEqual(file.read_bytes(), b"3")
+        for selected, expected in ((["one"], {}), ([], {}), (["one", "one"], {"one": sha(b"3")}),
+                                   (["one"], {"one": sha(b"3"), "extra": None})):
+            with self.assertRaises(ValueError):
+                self.vault.restore(first["id"], selected, expected)
+        with self.assertRaises(ValueError):
+            self.vault.restore("foreign", ["one"], {"one": sha(b"3")})
+        self.assertEqual(self.vault.history(), [first])
+        other = self.base / "other"
+        other.mkdir()
+        with self.assertRaises(ValueError):
+            Vault(other, self.store)
+        with self.assertRaises(ValueError):
+            Vault(self.root, self.root / "vault")
+        self.assertFalse((self.root / "vault").exists())
+
+    def test_unsafe_names_and_conflicting_writes(self):
+        for path in ("../file", "", "a/../file", "/absolute", "d:/demo/file", "\\\\server\\share",
+                     "//server/share", "a//b", "a/./b", "sub\\bad", "file.txt:extra", ".git/config",
+                     "con", "Con.txt", "x/AUX.", "PRN.log", "com¹.txt", "LPT1", "foo ", "a.",
+                     "source/\0test", "FILE~1.TXT", "NUL", "x/<bad>", ".env", ".ssh/id_rsa"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                validate_path(path)
+        for names in (["A", "a"], ["file", "file/child.py"], ["café", "cafe\u0301"]):
+            with self.assertRaises(ValueError):
+                self.vault.apply_changes(dict.fromkeys(names, b"hi"), dict.fromkeys(names))
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_hard_links_are_outside_scope(self):
+        outside = self.base / "private.txt"
+        outside.write_bytes(b"private")
+        os.link(outside, self.root / "inside")
+        record = self.vault.capture()
+        self.assertEqual(record["files"], 0)
+        with self.assertRaises(ValueError):
+            self.vault.apply_changes({"inside": b"change"}, {"inside": sha(b"private")})
+        self.assertEqual(outside.read_bytes(), b"private")
+
+    def test_linked_directory_never_read_or_written(self):
+        external = self.base / "other-project"
+        external.mkdir()
+        (external / "example.py").write_bytes(b"other project")
+        link = self.root / "src"
+        if os.name == "nt":
+            # Windows directory junctions work without enabling Developer Mode.
+            subprocess.run(["powershell.exe", "-NoProfile", "-Command",
+                            "New-Item -ItemType Junction -Path $env:AB_LINK -Target $env:AB_OTHER | Out-Null"],
+                           env={**os.environ, "AB_LINK": str(link), "AB_OTHER": str(external)},
+                           check=True, timeout=10)
+            self.assertTrue(link.is_junction())
+        else:
+            link.symlink_to(external, target_is_directory=True)
+        snapshot = self.vault.capture()
+        self.assertEqual(snapshot["skipped_reasons"]["link_or_special"], 1)
+        self.assertEqual(self.vault.manifest(snapshot["id"]), {})
+        with self.assertRaises(ValueError):
+            self.vault.apply_changes({"src/example.py": b"new"}, {"src/example.py": None})
+        self.assertEqual((external / "example.py").read_bytes(), b"other project")
+
+    def test_corrupt_target_refuses_restore_without_file_changes(self):
+        path = self.write("one", b"expected")
+        first = self.vault.capture()
+        path.write_bytes(b"current")
+        db = self.db()
+        with db:
+            db.execute("UPDATE blocks SET compressed=?", (zlib.compress(b"corrupted"),))
+        with self.assertRaises(ValueError):
+            self.restore(first)
+        self.assertEqual(path.read_bytes(), b"current")
+        self.assertEqual(len(self.vault.history()), 1)
+
+    def test_simultaneous_scans_create_single_snapshot(self):
+        self.write("one", b"first")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            captures = list(pool.map(lambda _: Vault(self.root, self.store).capture(), range(8)))
+        self.assertEqual(sum(s is not None for s in captures), 1)
+        self.assertEqual(len(self.vault.history()), 1)
+
+    def test_partial_failure_rolls_back_new_and_existing_files(self):
+        self.write("a", b"original")
+        self.write("z", b"last")
+        original_write = ProjectFiles.write
+
+        def fail_last(files, path, content, expected, mode, nonce):
+            if path == "z":
+                raise PermissionError("QA write failure")
+            return original_write(files, path, content, expected, mode, nonce)
+
+        with patch.object(ProjectFiles, "write", fail_last), self.assertRaises(PermissionError):
+            self.vault.apply_changes(
+                {"a": None, "new/file": b"created", "z": b"changed"},
+                {"a": sha(b"original"), "new/file": None, "z": sha(b"last")},
+            )
+        self.assertEqual((self.root / "a").read_bytes(), b"original")
+        self.assertEqual((self.root / "z").read_bytes(), b"last")
+        self.assertFalse((self.root / "new").exists())
+        self.assertFalse(self.vault.status()["pending_recovery"])
+        self.assertEqual(self.vault.history()[0]["reason"], "before-merge")
+
+    def _crash_after_write(self):
+        self.write("a", b"original")
+        self.write("b", b"original")
+        code = """
+from blackbox.vault import Vault
+from blackbox.vault_io import ProjectFiles
+import os, sys
+vault = Vault(sys.argv[1], sys.argv[2])
+real = ProjectFiles.write
+def before_crash(*args, **kwargs):
+    real(*args, **kwargs)
+    os._exit(47)
+ProjectFiles.write = before_crash
+vault.apply_changes({'a': b'new', 'b': b'new'}, {'a': sys.argv[3], 'b': sys.argv[3]})
+"""
+        result = subprocess.run([sys.executable, "-c", code, str(self.root), str(self.store), sha(b"original")],
+                                cwd=Path(__file__).resolve().parents[1], timeout=20)
+        self.assertEqual(result.returncode, 47)
+        self.assertEqual((self.root / "a").read_bytes(), b"new")
+        self.assertEqual((self.root / "b").read_bytes(), b"original")
+
+    def test_ungraceful_exit_recovers_on_reopen(self):
+        self._crash_after_write()
+        recovered = Vault(self.root, self.store)
+        self.assertFalse(recovered.status()["pending_recovery"])
+        self.assertEqual((self.root / "a").read_bytes(), b"original")
+        self.assertFalse(list(self.root.glob(TEMP_PREFIX + "*")))
+        self.assertEqual(self.db().execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_ungraceful_exit_never_overwrites_third_party_edit(self):
+        self._crash_after_write()
+        edited = self.write("a", b"edited after crash")
+        recovered = Vault(self.root, self.store)
+        self.assertTrue(recovered.status()["pending_recovery"])
+        self.assertEqual(edited.read_bytes(), b"edited after crash")
+        with self.assertRaises(ValueError):
+            recovered.capture()
+        self.assertEqual(recovered.history()[0]["reason"], "before-merge")
+        edited.write_bytes(b"original")
+        self.assertFalse(Vault(self.root, self.store).status()["pending_recovery"])
+
+    @unittest.skipUnless(shutil.which("git"), "Git not installed")
+    def test_git_evidence_staged_worktree_no_config_execution(self):
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True,
+                                  timeout=10, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull,
+                                                   "GIT_CONFIG_NOSYSTEM": "1"}).stdout
+
+        git("init", "--quiet", "-b", "main")
+        self.write("task.py", b"print(2)\n")
+        git("add", "task.py")
+        git("-c", "user.name=Local Fixture", "-c", "user.email=local@example.invalid",
+            "commit", "--quiet", "-m", "initial test input")
+        head = git("rev-parse", "HEAD").decode().strip()
+        clean = self.vault.capture()
+        self.assertTrue(clean["git"]["available"])
+        self.assertEqual(clean["git"]["head"], head)
+        self.assertFalse(clean["git"]["dirty"])
+        self.write("task.py", b"print(3)\n")
+        modified = self.vault.capture()
+        self.assertIn({"status": " M", "path": "task.py"}, modified["git"]["changes"])
+        git("add", "task.py")
+        staged = self.vault.capture()
+        self.assertIn({"status": "M ", "path": "task.py"}, staged["git"]["changes"])
+        git("config", "filter.untrusted.clean", "touch executed.txt")
+        git("config", "core.fsmonitor", "touch executed.txt")
+        self.write(".gitattributes", b"*.py filter=untrusted\n")
+        self.write("task.py", b"print(4)\n")
+        self.vault.capture()
+        self.assertFalse((self.root / "executed.txt").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

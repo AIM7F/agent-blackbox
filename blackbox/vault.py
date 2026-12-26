@@ -1,0 +1,587 @@
+"""Project-local, content-addressed history with rollback-safe, confirmed writes."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import stat
+import threading
+import time
+from typing import Iterator
+import uuid
+from weakref import WeakValueDictionary
+import zlib
+
+from .privacy import redact
+from .vault_git import git_stamp, git_status
+from .vault_io import ProjectFiles, directory_identity, writer_lock
+from .vault_paths import (
+    MAX_ENTRIES, MAX_FILE_BYTES, MAX_PROJECT_BYTES, TEMP_PREFIX, Excluded,
+    IgnoreRules, check_regular, decode_source, digest, is_link, path_key,
+    read_regular, stamp, validate_content, validate_path,
+)
+
+
+__all__ = ["Vault", "validate_path", "validate_content"]
+
+_HASH = re.compile(r"[a-f0-9]{64}")
+_PREVIEW_CHARS = 128 * 1024
+_ROOTS: WeakValueDictionary = WeakValueDictionary()
+_ROOTS_LOCK = threading.Lock()
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS blocks (
+    digest TEXT PRIMARY KEY, size INTEGER NOT NULL, compressed BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS snapshots (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, detail TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS coverage (
+    start INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, dirs TEXT NOT NULL, omitted TEXT NOT NULL
+);
+-- An unchanged file has one row over any number of snapshots. The end is exclusive.
+CREATE TABLE IF NOT EXISTS versions (
+    path TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER,
+    digest TEXT NOT NULL REFERENCES blocks, mode INTEGER NOT NULL,
+    PRIMARY KEY(path, start)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS current_path ON versions(path) WHERE end IS NULL;
+CREATE INDEX IF NOT EXISTS previous_versions ON versions(end, start);
+CREATE TABLE IF NOT EXISTS cache (
+    path TEXT PRIMARY KEY, stamp TEXT NOT NULL, digest TEXT, mode INTEGER, exclusion TEXT,
+    verified_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recovery (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1), journal TEXT NOT NULL
+);
+"""
+
+
+def _pack(value: object) -> str:
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
+
+
+def _utc() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _metadata(db: sqlite3.Connection, key: str) -> str | None:
+    row = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def _latest(db: sqlite3.Connection) -> dict | None:
+    row = db.execute("SELECT detail FROM snapshots ORDER BY seq DESC LIMIT 1").fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def _versions(db: sqlite3.Connection, snapshot_id: str | None = None) -> dict[str, tuple[str, int]]:
+    if snapshot_id is None:
+        rows = db.execute("SELECT path,digest,mode FROM versions WHERE end IS NULL")
+    else:
+        found = db.execute("SELECT seq FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
+        if found is None:
+            raise ValueError("Snapshot not found in this project.")
+        seq = found[0]
+        rows = db.execute("SELECT path,digest,mode FROM versions "
+                          "WHERE start<=? AND (end IS NULL OR end>?)", (seq, seq))
+    return {path: (key, mode) for path, key, mode in rows}
+
+
+def _coverage(db: sqlite3.Connection, snapshot_id: str) -> tuple[list[str], set[str]]:
+    row = db.execute("SELECT dirs,omitted FROM coverage WHERE start <= "
+                     "(SELECT seq FROM snapshots WHERE id=?) ORDER BY start DESC LIMIT 1",
+                     (snapshot_id,)).fetchone()
+    if not row:
+        raise ValueError("Snapshot coverage is unavailable.")
+    return json.loads(row[0]), set(json.loads(row[1]))
+
+
+def _omitted(path: str, boundaries: set[str]) -> bool:
+    """An excluded file in an older snapshot is unknown, never evidence of deletion."""
+    parts = path_key(path).split("/")
+    return any(digest("/".join(parts[:i]).encode()) in boundaries for i in range(1, len(parts) + 1))
+
+
+def _content(db: sqlite3.Connection, key: str) -> bytes:
+    if not isinstance(key, str) or not _HASH.fullmatch(key):
+        raise ValueError("Invalid content identifier.")
+    row = db.execute("SELECT size,compressed FROM blocks WHERE digest=?", (key,)).fetchone()
+    if not row or not 0 <= row[0] <= MAX_FILE_BYTES:
+        raise ValueError("Snapshot data unavailable.")
+    try:
+        decoder = zlib.decompressobj()
+        content = decoder.decompress(row[1], row[0] + 1)
+    except zlib.error:
+        raise ValueError("Snapshot data failed integrity verification.") from None
+    if (len(content) != row[0] or not decoder.eof or decoder.unused_data
+            or digest(content) != key):
+        raise ValueError("Snapshot data failed integrity verification.")
+    decode_source(content)
+    return content
+
+
+@dataclass
+class _Scan:
+    files: dict[str, tuple[str, int]] = field(default_factory=dict)
+    skipped: Counter = field(default_factory=Counter)
+    excluded: set[str] = field(default_factory=set)
+    directories: list[str] = field(default_factory=list)
+    size: int = 0
+
+    def blocked(self, path: str) -> bool:
+        parts = path.split("/")
+        return any(path_key("/".join(parts[:n])) in self.excluded for n in range(1, len(parts) + 1))
+
+
+def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
+          *, save: bool, force: bool) -> _Scan:
+    cache = {}
+    if save:
+        cache = {p: (s, key, mode, skip, at) for p, s, key, mode, skip, at in db.execute(
+            "SELECT path,stamp,digest,mode,exclusion,verified_at FROM cache")}
+    now = int(time.time())
+    result = _Scan()
+    directory_stack = [(root, "")]
+    device = directory_identity(root)[0]
+    seen: set[str] = set()
+    count = 0
+    while directory_stack:
+        folder, prefix = directory_stack.pop()
+        if directory_identity(folder)[0] != device:
+            raise ValueError("The project contains a nested filesystem.")
+        with os.scandir(folder) as iterator:
+            for item in iterator:
+                count += 1
+                if count > MAX_ENTRIES:
+                    raise ValueError("Project exceeds the entry limit. Exclude generated directories.")
+                relative = prefix + item.name
+                try:
+                    rules.check(relative)
+                    name_key = path_key(relative)
+                    if name_key in seen:
+                        raise ValueError("File names differ only in case or Unicode normalization.")
+                    seen.add(name_key)
+                    info = item.stat(follow_symlinks=False)
+                    if is_link(info):
+                        raise Excluded("link_or_special")
+                    if stat.S_ISDIR(info.st_mode):
+                        result.directories.append(relative)
+                        directory_stack.append((folder / item.name, relative + "/"))
+                        continue
+                    check_regular(info)
+                    if info.st_size > MAX_FILE_BYTES:
+                        raise Excluded("too_large")
+                    # Windows DirEntry returns zero identity fields. Use the actual
+                    # file record when detecting replacements and multiple links.
+                    path = folder / item.name
+                    if os.name == "nt":
+                        info = path.lstat()
+                        check_regular(info)
+                    signature = stamp(info)
+                    prior = cache.pop(relative, None)
+                    # NTFS creation time can survive an in-place edit. Spread
+                    # full-byte rechecks over 2–4 minutes, even with a constant
+                    # size and manually restored modification time.
+                    ttl = 120 + zlib.crc32(relative.encode()) % 120
+                    if prior and not force and signature == prior[0] and 0 <= now - prior[4] < ttl:
+                        _, key, mode, exclusion, _ = prior
+                    else:
+                        raw, info = read_regular(path)
+                        signature = stamp(info)
+                        mode = info.st_mode & 0o777
+                        key, exclusion = digest(raw), None
+                        if force or not prior or key != prior[1]:
+                            try:
+                                decode_source(raw)
+                            except Excluded as exc:
+                                key, exclusion = None, exc.reason
+                        if save and key and not db.execute("SELECT 1 FROM blocks WHERE digest=?", (key,)).fetchone():
+                            db.execute("INSERT INTO blocks VALUES(?,?,?)", (key, len(raw), zlib.compress(raw, 3)))
+                        if save:
+                            db.execute("INSERT OR REPLACE INTO cache VALUES(?,?,?,?,?,?)",
+                                       (relative, signature, key, mode, exclusion, now))
+                    if exclusion:
+                        raise Excluded(exclusion)
+                    result.size += info.st_size
+                    if result.size > MAX_PROJECT_BYTES:
+                        raise ValueError("Source exceeds the project size limit. Exclude generated files.")
+                    result.files[relative] = (key, mode)
+                except Excluded as exc:
+                    result.skipped[exc.reason] += 1
+                    result.excluded.add(path_key(relative))
+    if save:
+        db.executemany("DELETE FROM cache WHERE path=?", ((p,) for p in cache))
+    if IgnoreRules(root).fingerprint != rules.fingerprint:
+        raise ValueError("The project exclusion rules changed. Retry the operation.")
+    return result
+
+
+class Vault:
+    """A vault is permanently bound to one project root and one private data directory."""
+
+    def __init__(self, root: Path, data: Path):
+        root, data = Path(root).absolute(), Path(data).absolute()
+        directory_identity(root)
+        self.root = root.resolve(strict=True)
+        self.data = data.resolve()
+        if self.root.is_relative_to(self.data) or self.data.is_relative_to(self.root):
+            raise ValueError("Keep Blackbox storage separate from the protected project.")
+        if os.name == "nt" and (self.root.drive.startswith("\\\\") or self.data.drive.startswith("\\\\")):
+            raise ValueError("Choose a local project folder.")
+        data.mkdir(parents=True, mode=0o700, exist_ok=True)
+        self._data_identity = directory_identity(data)
+        self._files = ProjectFiles(self.root)
+        # Two explicitly selected account scopes can point at the same checkout.
+        # They share only this lock, never snapshots, events or app configuration.
+        with _ROOTS_LOCK:
+            self._root_lock = _ROOTS.setdefault(self._files.identity, threading.RLock())
+        self._database = self.data / "vault.sqlite3"
+        with self._open(write=True, setup=True) as db:
+            self._recover(db)
+
+    @contextmanager
+    def _open(self, *, write: bool = False, setup: bool = False) -> Iterator[sqlite3.Connection]:
+        self._files.verify()
+        if directory_identity(self.data) != self._data_identity:
+            raise ValueError("Storage directory changed.")
+        with (self._root_lock if write else nullcontext()), (
+            writer_lock(self.data / "vault.lock") if write else nullcontext()
+        ):
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                try:
+                    check_regular(Path(str(self._database) + suffix).lstat())
+                except FileNotFoundError:
+                    if not suffix and not setup:
+                        raise OSError("Project history is unavailable.") from None
+            db = sqlite3.connect(self._database, timeout=30)
+            try:
+                db.execute("PRAGMA foreign_keys=ON")
+                db.execute("PRAGMA trusted_schema=OFF")
+                db.execute("PRAGMA synchronous=FULL")
+                if setup:
+                    version = db.execute("PRAGMA user_version").fetchone()[0]
+                    if version not in (0, 1):
+                        raise ValueError("This vault requires a newer Agent Blackbox version.")
+                    if version == 0:
+                        db.execute("PRAGMA journal_mode=WAL")
+                        db.executescript(_SCHEMA)
+                        with db:
+                            db.execute("INSERT OR IGNORE INTO metadata VALUES('binding', ?)", (self._binding(),))
+                            db.execute("PRAGMA user_version=1")
+                if _metadata(db, "binding") != self._binding():
+                    raise ValueError("This vault belongs to a different project or directory.")
+                if not write:
+                    db.execute("PRAGMA query_only=ON")
+                    db.execute("BEGIN")
+                elif not setup and not self._recover(db):
+                    raise ValueError("An interrupted file operation needs review. Your backup is intact.")
+                yield db
+            finally:
+                db.close()
+
+    def _binding(self) -> str:
+        return digest(_pack([os.path.normcase(str(self.root)), self._files.identity]).encode())
+
+    def capture(self, reason: str = "auto", force: bool = False) -> dict | None:
+        """Return None on unchanged polls. A forced capture always creates a checkpoint."""
+        with self._open(write=True) as db, db:
+            return self._capture(db, reason, force)
+
+    def _capture(self, db: sqlite3.Connection, reason: str, force: bool) -> dict | None:
+        rules = IgnoreRules(self.root)
+        current = _scan(self.root, db, rules, save=True, force=force)
+        self._files.verify()
+        previous = _versions(db)
+        changed = sorted(path for path in current.files.keys() | previous.keys()
+                         if current.files.get(path) != previous.get(path))
+        git = git_stamp(self.root)
+        # Only hashed boundaries are retained for sensitive or skipped names.
+        dirs = _pack(sorted(current.directories))
+        omissions = _pack(sorted(digest(path.encode("utf-8", "surrogatepass"))
+                                  for path in current.excluded))
+        structure = digest((dirs + omissions).encode())
+        signature = _pack([git, structure, rules.fingerprint, current.skipped])
+        if not force and not changed and _metadata(db, "scan") == signature:
+            return None
+        metadata = {
+            "id": uuid.uuid4().hex, "at": _utc(), "reason": redact(reason)[:80],
+            "files": len(current.files), "changes": len(changed), "paths": changed[:40],
+            "paths_omitted": max(len(changed) - 40, 0), "bytes": current.size,
+            "directories": len(current.directories), "skipped": sum(current.skipped.values()),
+            "skipped_reasons": dict(current.skipped), "git": git_status(self.root, self.data, rules, git),
+        }
+        seq = db.execute("INSERT INTO snapshots(id,detail) VALUES(?,?)",
+                         (metadata["id"], _pack(metadata))).lastrowid
+        latest = db.execute("SELECT fingerprint FROM coverage ORDER BY start DESC LIMIT 1").fetchone()
+        if not latest or latest[0] != structure:
+            db.execute("INSERT INTO coverage VALUES(?,?,?,?)", (seq, structure, dirs, omissions))
+        db.executemany("UPDATE versions SET end=? WHERE path=? AND end IS NULL",
+                       ((seq, path) for path in changed if path in previous))
+        db.executemany("INSERT INTO versions(path,start,digest,mode) VALUES(?,?,?,?)",
+                       ((path, seq, *current.files[path]) for path in changed if path in current.files))
+        db.execute("INSERT OR REPLACE INTO metadata VALUES('scan',?)", (signature,))
+        return metadata
+
+    def history(self, limit: int = 100) -> list[dict]:
+        with self._open() as db:
+            return [json.loads(row[0]) for row in db.execute(
+                "SELECT detail FROM snapshots ORDER BY seq DESC LIMIT ?", (max(0, min(limit, 1000)),))]
+
+    def manifest(self, snapshot_id: str) -> dict[str, str]:
+        if not snapshot_id:
+            raise ValueError("Choose a stored snapshot.")
+        with self._open() as db:
+            return {path: key for path, (key, _) in _versions(db, snapshot_id).items()}
+
+    def directories(self, snapshot_id: str) -> list[str]:
+        with self._open() as db:
+            return _coverage(db, snapshot_id)[0]
+
+    def content(self, key: str) -> bytes:
+        with self._open() as db:
+            return _content(db, key)
+
+    @contextmanager
+    def reader(self) -> Iterator[Callable[[str], bytes]]:
+        """Hold one read transaction during materialization; each block is verified."""
+        with self._open() as db:
+            yield lambda key: _content(db, key)
+
+    def status(self) -> dict:
+        with self._open() as db:
+            latest = _latest(db)
+            return {
+                "latest": latest,
+                "snapshots": db.execute("SELECT count(*) FROM snapshots").fetchone()[0],
+                "skipped": latest["skipped"] if latest else 0,
+                "skipped_reasons": latest["skipped_reasons"] if latest else {},
+                "pending_recovery": bool(db.execute("SELECT 1 FROM recovery").fetchone()),
+                "database_bytes": self._database.stat().st_size,
+            }
+
+    def diff(self, snapshot_id: str) -> list[dict]:
+        """List visible, restorable actions from today's files to the chosen snapshot."""
+        if not snapshot_id:
+            raise ValueError("Choose a stored snapshot.")
+        with self._root_lock, self._open() as db:
+            target = _versions(db, snapshot_id)
+            _, omitted = _coverage(db, snapshot_id)
+            rules = IgnoreRules(self.root)
+            current = _scan(self.root, db, rules, save=False, force=True)
+            result = []
+            for path in sorted(current.files.keys() | target.keys()):
+                if path not in current.files and (rules.excludes(path) or current.blocked(path)):
+                    continue
+                if path not in target and _omitted(path, omitted):
+                    continue
+                before = current.files.get(path, (None,))[0]
+                after = target.get(path, (None,))[0]
+                if before == after:
+                    continue
+                kind = "added" if before is None else "deleted" if after is None else "modified"
+                result.append({"path": path, "kind": kind, "before": before, "after": after})
+            return result
+
+    def preview(self, snapshot_id: str, path: str) -> dict:
+        with self._root_lock, self._open() as db:
+            IgnoreRules(self.root).check(path)
+            before, _ = self._files.read(path)
+            _, omitted = _coverage(db, snapshot_id)
+            if _omitted(path, omitted):
+                raise ValueError("This file was outside the snapshot's coverage.")
+            target = _versions(db, snapshot_id).get(path, (None,))[0]
+            new = decode_source(_content(db, target)) if target is not None else None
+        old = decode_source(before) if before is not None else None
+        return {
+            "path": path, "before": old[:_PREVIEW_CHARS] if old is not None else None,
+            "after": new[:_PREVIEW_CHARS] if new is not None else None,
+            "before_hash": digest(before) if before is not None else None, "after_hash": target,
+            "truncated": any(len(text or "") > _PREVIEW_CHARS for text in (old, new)),
+            "binary": False,
+        }
+
+    @staticmethod
+    def _check_selection(paths: list[str], expected: dict) -> None:
+        if not isinstance(paths, list) or not paths or not isinstance(expected, dict):
+            raise ValueError("Choose one or more files from the preview.")
+        aliases = {path_key(validate_path(path)) for path in paths}
+        if len(aliases) != len(paths) or set(expected) != set(paths):
+            raise ValueError("The selected files differ from the confirmed preview.")
+        if any(value is not None and (not isinstance(value, str) or not _HASH.fullmatch(value))
+               for value in expected.values()):
+            raise ValueError("The preview contains an invalid file identifier.")
+        for key in aliases:
+            parts = key.split("/")
+            if any("/".join(parts[:i]) in aliases for i in range(1, len(parts))):
+                raise ValueError("A file conflicts with a directory. Resolve the conflict first.")
+
+    def restore(self, snapshot_id: str, paths: list[str], expected: dict) -> dict:
+        """Apply only the exact paths and before-hashes the user reviewed."""
+        self._check_selection(paths, expected)
+        if not snapshot_id:
+            raise ValueError("Choose a stored snapshot.")
+        with self._open(write=True) as db:
+            target = _versions(db, snapshot_id)
+            _, omitted = _coverage(db, snapshot_id)
+            if any(_omitted(path, omitted) for path in paths):
+                raise ValueError("A selected file was outside the snapshot's coverage.")
+            desired = {path: target.get(path, (None, None)) for path in paths}
+            return self._apply(db, desired, expected, "restore", {})
+
+    def apply_changes(self, changes: dict[str, bytes | None], expected: dict,
+                      reason: str = "merge") -> dict:
+        """Apply reviewed scheduler output through the same guarded transaction."""
+        if not isinstance(changes, dict):
+            raise ValueError("The proposed file set is invalid.")
+        self._check_selection(list(changes), expected)
+        desired = {}
+        new_content = {}
+        for path, content in changes.items():
+            if content is None:
+                desired[path] = (None, None)
+            else:
+                validate_content(path, content)
+                key = digest(content)
+                new_content[key] = content
+                desired[path] = (key, None)
+        with self._open(write=True) as db:
+            return self._apply(db, desired, expected, reason, new_content)
+
+    def _apply(self, db: sqlite3.Connection, desired: dict, expected: dict, reason: str,
+               new_content: dict[str, bytes]) -> dict:
+        """Commit a backup and undo log *before* touching any project file."""
+        rules = IgnoreRules(self.root)
+        operations = []
+        missing_dirs = set()
+        write_size = 0
+        for path, (key, mode) in sorted(desired.items()):
+            rules.check(path)
+            before, previous_mode = self._files.current(path)
+            if before != expected[path]:
+                raise ValueError("A file changed after preview. Review the changes again.")
+            if before == key:
+                continue
+            if key is not None:
+                raw = new_content[key] if key in new_content else _content(db, key)
+                write_size += len(raw)
+                if write_size > MAX_PROJECT_BYTES:
+                    raise ValueError("Too many bytes for one operation.")
+                parent = Path(path).parent
+                while parent.parts and not (self.root / parent).exists():
+                    missing_dirs.add(parent.as_posix())
+                    parent = parent.parent
+            operations.append({
+                "path": path, "before": before, "after": key,
+                "mode": previous_mode, "new_mode": mode if mode is not None else previous_mode,
+                "nonce": uuid.uuid4().hex,
+            })
+        if not operations:
+            raise ValueError("No changes remain to apply.")
+        if shutil.disk_usage(self.root).free < write_size + 1024 * 1024:
+            raise OSError("Free disk space is too low to apply this change safely.")
+        with db:
+            backup = self._capture(db, "before-" + reason, True)
+            originals = _versions(db)
+            for op in operations:
+                if originals.get(op["path"], (None,))[0] != op["before"]:
+                    raise ValueError("The backup differs from the preview. No files were changed.")
+                if op["before"] is not None:
+                    _content(db, op["before"])  # Verify old, possibly deduplicated bytes.
+            log = {"backup": backup["id"], "items": operations, "ignore": rules.fingerprint,
+                   "created_dirs": sorted(missing_dirs, key=lambda d: (d.count("/"), d), reverse=True)}
+            db.execute("INSERT INTO recovery VALUES(1,?)", (_pack(log),))
+
+        try:
+            for op in operations:
+                key = op["after"]
+                raw = None if key is None else (new_content[key] if key in new_content else _content(db, key))
+                if IgnoreRules(self.root).fingerprint != rules.fingerprint:
+                    raise ValueError("Exclusions changed during the file operation.")
+                self._files.write(op["path"], raw, op["before"], op["new_mode"], op["nonce"])
+            with db:
+                after = self._capture(db, reason, True)
+                verified = _versions(db)
+                for op in operations:
+                    if verified.get(op["path"], (None,))[0] != op["after"]:
+                        raise ValueError("File contents changed during application.")
+                db.execute("DELETE FROM recovery")
+        except BaseException:
+            if not self._recover(db):
+                raise ValueError("An external edit interrupted the rollback. The backup is intact.") from None
+            raise
+        return {"backup": backup, "snapshot": after, "restored": len(operations)}
+
+    def _recover(self, db: sqlite3.Connection) -> bool:
+        """Replay an interrupted undo log idempotently, never overwriting a third value."""
+        row = db.execute("SELECT journal FROM recovery WHERE singleton=1").fetchone()
+        if row is None:
+            return True
+        journal = json.loads(row[0])
+        try:
+            rules = IgnoreRules(self.root)
+            if journal["ignore"] != rules.fingerprint:
+                return False
+            backup = _versions(db, journal["backup"])
+        except (OSError, ValueError):
+            return False
+        complete = True
+        for op in reversed(journal["items"]):
+            try:
+                path = rules.check(op["path"])
+                if not re.fullmatch("[0-9a-f]{32}", op["nonce"]):
+                    return False
+                if backup.get(path, (None,))[0] != op["before"]:
+                    return False
+                temp = self._files.target(path).with_name(TEMP_PREFIX + op["nonce"])
+                try:
+                    check_regular(temp.lstat())
+                    temp.unlink()
+                except FileNotFoundError:
+                    pass
+                actual, _ = self._files.current(path)
+                if actual == op["before"]:
+                    continue
+                if actual != op["after"]:
+                    complete = False
+                    continue
+                raw = None if op["before"] is None else _content(db, op["before"])
+                self._files.write(path, raw, actual, op["mode"], op["nonce"])
+            except (OSError, ValueError):
+                complete = False
+        for path in journal["created_dirs"]:
+            try:
+                folder = self._files.target(rules.check(path))
+                directory_identity(folder)
+                folder.rmdir()  # Never recursively remove externally created data.
+            except (OSError, ValueError):
+                pass
+        if complete:
+            with db:
+                db.execute("DELETE FROM recovery")
+        return complete
+
+    def prune(self, keep: int) -> dict:
+        """Explicit retention, never automatic. Reclaim only unreferenced blocks."""
+        if type(keep) is not int or keep < 1:
+            raise ValueError("Keep at least one snapshot.")
+        with self._open(write=True) as db, db:
+            row = db.execute("SELECT seq FROM snapshots ORDER BY seq DESC LIMIT 1 OFFSET ?",
+                             (keep - 1,)).fetchone()
+            if not row:
+                return {"snapshots": 0, "blocks": 0}
+            removed = db.execute("DELETE FROM snapshots WHERE seq<?", row).rowcount
+            db.execute("DELETE FROM versions WHERE end<=?", row)
+            db.execute("DELETE FROM coverage WHERE start < "
+                       "(SELECT max(start) FROM coverage WHERE start <= ?)", row)
+            blocks = db.execute("DELETE FROM blocks WHERE digest NOT IN (SELECT digest FROM versions)").rowcount
+            return {"snapshots": removed, "blocks": blocks}
