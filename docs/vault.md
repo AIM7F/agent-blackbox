@@ -26,6 +26,10 @@ The rules live in [vault_paths.py](../blackbox/vault_paths.py) and [privacy.py](
 
 Place a UTF-8 file named `.blackboxignore` at the project root. One pattern per line is sufficient.
 
+A nested `.blackboxignore` excludes its entire subtree from the enclosing project. Newly excluded paths are omitted from new change lists. Older records, briefs and task copies can still contain previously captured data. Review them separately before sharing.
+
+Within a library, separate projects cannot be ancestors or descendants of one another. This includes archived projects. Separate authorized accounts may use the same root. In a legacy nested layout, the outer project retains historical browsing and copy-out. Save a copy to a separate folder and remove any private content before registering it. Libraries cannot see each other's registered roots.
+
 ```text
 # Local working files
 private/

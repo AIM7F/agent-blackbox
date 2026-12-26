@@ -2,6 +2,8 @@
 
 ## 从需求到合并
 
+**交接与普通协作的权限不同。** 在交接中勾选 Codex 仅授权它负责测试和审查。如果开发方离线，系统在原环境重试，跨角色改派需要额外操作。普通协作的离线任务可由其他已选代理接手。触发额度限制时不使用换账号的办法继续执行。审查方收到变更内容和执行次数统计。完整的本地命令记录不会作为审查回执再次转发。工程文件和已授权的摘要内仍可能包含命令内容。
+
 选中一个正在保护的工程，输入需求，选择愿意分享该工程的代理环境，然后点击**启动协作**。一个已授权的 CLI 可以同时运行两个独立任务。执行过程中可能消耗所选服务商的额度。应用本身的本地记录、快照和恢复功能无需模型或额外 API。
 
 1. 本地调度器先保存版本，提取工程语言、需求片段、文件名、公共接口和验收要求。它会针对修复、重构、性能或新功能调整工作说明。可在需求中直接写明函数名、期望行为和测试框架，避免并行工作时出现理解偏差。
@@ -46,6 +48,8 @@ Python 测试文件发生变动时，审查需要一份完整的详细输出。�
 - 在 Windows 上，支持由命令工具直接以 PowerShell 或 cmd.exe 启动测试运行器。内联脚本或复合命令不产生可合并的测试凭证。同一轮中如有实际失败记录，后续通过不会覆盖失败。重新审查只运行审查者，保留两位工作代理的提案。
 
 ## English
+
+Handoff consent gives the optional Codex partner testing and review responsibilities. A disconnected developer retries in the same environment until the user explicitly reassigns the work. Ordinary collaboration can use another selected provider after a connection failure. Quota limits do not cause account rotation. Reviewers see file changes and worker event counts. The extra review receipt omits command transcripts. Shared files and the approved brief can still contain commands.
 
 Choose a protected project, enter the goal, select authorized local agents and start collaboration. A single approved CLI can supply both parallel workers. The selected providers may receive the protected source and project brief and use the account's existing quota.
 

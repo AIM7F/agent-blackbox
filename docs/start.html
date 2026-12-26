@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Agent Blackbox · 圖解入門 / Quick start</title>
+<style>
+:root{font-family:"Segoe UI Variable","Microsoft JhengHei UI","Microsoft YaHei UI",system-ui,sans-serif;color:#203129;background:#f5f6f1;line-height:1.65;--green:#0b664b;--ink:#1a2a23;--muted:#52655b;--line:#cdd9cf}
+*{box-sizing:border-box}
+body,figure,h1,h2,p,ol{margin:0}
+header,main{width:min(1152px,91%);margin:auto}
+header,.brand,.language,footer{display:flex;align-items:center}
+header{justify-content:space-between;padding:21px 0;border-bottom:1px solid var(--line);gap:16px}
+.brand{font-size:20px;letter-spacing:-.65px;gap:10px}
+.brand img{width:36px;height:36px}
+.toggle{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+.language{border:1px solid #c5d3c9;border-radius:30px;background:#fff;padding:3px}
+label{padding:5px 16px;cursor:pointer;color:var(--muted);border-radius:24px;font-size:14px}
+#zh:checked~header [for=zh],#en:checked~header [for=en]{color:white;background:#1c392d}
+#zh:focus-visible~header [for=zh],#en:focus-visible~header [for=en],summary:focus-visible{outline:3px solid #a25223;outline-offset:3px}
+#zh:checked~main [lang=en],#en:checked~main [lang=zh-Hant]{display:none}
+.first{display:grid;grid-template-columns:.92fr 1.3fr;align-items:center;gap:clamp(24px,5vw,72px);padding:clamp(36px,5vw,76px) 0}
+.eyebrow{text-transform:uppercase;font-weight:700;letter-spacing:.135em;color:var(--green);font-size:12.5px;display:flex;align-items:center;gap:9px}
+.eyebrow:before{content:"";width:24px;height:3px;background:#dc713a}
+h1{font-weight:700;font-size:clamp(30px,3.02vw,46px);letter-spacing:-.04em;line-height:1.17;color:var(--ink);margin:13px 0 14px;text-wrap:balance}
+p,figcaption,footer{color:var(--muted)}
+ol{list-style:none;padding:0;counter-reset:item;margin-top:27px;display:grid;gap:20px}
+li{position:relative;counter-increment:item;padding-left:45px;font-size:16px}
+li:before{content:counter(item);position:absolute;top:0;left:0;border-radius:50%;background:#d9ede0;color:var(--green);width:31px;text-align:center;line-height:31px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+li strong{display:block;margin-bottom:1px;font-size:18px;line-height:1.6;letter-spacing:-.02em}
+figure{background:#e0e9e0;border-radius:18px;padding:clamp(12px,2.3vw,29px) clamp(12px,2.3vw,29px) 16px}
+figure img{width:100%;height:auto;display:block;border-radius:7px;box-shadow:0 8px 16px #18362a12,0 1px 3px #18362a1f}
+figcaption{font-size:14px;margin-top:16px;line-height:1.5;color:#38574b}
+.more{border-top:1px solid var(--line);display:grid;grid-template-columns:.68fr 1.42fr;gap:32px;padding:40px 0}
+h2{font-size:26px;line-height:1.3;letter-spacing:-.03em;margin-bottom:12px;text-wrap:balance}
+aside p{font-size:15px;max-width:32ch}
+details{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;list-style:none;position:relative;padding:19px 40px 19px 2px;font-weight:600;color:var(--ink);line-height:1.5;font-size:18px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font-size:26px;line-height:1;position:absolute;right:8px;top:19px;font-weight:400;color:var(--green)}
+details[open] summary:after{content:"−"}
+summary:hover,details[open] summary{color:var(--green)}
+details p{padding:0 18px 16px 2px;max-width:77ch}
+details b{color:var(--ink)}
+details p:last-child{padding-bottom:22px}
+footer{border-top:1px solid var(--line);justify-content:space-between;gap:12px;padding:22px 0 35px;font-size:13px}
+@media(max-width:920px){.first,.more{grid-template-columns:1fr}.first{gap:28px}.more{gap:7px;padding:28px 0}.more p{max-width:none}.first>div{max-width:70ch}.brand{font-size:18px}header,main{width:min(700px,91%)}}
+@media(max-width:520px){header{padding:16px 0;gap:6px}.brand{gap:6px;font-size:16px}.brand img{width:26px;height:26px}label{font-size:13px;padding:5px 10px}.first{padding:30px 0}li strong,summary{font-size:17px}li{padding-left:40px}h1{font-size:30px}h2{font-size:24px}footer{align-items:start;flex-direction:column;gap:4px}}
+@media(max-width:350px){header{align-items:start;flex-direction:column;gap:12px}}
+@media print{body{background:white;font-size:11pt}.first,.more{display:block;padding:14pt 0}figure{max-width:78%;margin:16pt auto}.language{display:none}details,li,figure{break-inside:avoid}details::details-content{display:block;content-visibility:visible}summary:after{display:none}footer{padding:10pt 0}}
+</style>
+</head>
+<body>
+<input class="toggle" type="radio" id="zh" name="locale" aria-label="中文" checked>
+<input class="toggle" type="radio" id="en" name="locale" aria-label="English">
+<header>
+<div class="brand"><img src="../assets/icon.png" width="36" height="36" alt=""><span>Agent <b>Blackbox</b></span></div>
+<div class="language"><label for="zh">中文</label><label for="en" lang="en">English</label></div>
+</header>
+<main>
+<article lang="zh-Hant">
+<section class="first">
+<div>
+<p class="eyebrow">Windows 入門</p>
+<h1>先存好第一個版本</h1>
+<p>只保護本機檔案，離線也能用。這三步不會啟動 AI，無需登入或填寫金鑰。</p>
+<ol>
+<li><strong>點「选择工程文件夹」</strong><p>選一個專案的程式碼資料夾。不要選整顆硬碟、帳號資料夾或多個專案的上層目錄。</p></li>
+<li><strong>核對位置，點「开始保护」</strong><p>在工程總覽看到「保护中」和儲存時間，就可以照常編輯檔案。</p></li>
+<li><strong>打開「时间线」看看</strong><p>選最新版本，點「浏览全部文件」，確認重要程式碼都在裡面。</p></li>
+</ol>
+</div>
+<figure>
+<img width="1181" height="761" src="images/timeline-zh-CN.png" alt="範例工程 Readmeter 的時間線。左側選版本，右側可瀏覽全部檔案、比較與恢復、另存副本。">
+<figcaption>範例工程 Readmeter。先在左邊選版本，再從右邊決定要查看、另存或恢復哪些檔案。</figcaption>
+</figure>
+</section>
+<section class="more">
+<aside><h2>接下來想做什麼？</h2><p>檔案要先在編輯器裡存檔。程式主要保護 4 MiB 以內的文字與原始碼。媒體、大檔和跳過的檔案需要另行備份。</p></aside>
+<div>
+<details><summary>試試反重力和 Codex 一起做事</summary>
+<p>先選一個不含私人資料的練習工程。到「工程总览」，輸入具體需求，例如「加上分鐘換算功能，測試 0、60 和負數」。勾選 <b>Antigravity CLI</b> 和 <b>Codex CLI</b>，核對開發、測試和審查分工後，點「启动协作」。</p>
+<p>若反重力顯示已關閉，到「设置」確認是否允許這個實驗功能。只有在你同意分享工程內容並使用服務商額度時才啟動。兩個工具會用獨立副本工作。最後檢查變更和測試，確認後才合併。</p>
+</details>
+<details><summary>檔案改壞了，先找回一份副本</summary>
+<p>打開時間線，選出問題前的版本。點<b>「另存为新工程副本」</b>，選一個獨立位置並確認。先檢查新副本，原工程會保留。</p>
+<p>若只想還原一個檔案，點「比较与恢复」，先取消「选择全部文件」再勾選目標。篩選不會取消勾選隱藏項。核對所有刪除項目，再點「备份并恢复」。可從「恢复前备份」取回操作前的版本。</p>
+</details>
+<details><summary>終端關了，想接著工作</summary>
+<p>到「恢复与交接」選「恢复工作」。有「继续原会话」時，可先檢查工程和帳號再開啟。沒有原會話時，核對目標、進度和下一步，點「复制摘要」貼進新對話。摘要不能還原遺失的原始對話。</p>
+</details>
+<details><summary>讓另一個模型接手</summary>
+<p>選「交接任务」，核對接收帳號和內容。可以「编辑副本」，離開前記得複製或儲存。授權啟動會分享摘要和保護範圍內的工程檔案。<b>從摘要刪字不會從工程副本移除同一段內容。</b>不想分享檔案時，只複製必要文字。</p>
+</details>
+<details><summary>停止保護，或找回看不見的工程</summary>
+<p>關閉視窗後預設仍在背景保護。需要完全停止時，先暫停執行中的協作，再到 Windows 系統匣選「完全退出」。</p>
+<p>工程列表突然變空時，先確認使用的是同一個 Windows 帳號和同一份程式。安裝版和便攜版的資料庫分開。已封存的工程可從「设置」的工程管理區找回。</p>
+</details>
+</div>
+</section>
+<footer><span>Agent Blackbox 0.1.0　·　Windows x64</span><span>本頁可離線閱讀</span></footer>
+</article>
+<article lang="en">
+<section class="first">
+<div>
+<p class="eyebrow">Windows quick start</p>
+<h1>Save your first version</h1>
+<p>File protection works offline. These steps do not start an AI task or require a sign-in or API key.</p>
+<ol>
+<li><strong>Click “Choose project folder”</strong><p>Select one code project. Keep account folders, unrelated projects and personal files outside it.</p></li>
+<li><strong>Click “Start protection”</strong><p>Check the location first. Wait for “Protected” and a “Last saved” time, then keep editing as usual.</p></li>
+<li><strong>Check the timeline</strong><p>Select the newest version and click “Browse all files” to check your important source files.</p></li>
+</ol>
+</div>
+<figure>
+<img width="1181" height="761" src="images/timeline-en.png" alt="Readmeter history with versions on the left. Browse files, copy or compare the selected version on the right.">
+<figcaption>Readmeter is an example project. Choose a version on the left, then browse files or recover a copy on the right.</figcaption>
+</figure>
+</section>
+<section class="more">
+<aside><h2>What would you like to do?</h2><p>Save changes in your editor first. Protection covers eligible text and source files up to 4 MiB. Back up media, large files and skipped items separately.</p></aside>
+<div>
+<details><summary>Try Antigravity with Codex</summary>
+<p>Use a small project free of private content. In <b>Overview</b>, enter a goal like “Convert seconds to minutes and test zero, 60 and negative inputs.” Select <b>Antigravity CLI</b> and <b>Codex CLI</b>. Check the development, testing and review assignments. Click <b>Start collaboration</b>.</p>
+<p>If Antigravity is off, review this experimental option in Settings. Start only if you can share the project and use your providers’ quotas. The agents work on separate copies. Review their changes and tests before approving a merge.</p>
+</details>
+<details><summary>Recover a file without touching the original</summary>
+<p>Open Timeline and choose a version from before the mistake. Click <b>Save a new project copy</b>. Choose a separate location, confirm, and inspect the new files.</p>
+<p>To restore one file in place, use <b>Compare &amp; restore</b>. Clear the selection first, then select your file. Filtering keeps hidden selections. Check all deletions before choosing <b>Back up and restore</b>. The pre-restore backup keeps the previous version.</p>
+</details>
+<details><summary>Continue after a terminal closed</summary>
+<p>Choose <b>Recovery &amp; handoff → Recover work</b>. If “Resume session” is available, verify the account and project first. Otherwise, check the goal, progress and next step. Use <b>Copy summary</b> in a new conversation. A summary cannot bring back messages that were lost.</p>
+</details>
+<details><summary>Hand work to another model</summary>
+<p>Choose <b>Hand off</b>. Verify the recipient and edit the copy if needed. Save or copy it before leaving. Starting a handoff shares the summary and the covered project files. <b>Removing a line from the summary leaves the files intact.</b> To share text alone, copy only what you need.</p>
+</details>
+<details><summary>Stop protection or find a missing project</summary>
+<p>Closing the window usually keeps protection running. To stop it, pause any active team runs, then choose <b>Quit</b> from the Windows tray.</p>
+<p>If your project list appears empty, check the Windows account and edition. Portable and installed copies have separate libraries. Check Settings for archived projects.</p>
+</details>
+</div>
+</section>
+<footer><span>Agent Blackbox 0.1.0　·　Windows x64</span><span>Available offline</span></footer>
+</article>
+</main>
+</body>
+</html>

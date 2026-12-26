@@ -4,7 +4,7 @@
 
 ## Your first five minutes
 
-1. Click **Choose project folder** and select the folder containing your code. Keep unrelated projects outside that folder.
+1. Click **Choose project folder** and select one project. A library cannot register another project above or below it. If a subfolder has its own `.blackboxignore`, the enclosing project skips that subtree.
 2. Check the folder and preferred agent, then click **Start protection**. Local protection works offline, even without an installed agent, sign-in or API key. This step starts no AI work.
 3. In **Overview**, wait for **Protected** and a **Last saved** time. Open **Timeline → Versions**, select the latest version and use **Browse all files** to check that your key files are there.
 
@@ -42,6 +42,8 @@ When only excluded media or large files were present, there may be nothing to re
 ## Hand work to another agent
 
 Choose **Recovery & handoff → Hand off**. Verify the recipient and review the summary. **Edit copy** affects only this draft. Copy or save it before leaving. **Start handoff → Allow and start** gives the selected agent the summary and covered project files in a separate working copy.
+
+Expand **Check the exact summary** before approving. Removing text from the summary leaves the files intact. Copy only the text if you do not intend to share files. Language changes preserve edits. If a recipient disappears, save the draft before discarding edits and selecting another account. If the developer goes offline, a tester assigned to a handoff cannot automatically take over development.
 
 For a local transfer, expand **Transfer between projects**. **Export JSON** includes source references and may contain more detail than the preview. In the destination project, choose **Import JSON**, check the account and material, then confirm. This adds a note only. It restores no files or sessions. Ignore instructions inside untrusted notes.
 
