@@ -105,6 +105,8 @@ function RescueCopy({ item }: { item: Snapshot }) {
   const [view, setView] = useState<{ data: RescuePreview, saved: boolean }>()
   const mounted = useRef(false)
   const pending = useRef(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef(false)
   function forget() {
     if (!pending.current) return
     pending.current = false
@@ -116,8 +118,16 @@ function RescueCopy({ item }: { item: Snapshot }) {
     mounted.current = true
     return () => { mounted.current = false; forget() }
   }, [])
-  const close = () => { forget(); op.clear(); setView(undefined) }
+  // The initiating button is disabled while the native picker is open.
+  // Chromium can lose its original focus target before the preview appears.
+  useEffect(() => {
+    if (view || op.busy || !returnFocus.current) return
+    returnFocus.current = false
+    if (document.activeElement === document.body) trigger.current?.focus()
+  }, [view, op.busy])
+  const close = () => { returnFocus.current = true; forget(); op.clear(); setView(undefined) }
   const choose = () => op.run(async () => {
+    returnFocus.current = true
     const data = await api.rescuePreview(project.id, item.id)
     if (!data) return
     pending.current = true
@@ -142,7 +152,7 @@ function RescueCopy({ item }: { item: Snapshot }) {
   const action = t('另存为新工程副本', 'Save a new project copy')
   return <div>
     <div className="rescue-choice">
-      <button type="button" className="button compact" data-testid="rescue-copy" disabled={!item.files || op.busy}
+      <button ref={trigger} type="button" className="button compact" data-testid="rescue-copy" disabled={!item.files || op.busy}
         aria-describedby="rescue-help" onClick={choose}>
         {op.busy && !view ? <Spinner size={15} /> : <FolderPlus size={15} />}{action}
       </button>

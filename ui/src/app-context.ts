@@ -5,11 +5,15 @@ import { agentName, useLanguage } from './locale'
 
 export type Page = 'overview' | 'timeline' | 'recovery' | 'settings'
 export type RecoveryMode = 'recover' | 'handoff'
-export type Location = { page: Page; mode?: RecoveryMode; run?: string; snapshot?: string }
+export type Location = { page: Page; mode?: RecoveryMode; run?: string; snapshot?: string; focus?: 'agents' | 'team' }
+export type TeamDraft = { goal: string; selection: string[] | null; composing: boolean }
 
 export type AppContextValue = {
   state: State
   project?: Project
+  focus?: Location['focus']
+  teamDraft: TeamDraft
+  saveTeamDraft: (draft: TeamDraft | null) => void
   go: (location: Location) => void
   refresh: (rescan?: boolean) => Promise<void>
   notify: (text: string) => void
@@ -76,5 +80,13 @@ export function projectProfile(project: Project): Profile {
 
 export function agentAvailable(state: State, id: AgentId) {
   return !state.blocked_agents.includes(id) && state.agents.some(agent => agent.id === id && agent.available)
+}
+
+export function suggestedTeam(state: State, project: Project) {
+  const available = state.profiles.filter(p => agentAvailable(state, p.id))
+  const preferredKey = profileKey(projectProfile(project))
+  const preferred = available.find(p => profileKey(p) === preferredKey)
+    ?? (project.profile ? undefined : available.find(p => !p.profile))
+  return preferred ? [profileKey(preferred)] : []
 }
 

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Archive, ArchiveRestore, ChevronRight, FolderOpen, Languages, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import { api } from './api'
 import type { AgentId, Profile, Project, Settings as Preferences } from './api'
-import { profileName, projectProfile, useApp, useOperation } from './app-context'
+import { profileName, projectProfile, suggestedTeam, useApp, useOperation } from './app-context'
 import { agentName, useLanguage } from './locale'
 import { AgentMark, Alert, Badge, Confirm, HistoryLocation, Modal, Select, Spinner } from './shared'
 
@@ -99,13 +99,18 @@ function AddProfile({ onClose }: { onClose: () => void }) {
 }
 
 function Agents() {
-  const { state, refresh, notify } = useApp()
+  const { state, refresh, notify, focus, go, project, teamDraft, saveTeamDraft } = useApp()
   const { t } = useLanguage()
   const op = useOperation()
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<Profile>()
   const custom = state.profiles.filter(p => p.profile)
   const setAllowed = (id: AgentId, allowed: boolean) => op.run(async () => {
+    // Entering Settings from the sidebar can bypass the composer's Manage
+    // button. A new launch permission is not consent to join this team.
+    if (allowed && project && teamDraft.selection === null) {
+      saveTeamDraft({ ...teamDraft, selection: suggestedTeam(state, project) })
+    }
     const blocked = new Set(state.blocked_agents)
     if (allowed) blocked.delete(id)
     else blocked.add(id)
@@ -121,12 +126,20 @@ function Agents() {
   })
   return <section className="card settings-group" id="agent-settings">
     <div className="card-head">
-      <h2>{t('编程代理', 'Coding agents')}</h2>
-      <button className="text-button compact" disabled={op.busy} onClick={() => op.run(() => refresh(true))}>
-        {op.busy ? <Spinner size={14} /> : <RefreshCw size={14} />}{t('刷新', 'Refresh')}
-      </button>
+      <h2 tabIndex={-1}>{t('编程代理', 'Coding agents')}</h2>
+      <div className="actions">
+        <button className="text-button compact" disabled={op.busy} onClick={() => op.run(() => refresh(true))}>
+          {op.busy ? <Spinner size={14} /> : <RefreshCw size={14} />}{t('刷新', 'Refresh')}
+        </button>
+        {focus === 'agents' && project && <button className="button compact" data-testid="back-to-team"
+          disabled={op.busy} onClick={() => go({ page: 'overview', focus: 'team' })}>
+          {t('返回协作', 'Back to team')}<ChevronRight size={15} />
+        </button>}
+      </div>
     </div>
-    <p className="hint">{t('开关控制本软件能否启动该代理。关闭后仍可保护文件、查看本地会话和导出摘要。', 'Allow this app to launch each agent. File protection, local session history and exports work even when launches are disabled.')}</p>
+    <p className="hint">{focus === 'agents'
+      ? t('打开开关后返回协作，选中要加入的代理。打开开关不会启动任务。', 'Enable an agent, then return to your team to select it. These switches do not start a run.')
+      : t('开关控制本软件能否启动该代理。关闭后仍可保护文件、查看本地会话和导出摘要。', 'Allow this app to launch each agent. File protection, local session history and exports work even when launches are disabled.')}</p>
     {state.agents.map(agent => <div className="setting-row" key={agent.id}>
       <AgentMark id={agent.id} />
       <div className="grow">
@@ -135,8 +148,9 @@ function Agents() {
           {agent.available ? agent.path ?? t('可在本机启动', 'Available locally')
             : t('请从官方渠道安装并登录，然后刷新。', 'Install from the provider, sign in and refresh.')}
         </p>
-        {agent.id === 'antigravity' && <p className="hint">{t('与 Gemini CLI 分开安装和授权。支持协作与交接，暂不支持原会话或独立账号环境。',
-          'Installed and authorized separately from Gemini CLI. Supports collaboration and handoff. Native sessions and separate profiles are unavailable.')}</p>}
+        {agent.id === 'antigravity' && <p className="hint">{agent.available
+          ? t('与 Gemini CLI 分开授权。支持协作与交接，暂不支持原会话或独立账号环境。', 'Authorized separately from Gemini CLI. Supports collaboration and handoff. Native sessions and separate profiles are unavailable.')
+          : t('这里需要 Antigravity CLI（agy）。仅安装桌面编辑器或 Gemini CLI 还不够。', 'This requires Antigravity CLI (agy), installed separately from the desktop editor and Gemini CLI.')}</p>}
         {agent.id === 'antigravity' && state.agy_guard && <p className="hint" data-testid="agy-guard">
           {t('启动前核对指定代理出口。核对失败时不会启动。此检查仅在启动时进行。',
             'A required proxy check runs before each launch. If verification fails, this agent stays stopped. The check is not continuous.')}

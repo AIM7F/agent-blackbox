@@ -8,7 +8,7 @@ import {
 import { api } from './api'
 import type { Profile, State } from './api'
 import { AppContext, agentAvailable, profileKey, profileName, projectProfile, readableError, useApp, useOperation } from './app-context'
-import type { Location, Page } from './app-context'
+import type { Location, Page, TeamDraft } from './app-context'
 import { LanguageContext, useLanguage } from './locale'
 import { Alert, Brand, Empty, HistoryLocation, Modal, Select, Spinner } from './shared'
 import { Overview, Welcome } from './overview'
@@ -158,6 +158,8 @@ function CurrentPage({ location }: { location: Location }) {
   }
 }
 
+const blankDraft: TeamDraft = { goal: '', selection: null, composing: false }
+
 function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?: boolean) => Promise<void>, fault: string }) {
   const { t, language } = useLanguage()
   const [selectedId, setSelectedId] = useState('')
@@ -167,6 +169,29 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
   const op = useOperation()
   const projects = state.projects.filter(p => !p.archived)
   const project = projects.find(p => p.id === selectedId) ?? projects[0]
+  // Unsubmitted text and account selections belong to one project. Keep them
+  // in this window only, never in localStorage, the project or the IPC history.
+  const [drafts, setDrafts] = useState(() => new Map<string, TeamDraft>())
+  const teamDraft = project ? drafts.get(project.id) ?? blankDraft : blankDraft
+  function saveTeamDraft(next: TeamDraft | null) {
+    if (!project) return
+    const id = project.id
+    setDrafts(previous => {
+      // A delayed launch response must not clear a newer edit after navigation.
+      if (!next && (previous.get(id) ?? blankDraft) !== teamDraft) return previous
+      const updated = new Map(previous)
+      if (next) updated.set(id, next)
+      else updated.delete(id)
+      return updated
+    })
+  }
+  useEffect(() => {
+    const open = new Set(state.projects.filter(item => !item.archived).map(item => item.id))
+    setDrafts(previous => {
+      if (Array.from(previous.keys()).every(id => open.has(id))) return previous
+      return new Map(Array.from(previous).filter(([id]) => open.has(id)))
+    })
+  }, [state.projects])
   const main = useRef<HTMLElement>(null)
   const pageHeading = useRef<HTMLHeadingElement>(null)
   const initialized = useRef(false)
@@ -191,7 +216,13 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
   }, [toast])
   useEffect(() => {
     main.current?.scrollTo({ top: 0 })
-    if (initialized.current && !document.querySelector('dialog[open]')) pageHeading.current?.focus({ preventScroll: true })
+    if (initialized.current && !document.querySelector('dialog[open]')) {
+      const agents = location.focus === 'agents' && main.current?.querySelector<HTMLElement>('#agent-settings h2')
+      if (agents) {
+        agents.focus({ preventScroll: true })
+        agents.closest('section')?.scrollIntoView({ block: 'start' })
+      } else pageHeading.current?.focus({ preventScroll: true })
+    }
     initialized.current = true
     op.clear()
   }, [location, project?.id, op.clear])
@@ -201,7 +232,8 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
     recovery: t('恢复与交接', 'Recovery & handoff'),
     settings: t('设置', 'Settings'),
   }[location.page]
-  return <AppContext.Provider value={{ state, project, go: setLocation, refresh, notify, addProject, selectProject }}>
+  return <AppContext.Provider value={{ state, project, go: setLocation, refresh, notify, addProject, selectProject,
+    focus: location.focus, teamDraft, saveTeamDraft }}>
     <div className="shell">
       <Sidebar page={location.page} />
       <main className="page-scroll" ref={main}>

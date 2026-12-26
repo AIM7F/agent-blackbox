@@ -35,10 +35,12 @@ export type Task = {
 }
 export type Run = {
   id: string; goal: string; status: string; at: string; updated: string; detail: string
+  pending_save?: boolean
   tasks: Task[]; conflicts: string[]; changes: number
   authorized?: {id: AgentId; label: string}[]
   integrated_files?: string[]
-  review?: {verdict: string; reason: string; tests: string; reviewed_files: string[]}
+  review?: {verdict: string; reason: string; tests: string; reviewed_files: string[]
+    test_receipt?: {runner: string; executed: number; binding: string; matched_files: string[]}}
 }
 export type RunPage = { items: Run[]; total: number; busy_id: string|null; busy_offset: number|null }
 export type Packet = { markdown: string; json: string; packet: Record<string, unknown> }

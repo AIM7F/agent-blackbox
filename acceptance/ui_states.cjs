@@ -1,6 +1,7 @@
 'use strict'
 
 // npm run ui && node acceptance/ui_states.cjs
+// Or use --fresh to build entirely in memory without replacing a shared build.
 // Isolated renderer checks. Every response is synthetic, including all settings
 // and run controls. This does not exercise OS preferences or the real scheduler.
 const assert = require('node:assert/strict')
@@ -53,10 +54,11 @@ function sampleRun(status, participants = ['codex']) {
 
 // Reject unplanned calls, even if an error would otherwise be caught by React.
 function respond(model, op, args) {
-  const { state, runs, calls } = model
+  const { state, calls } = model
+  const runs = args.project === project.id ? model.runs : []
   if (op === 'state') return state
   if (op === 'history' && args.project === project.id && model.history) return model.history
-  if (op === 'runs' && args.project === project.id) {
+  if (op === 'runs' && state.projects.some(p => p.id === args.project)) {
     if (!args.paged) return runs
     const { limit, offset } = args
     if (limit !== 20 || !Number.isSafeInteger(offset) || offset < 0) problems.push('unexpected query')
@@ -80,8 +82,23 @@ function respond(model, op, args) {
   calls.push({ op, ...args })
   if (model.deny[op]) throw new Error(model.deny[op])
   switch (op) {
+    case 'archive':
+    case 'unarchive': {
+      const p = state.projects.find(item => item.id === args.project)
+      p.archived = op === 'archive'
+      return p
+    }
+    case 'start': {
+      if (!model.simulateLaunch || !args.confirmed || args.project !== project.id) break
+      const run = sampleRun('paused', args.agents.map(a => a.id))
+      run.goal = args.goal
+      run.id = 'synthetic-result'
+      model.runs.unshift(run)
+      return run
+    }
     case 'acknowledge': state.interrupted = false; return null
-    case 'rescue_preview': return model.preview
+    // Exercise the loss of button focus while a native picker is outstanding.
+    case 'rescue_preview': return new Promise(resolve => setTimeout(resolve, 100, model.preview))
     case 'rescue_save': return { ...model.preview, destination: model.savedAt, proof: '' }
     case 'settings': return Object.assign(state, args.fields)
     case 'forget_selection': return null
@@ -105,14 +122,26 @@ function respond(model, op, args) {
   throw new Error('Unexpected synthetic operation')
 }
 
-function rendererFiles() {
+async function rendererFiles() {
   const ui = path.resolve(__dirname, '..', 'out', 'ui')
-  const html = fs.readFileSync(path.join(ui, 'index.html'), 'utf8')
+  let read = file => fs.readFileSync(path.join(ui, file))
+  if (process.argv.includes('--fresh')) {
+    const { build } = await import('vite')
+    const result = await build({
+      configFile: path.resolve(__dirname, '..', 'vite.config.mjs'), logLevel: 'silent',
+      build: { write: false, emptyOutDir: false },
+    })
+    const assets = new Map([result].flat().flatMap(output => output.output.map(entry => [
+      entry.fileName, Buffer.from(entry.type === 'chunk' ? entry.code : entry.source),
+    ])))
+    read = file => assets.get(file)
+  }
+  const html = read('index.html').toString('utf8')
   const files = new Map([[origin, { contentType: 'text/html; charset=utf-8', body: html }]])
   for (const [, file, extension] of html.matchAll(/(?:href|src)="\.\/assets\/([\w.-]+\.(js|css))"/g)) {
     files.set(origin + 'assets/' + file, {
       contentType: extension === 'js' ? 'text/javascript' : 'text/css',
-      body: fs.readFileSync(path.join(ui, 'assets', file)),
+      body: read('assets/' + file),
     })
   }
   assert(files.size >= 3, 'Build the renderer with npm run ui first.')
@@ -120,7 +149,7 @@ function rendererFiles() {
 }
 
 async function run() {
-  const files = rendererFiles()
+  const files = await rendererFiles()
   // launch() uses a temporary Chromium profile. No persistent context,
   // user-data-dir override, debugging connection to another browser or login.
   const bundled = chromium.executablePath()
@@ -364,6 +393,11 @@ async function run() {
       assert.deepEqual(model.state.blocked_agents, ['claude'])
       await click('nav-overview')
       await expect(id('team-antigravity-Default')).toContainText('Experimental')
+      await expect(id('team-antigravity-Default')).toHaveAttribute('aria-pressed', 'false')
+      await id('run-goal').fill('Explicit opt-in required')
+      await expect(id('start-run')).toBeDisabled()
+      await click('team-antigravity-Default')
+      await expect(id('start-run')).toHaveAccessibleDescription(/Include Codex for review/)
       await expect(id('team-claude-Default')).toHaveCount(0)
       await click('quick-handoff')
       await expect(id('handoff-target')).toHaveValue(JSON.stringify(['antigravity', null]))
@@ -402,6 +436,111 @@ async function run() {
       await expect(id('team-codex-Default')).toHaveAttribute('aria-pressed', 'false')
       await expect(id('start-run')).toBeDisabled()
       assert.equal(calls('start').length, 0)
+    })
+    await group('first-use-agent-settings-preserve-team-and-request', async () => {
+      await open(fixture(['codex', 'antigravity']))
+      await id('run-goal').fill('Preserve this request across settings')
+      await expect(id('manage-agents')).toContainText('Antigravity CLI')
+      await click('manage-agents')
+      await expect(page.locator('#agent-settings h2')).toBeFocused()
+      await expect(id('launch-antigravity')).toHaveAttribute('aria-checked', 'false')
+      await click('launch-antigravity')
+      await expect(id('launch-antigravity')).toHaveAttribute('aria-checked', 'true')
+      await click('back-to-team')
+      await expect(page.locator('.composer h2')).toBeFocused()
+      await expect(id('run-goal')).toHaveValue('Preserve this request across settings')
+      await expect(id('team-antigravity-Default')).toHaveAttribute('aria-pressed', 'false')
+      await expect(id('team-codex-Default')).toHaveAttribute('aria-pressed', 'true')
+      await click('team-antigravity-Default')
+      await click('rotate-roles')
+      await expect(id('start-run')).toHaveAccessibleDescription(/Develop · Codex CLI.*Test · Antigravity CLI.*Provider usage/)
+      await click('nav-settings')
+      await click('nav-overview')
+      await expect(id('team-roles')).toHaveText('Develop · Codex CLI / Test · Antigravity CLI / Review · Codex CLI')
+      await expect(id('run-goal')).toHaveValue('Preserve this request across settings')
+      await click('manage-agents')
+      await click('launch-antigravity')
+      await expect(id('launch-antigravity')).toHaveAttribute('aria-checked', 'false')
+      await click('back-to-team')
+      await expect(id('start-run')).toBeDisabled()
+      await expect(button('Clear selection')).toBeVisible()
+      assert.equal(calls('start').length, 0)
+    })
+    await group('draft-project-isolation-archive-and-window-reload', async () => {
+      const another = { ...project, id: 'second', name: 'Second', root: 'X:\\Synthetic\\Second' }
+      await open(fixture(['codex', 'gemini'], { projects: [{ ...project }, another] }))
+      const change = id => page.getByRole('combobox', { name: 'Switch project' }).selectOption(id)
+      await id('run-goal').fill('Only for the first project')
+      await click('team-gemini-Default')
+      await change('second')
+      await expect(id('run-goal')).toHaveValue('')
+      await expect(id('team-gemini-Default')).toHaveAttribute('aria-pressed', 'false')
+      await id('run-goal').fill('Only for the second project')
+      await change(project.id)
+      await expect(id('run-goal')).toHaveValue('Only for the first project')
+      await expect(id('team-gemini-Default')).toHaveAttribute('aria-pressed', 'true')
+      await click('nav-settings')
+      await id('project-archive').first().click()
+      await click('confirm-action')
+      await click('project-unarchive')
+      await expect(id('project-unarchive')).toHaveCount(0)
+      await click('nav-overview')
+      await change(project.id)
+      await expect(id('run-goal')).toHaveValue('')
+      await expect(id('team-gemini-Default')).toHaveAttribute('aria-pressed', 'false')
+      await change('second')
+      await expect(id('run-goal')).toHaveValue('Only for the second project')
+      await page.reload()
+      await change('second')
+      await expect(id('run-goal')).toHaveValue('')
+      assert.equal(calls('start').length, 0)
+    })
+    await group('new-run-draft-retained-on-failure-cleared-on-acceptance', async () => {
+      const scenario = fixture(['codex', 'gemini'])
+      scenario.simulateLaunch = true
+      await open(scenario, sampleRun('integrated'))
+      await button('New run').click()
+      await id('run-goal').fill('Conditional submission')
+      await click('team-gemini-Default')
+      await click('nav-settings')
+      await click('nav-overview')
+      await expect(id('run-goal')).toHaveValue('Conditional submission')
+      model.deny.start = 'No test worker launched'
+      await click('start-run')
+      await expect(page.getByRole('alert')).toHaveText(model.deny.start)
+      await expect(id('run-goal')).toHaveValue('Conditional submission')
+      delete model.deny.start
+      await click('start-run')
+      await expect(page.locator('.run-panel')).toContainText('Conditional submission')
+      await button('New run').click()
+      await expect(id('run-goal')).toHaveValue('')
+      await expect(id('team-gemini-Default')).toHaveAttribute('aria-pressed', 'false')
+      assert.deepEqual(calls('start').at(-1).agents.map(a => a.id), ['codex', 'gemini'])
+    })
+    await group('pending-save-prevents-completion-and-duplicate-runs', async () => {
+      const waiting = sampleRun('running')
+      waiting.pending_save = true
+      waiting.changes = 1
+      Object.assign(waiting.tasks[0], { status: 'collecting', error: 'pending_save' })
+      await open(fixture(), waiting)
+      await expect(id('run-pending-save')).toContainText('Check free disk space')
+      await expect(page.locator('.run-panel')).not.toContainText('Tasks finished')
+      await expect(button('New run')).toHaveCount(0)
+      await expect(id('pause-run')).toBeEnabled()
+      await expect(id('stop-run')).toBeEnabled()
+      await expect(button('Retry')).toHaveCount(0)
+      await expect(id('review-run')).toHaveCount(0)
+      waiting.status = 'paused'
+      await refreshed()
+      await expect(id('pause-run')).toHaveCount(0)
+      await expect(id('resume-run')).toHaveCount(0)
+      await expect(page.locator('.run-panel')).not.toContainText('Queue and results saved')
+      waiting.pending_save = false
+      waiting.tasks.forEach(task => { task.status = 'paused'; task.error = null })
+      await refreshed()
+      await expect(id('run-pending-save')).toHaveCount(0)
+      await expect(id('resume-run')).toBeEnabled()
+      assert.equal(calls('control').length, 0)
     })
 
     await group('active-pause-stop-resume-and-keyboard-consent', async () => {
@@ -445,6 +584,7 @@ async function run() {
       await open(fixture(['codex', 'gemini', 'claude']), failed)
       const tasks = page.locator('.task-item')
       const impl = tasks.nth(0)
+      await expect(id('task-issue')).toHaveText(['Required connection unverified', 'Provider limit reached'])
       await impl.locator('summary').click()
       await expect(impl).toContainText('No alternate route or agent was used.')
       await expect(button('Reassign', impl)).toHaveCount(0)
@@ -462,6 +602,25 @@ async function run() {
       await expect(modal.getByRole('combobox')).toHaveValue(JSON.stringify(['codex', null]))
       const sent = await confirm('reassign', 'tests')
       assert.deepEqual(sent.agent, profile('codex'))
+    })
+    await group('reassignment-recipient-disappears-without-account-fallback', async () => {
+      const interrupted = sampleRun('blocked', ['codex', 'gemini', 'antigravity'])
+      Object.assign(interrupted.tasks[0], { status: 'failed', error: 'unknown', detail: 'UNTRUSTED_FIXTURE_DETAIL' })
+      const modelWithChoices = fixture(['codex', 'gemini', 'antigravity'], { blocked_agents: ['claude'] })
+      await open(modelWithChoices, interrupted)
+      const impl = page.locator('.task-item').first()
+      await expect(impl.locator('summary')).toContainText('Expand for details')
+      await impl.locator('summary').click()
+      await expect(impl).not.toContainText('UNTRUSTED_FIXTURE_DETAIL')
+      await button('Reassign', impl).click()
+      await expect(modal.locator('option')).toHaveCount(2)
+      await modal.getByRole('combobox').selectOption(JSON.stringify(['antigravity', null]))
+      model.state.agents.find(a => a.id === 'antigravity').available = false
+      await refreshed()
+      await expect(modal.getByRole('alert')).toContainText('No reassignment was sent')
+      await expect(id('confirm-action')).toHaveCount(0)
+      await cancel()
+      assert.equal(calls('control').length, 0)
     })
     await group('unverified-review-evidence-and-reviewer-only-retry', async () => {
       const review = sampleRun('review')
@@ -493,8 +652,11 @@ async function run() {
       const ready = sampleRun('ready')
       ready.tasks.forEach(task => { task.status = 'done' })
       ready.changes = 1
-      ready.review = { verdict: 'approve', tests: 'passed', reviewed_files: ['sample.txt'], reason: '' }
+      ready.review = { verdict: 'approve', tests: 'passed', reviewed_files: ['sample.txt'], reason: '',
+        test_receipt: { executed: 2, runner: 'sample', binding: 'synthetic', matched_files: ['sample.txt'] } }
       await open(fixture(), ready)
+      await page.locator('.review-reason summary').click()
+      await expect(id('review-test-count')).toContainText('Test methods verified as executed · 2')
       model.conflict = true
       await click('review-run')
       await expect(modal).toContainText('prevent integration')
