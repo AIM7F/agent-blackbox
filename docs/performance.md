@@ -4,6 +4,12 @@ In the [90-minute active run](acceptance-results/windows-soak-active-90.json), t
 
 On 2026-12-26 a 5,001-file fixture took **10.530 seconds** from the protection request to the first confirmed snapshot on a build with four agent adapters. An earlier single-reader build took 49.178 seconds. The first tested bounded-reader build took 7.958 seconds. These are individual development runs on one shared host. They do not predict first-save times for another repository.
 
+## Incomplete portable restart on 09ced0c
+
+In a [separate 90-minute run](acceptance-results/windows-portable-current-90-incomplete.json) the tray app verified 180 edits in 5,400.013 seconds and quit normally once. **The full trial failed.** Before relaunch, the strict application inventory check stopped at an unexpected empty directory, `NVIDIA Corporation/umdlogs`. A post-test read compared all 152 file paths and content hashes, including the portable marker, with the [matching package](acceptance-results/windows-current-package.json). The digest was unchanged. This does not identify which process created the empty directory. The test did not reach its relaunch, restore or rescue checks.
+
+Later trials use a new empty working directory for each launch and explicitly assign the shared application-data environment variables to the disposable fixture. This adjustment applies only to the test process. The inventory still rejects unexpected empty directories.
+
 ## Earlier packaged runs
 
 Two 90-minute tests ran concurrently on December 26. The [portable application](acceptance-results/windows-portable-soak-90.json) and [embedded service](acceptance-results/windows-packaged-soak-90.json) used separate generated projects. The [receipt check](acceptance-results/windows-soak-pair-review.json) covers measured intervals, process statistics and recovery checks. This desktop receipt identifies the executable, without a complete tree digest. The earlier service receipt has no independent source fingerprint. The tests predate the saved-only file viewer.

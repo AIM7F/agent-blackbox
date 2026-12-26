@@ -150,6 +150,7 @@ function privateEnvironment(scratch, osEnv) {
     return dir
   }
   const home = folder('Profile')
+  const common = folder('SharedData')
   const temp = folder('Temporary')
   const profile = path.parse(home).root
   // Playwright puts its own temporary files here, independently of Electron.
@@ -159,6 +160,7 @@ function privateEnvironment(scratch, osEnv) {
   return {
     ...osEnv, TEMP: temp, TMP: temp, TMPDIR: temp, USERPROFILE: home, HOME: home,
     HOMEDRIVE: profile.slice(0, 2), HOMEPATH: home.slice(2), USERNAME: 'Fixture',
+    PROGRAMDATA: common, ALLUSERSPROFILE: common,
     APPDATA: folder('Roaming'), LOCALAPPDATA: folder('Local'), PROGRAMFILES: folder('Programs'),
     CODEX_HOME: folder('Profile/.codex'), CLAUDE_CONFIG_DIR: folder('Profile/.claude'), GEMINI_CLI_HOME: home,
   }
@@ -416,8 +418,13 @@ async function exercise() {
     desktopClear(osEnv)
     // No override of userData, deployment mode, renderer isolation or app security.
     // Playwright uses its local Electron debugging transport. No provider starts.
+    // A helper or graphics runtime may make relative directories. Use a fresh,
+    // empty working directory and keep the distribution inventory strict.
+    const cwd = path.join(scratch, phase + '-cwd')
+    fs.mkdirSync(cwd)
+    localDirectory(cwd)
     const instance = await electron.launch({
-      executablePath: exe, cwd: path.dirname(exe), env, args: [], chromiumSandbox: true, timeout: 0,
+      executablePath: exe, cwd, env, args: [], chromiumSandbox: true, timeout: 0,
     })
     let wrapper, unexpected = false
     try {
