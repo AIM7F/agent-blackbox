@@ -56,7 +56,8 @@ function ProjectNotes({ onClose, onSave }: { onClose: () => void; onSave: () => 
     <button className="button" disabled={op.busy} onClick={onClose}>{t('取消', 'Cancel')}</button>
     <button className="button primary" disabled={op.busy} onClick={save} data-testid="save-notes">{op.busy && <Spinner />}{t('保存说明', 'Save notes')}</button>
   </>}>
-    <p className="hint">{t('只填写你希望保留的信息。留空的项目会标为未知，请勿输入密钥。', 'Include only what you want to keep. Missing details are marked unknown. Leave out secrets.')}</p>
+    <p className="hint">{t('请勿输入密钥。原始需求留空时，摘要会优先使用你允许读取的首条历史需求。历史记录不会授权本次交接。',
+      'Leave out secrets. If the original goal is blank, the summary uses the first request you allowed it to read, when available. Past requests do not authorize this handoff.')}</p>
     {fields.map(f => <label className="field" key={f.key}>
       {f.label}
       <textarea rows={2} value={draft[f.key] ?? ''} maxLength={16000} placeholder={f.example}
@@ -162,12 +163,43 @@ function PacketImport({ packet, onClose, onImported }: { packet: Packet; onClose
   </Modal>
 }
 
+function JsonExport({ reviewed, onClose }: { reviewed: Packet; onClose: () => void }) {
+  const { t } = useLanguage()
+  const { notify } = useApp()
+  const project = useProject()
+  const op = useOperation()
+  const save = () => op.run(async () => {
+    // Save exactly the serialized string displayed below. A new packet or a
+    // change of context requires opening a new review before saving.
+    if (await api.savePacket(reviewed, 'json')) {
+      notify(t('材料已保存到所选位置。', 'Saved to the selected location.'))
+    }
+    onClose()
+  })
+  return <Modal wide title={t('检查要导出的 JSON', 'Review JSON export')} onClose={onClose} busy={op.busy} footer={<>
+    <button type="button" className="button" onClick={onClose} disabled={op.busy} data-testid="packet-json-cancel">
+      {t('取消', 'Cancel')}
+    </button>
+    <button type="button" className="button primary" onClick={save} disabled={op.busy} data-testid="packet-json-confirm">
+      {op.busy ? <Spinner /> : <Download size={16} />}{t('保存这份 JSON', 'Save this JSON')}
+    </button>
+  </>}>
+    <p className="break"><strong>{project.name}</strong> · {profileName(projectProfile(project))}</p>
+    <Alert>{t('JSON 比文字摘要更详细，可能包含摘要中未显示的任务、命令、事件和来源。请核对下方完整内容。只需摘要时，取消后选择“保存文本”。',
+      'JSON includes more detail than the text summary. It may include tasks, commands, events and sources missing from the summary. Review the full contents below. For just the summary, cancel and choose Save text.')}</Alert>
+    <pre className="code-panel break" tabIndex={0} dir="ltr" role="region"
+      aria-label={t('完整 JSON 内容', 'Full JSON contents')} data-testid="packet-json-content">{reviewed.json}</pre>
+    {op.error && <Alert tone="bad">{op.error}</Alert>}
+  </Modal>
+}
+
 function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revision: number; changed: () => void }) {
   const { state, go, notify, refresh } = useApp()
   const { language, t } = useLanguage()
   const project = useProject()
   const op = useOperation()
   const [importing, setImporting] = useState<Packet>()
+  const [exporting, setExporting] = useState<{ scope: string; packet: Packet }>()
   const [notes, setNotes] = useState(false)
   const [sending, setSending] = useState<{ profile: Profile; text: string; partners: Profile[] }>()
   const [includeReview, setIncludeReview] = useState(false)
@@ -190,9 +222,20 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
   const reviewer = target.id !== 'codex' && agentAvailable(state, 'codex')
     ? state.profiles.find(p => p.id === 'codex' && p.profile === (project.agent === 'codex' ? project.profile : null))
     : undefined
+  const agyReviewNotice = t('仅用 Antigravity CLI 时，应用无法核实测试结果，改动只能保留在副本中。如需合并，请同时授权 Codex 负责审查。',
+    'With Antigravity CLI alone, changes stay in copies. The app cannot verify tests or merge changes. Include Codex for review to enable integration.')
   const targetId = handoff ? target.id : null
   const edited = Boolean(packet && draft !== packet.markdown)
   const ready = Boolean(packet && draft.trim() && !fault && !op.busy)
+  const canExportJson = ready && !edited && Boolean(packet?.json.trim())
+  const exportScope = JSON.stringify([
+    project.id, project.root, profileKey(projectProfile(project)), project.profile_label, language, revision,
+    handoff ? [profileKey(target), current?.label, agentAvailable(state, target.id)] : null,
+  ])
+  const exportValid = canExportJson && exporting?.scope === exportScope && exporting.packet.json === packet?.json
+  useEffect(() => {
+    if (exporting && !exportValid) setExporting(undefined)
+  }, [exporting, exportValid])
   const consentValid = !!sending && canStart && profileKey(sending.profile) === profileKey(target)
     && sending.partners.every(p => reviewer && profileKey(p) === profileKey(reviewer))
   useEffect(() => {
@@ -214,8 +257,8 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
     return () => { latest.current++ }
   }, [targetId, project.id, revision, language])
 
-  const save = (format: 'json' | 'md') => op.run(async () => {
-    if (packet && await api.savePacket({ ...packet, markdown: draft }, format)) {
+  const saveText = () => op.run(async () => {
+    if (packet && await api.savePacket({ ...packet, markdown: draft }, 'md')) {
       notify(t('材料已保存到所选位置。', 'Saved to the selected location.'))
     }
   })
@@ -272,7 +315,8 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
     <div className="card-head">
       <div className="grow">
         <h2>{handoff ? t('检查交接材料', 'Review handoff') : t('用工程摘要继续', 'Continue with project context')}</h2>
-        <p>{handoff ? t('后续任务在独立副本中进行。合并前可逐项检查改动。', 'Work runs in a separate copy. Review changes before merging.')
+        <p>{handoff && canStart && target.id === 'antigravity' && !(reviewer && includeReview) ? agyReviewNotice
+          : handoff ? t('后续任务在独立副本中进行。合并前可逐项检查改动。', 'Work runs in a separate copy. Review changes before merging.')
           : t('将摘要粘贴到新会话。它能还原工程背景，无法还原丢失的原始对话。', 'Paste this into a new session. It reconstructs project context, not lost conversation history.')}</p>
       </div>
       <button className="text-button compact" disabled={op.busy || edited} onClick={() => setNotes(true)} data-testid="edit-notes">
@@ -312,7 +356,7 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
       <button className={'button ' + (handoff && canStart ? '' : 'primary')} disabled={!ready} onClick={copy} data-testid="packet-copy">
         <ClipboardCopy size={16} />{t('复制摘要', 'Copy summary')}
       </button>
-      <button className="button" disabled={!ready} onClick={() => save('md')} data-testid="packet-save-md"><Download size={16} />{t('保存文本', 'Save text')}</button>
+      <button className="button" disabled={!ready} onClick={saveText} data-testid="packet-save-md"><Download size={16} />{t('保存文本', 'Save text')}</button>
       <button className="text-button compact" disabled={op.busy || edited} onClick={changed}>
         <RefreshCw size={15} />{t('刷新内容', 'Refresh')}
       </button>
@@ -321,7 +365,10 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
       <summary data-testid="packet-transfer">{t('在其他工程中复用', 'Transfer between projects')}</summary>
       <p className="hint">{t('版本化 JSON 文件保留来源信息。导入前会显示预览。', 'Versioned JSON preserves provenance. Review it before importing.')}</p>
       <div className="actions">
-        <button className="button compact" disabled={!ready || edited} onClick={() => save('json')} data-testid="packet-save-json"><FileJson size={15} />{t('导出 JSON', 'Export JSON')}</button>
+        <button className="button compact" disabled={!canExportJson} data-testid="packet-save-json"
+          onClick={() => { if (canExportJson && packet) setExporting({ scope: exportScope, packet: { ...packet } }) }}>
+          <FileJson size={15} />{t('导出 JSON', 'Export JSON')}
+        </button>
         <button className="button compact" disabled={op.busy || edited} onClick={load} data-testid="packet-import"><Upload size={15} />{t('导入 JSON', 'Import JSON')}</button>
       </div>
     </details>
@@ -332,14 +379,19 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
         {t('测试与审查也会收到相同材料和工程副本。', 'Tests and review also receive this brief and copies of the project.')}
         <strong> {profileName(partner)}</strong>
       </p>)}
-      {sending.profile.id === 'antigravity' && <Alert>{t('Antigravity CLI 接入处于实验阶段。测试证据不足时无法自动合并。', 'Antigravity CLI support is experimental. Integration requires verified test evidence.')}</Alert>}
+      {sending.profile.id === 'antigravity' && <Alert>
+        {t('Antigravity CLI 接入处于实验阶段。', 'Antigravity CLI support is experimental. ')}
+        {sending.partners.length ? t('合并前需核实测试结果。', 'Integration requires verified test evidence.') : agyReviewNotice}
+      </Alert>}
       <details>
         <summary>{t('核对将发送的摘要', 'Check the exact summary')}</summary>
-        <pre className="code-panel break" data-testid="handoff-final-text">{sending.text}</pre>
+        <pre className="code-panel break" tabIndex={0} role="region"
+          aria-label={t('将发送的完整摘要', 'Full summary to send')} data-testid="handoff-final-text">{sending.text}</pre>
       </details>
       <p>{t('所选代理会收到摘要和保护范围内的工程文件。编辑摘要不会删改这些文件。请确认允许所选账号将这些内容发送给服务商并使用现有额度。', 'Selected agents receive the summary and covered project files. Editing the summary leaves those files intact. Confirm you can share both with these accounts and providers and use your quota.')}</p>
     </Confirm>}
     {notes && <ProjectNotes onClose={() => setNotes(false)} onSave={() => { setNotes(false); changed() }} />}
+    {exporting && exportValid && <JsonExport reviewed={exporting.packet} onClose={() => setExporting(undefined)} />}
     {importing && <PacketImport packet={importing} onClose={() => setImporting(undefined)} onImported={() => { setImporting(undefined); changed() }} />}
   </section>
 }

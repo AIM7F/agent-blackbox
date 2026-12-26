@@ -96,6 +96,19 @@ function respond(model, op, args) {
       model.runs.unshift(run)
       return run
     }
+    case 'team_brief':
+      if (args.project !== project.id) break
+      return model.sourceHistory ?? 'History from the project'
+    case 'run_history_review':
+    case 'run_history_approve': {
+      const run = runs.find(item => item.id === args.run)
+      const review = model.legacyHistory
+      if (!run?.needs_history_review || run.status !== 'paused' || !review) break
+      if (op === 'run_history_review') return review
+      if (args.confirmed !== true || args.text !== review.text || args.proof !== review.proof) break
+      run.needs_history_review = false
+      return run
+    }
     case 'acknowledge': state.interrupted = false; return null
     // Exercise the loss of button focus while a native picker is outstanding.
     case 'rescue_preview': return new Promise(resolve => setTimeout(resolve, 100, model.preview))
@@ -495,6 +508,45 @@ async function run() {
       await expect(id('run-goal')).toHaveValue('')
       assert.equal(calls('start').length, 0)
     })
+    await group('team-history-respects-edits-recipient-change-and-removal', async () => {
+      const scenario = fixture(['codex','gemini'])
+      scenario.simulateLaunch = true
+      await open(scenario)
+      await id('run-goal').fill('Only the current task')
+      assert.equal(calls('team_brief').length, 0)
+      await click('team-brief')
+      await expect(id('team-brief-text')).toHaveValue('History from the project')
+      await expect(modal).toContainText('previously linked')
+      await fit()
+      await id('team-brief-text').fill('   ')
+      await expect(id('team-brief-attach')).toBeDisabled()
+      await click('team-brief-cancel')
+      await expect(id('team-brief-remove')).toHaveCount(0)
+      await click('team-brief')
+      await id('team-brief-text').fill('Private to one person')
+      await click('team-brief-attach')
+      await expect(id('team-brief-remove')).toBeVisible()
+      await click('team-gemini-Default')
+      await expect(id('team-brief-remove')).toHaveCount(0)
+      await click('team-gemini-Default')
+      await expect(id('team-brief-remove')).toHaveCount(0)
+      await click('team-brief')
+      await click('team-brief-attach')
+      await click('team-brief-remove')
+      await expect(id('team-brief-remove')).toHaveCount(0)
+      await click('team-brief')
+      await id('team-brief-text').fill('Reviewed material only')
+      await click('team-brief-attach')
+      model.sourceHistory = 'Extra notes added after consent'
+      await click('team-brief')
+      await expect(id('team-brief-text')).toHaveValue('Reviewed material only')
+      await click('team-brief-cancel')
+      await click('start-run')
+      await expect(page.locator('.run-panel')).toBeVisible()
+      assert.equal(calls('start').length, 1)
+      assert.equal(calls('start')[0].history, 'Reviewed material only')
+      assert.equal(calls('team_brief').length, 4)
+    })
     await group('new-run-draft-retained-on-failure-cleared-on-acceptance', async () => {
       const scenario = fixture(['codex', 'gemini'])
       scenario.simulateLaunch = true
@@ -516,6 +568,8 @@ async function run() {
       await expect(id('run-goal')).toHaveValue('')
       await expect(id('team-gemini-Default')).toHaveAttribute('aria-pressed', 'false')
       assert.deepEqual(calls('start').at(-1).agents.map(a => a.id), ['codex', 'gemini'])
+      assert(calls('start').every(call => call.history === ''))
+      assert.equal(calls('team_brief').length, 0)
     })
     await group('pending-save-prevents-completion-and-duplicate-runs', async () => {
       const waiting = sampleRun('running')
@@ -647,6 +701,53 @@ async function run() {
       await confirm('retry', 'review')
       assert.equal(calls('control').length, 1)
     })
+    await group('reopen-distinguishes-matching-files-from-a-verified-backup', async () => {
+      const interrupted = sampleRun('integrated')
+      interrupted.recovery = 'matched'
+      await open(fixture(), interrupted)
+      await expect(id('merge-interruption')).toContainText('No write was repeated')
+      await expect(page.getByText('Changes integrated. A backup is on the timeline.')).toHaveCount(0)
+      interrupted.recovery = 'recheck'
+      interrupted.status = 'review'
+      await open(fixture(), interrupted)
+      await expect(id('merge-interruption')).toContainText('current files differ')
+      assert.equal(calls('integrate').length, 0)
+    })
+    await group('unidentified-legacy-owner-requires-explicit-assignment', async () => {
+      const review = sampleRun('blocked')
+      review.tasks.forEach(task => { task.status = 'done' })
+      Object.assign(review.tasks[2], {status:'failed', error:'reassign_required', needs_assignment:true})
+      await open(fixture(), review)
+      const owner = page.locator('.task-item').last()
+      await owner.locator(':scope > summary').click()
+      await expect(owner).toContainText('original assignee could not be verified')
+      await expect(id('review-again')).toHaveCount(0)
+      await expect(button('Retry', owner)).toHaveCount(0)
+      await button('Reassign', owner).click()
+      await expect(modal).toContainText('Codex CLI')
+      assert.equal(calls('control').length, 0)
+      const assigned = await confirm('reassign', 'review')
+      assert.equal(assigned.agent.id, 'codex')
+    })
+    await group('partial-integration-allows-review-only-no-reassignment', async () => {
+      const partial = sampleRun('review', ['codex', 'gemini'])
+      partial.integrated_files = ['already.py']
+      partial.review = { verdict: 'unverified', tests: 'unverified', reviewed_files: [],
+        reason: 'The saved approval needs a fresh independent review before integration.' }
+      partial.tasks.forEach(task => { task.status = 'done' })
+      await open(fixture(['codex', 'gemini']), partial)
+      const panel = page.locator('.run-panel')
+      await expect(panel).toContainText('Assignments are locked')
+      for (const row of await page.locator('.task-item > summary').all()) await row.click()
+      for (const action of ['Retry','Reassign','Take over']) await expect(button(action, panel)).toHaveCount(0)
+      await click('review-again')
+      await confirm('retry', 'review')
+      assert.equal(calls('control').length, 1)
+      partial.status = 'paused'
+      await open(fixture(['codex', 'gemini']), partial)
+      await expect(id('review-again')).toHaveCount(0)
+      await expect(id('resume-run')).toBeEnabled()
+    })
     await group('approved-conflict-block-and-safe-merge-cancellation', async () => {
       await page.setViewportSize({ width: 930, height: 608 })
       const ready = sampleRun('ready')
@@ -744,12 +845,14 @@ async function run() {
       await click('rescue-close')
       delete model.deny.rescue_save
       model.preview.proof = 'synthetic new consent'
+      model.preview.policy_skipped = 1
       model.savedAt = 'X:\\Synthetic\\Copies\\Readmeter restored'
       await click('rescue-copy')
       await expect(id('rescue-confirm')).toBeEnabled()
       await fit()
       await click('rescue-confirm')
       await expect(id('rescue-result')).toBeVisible()
+      await expect(id('rescue-policy-skipped')).toContainText('exclude 1')
       await expect(id('rescue-destination')).toHaveValue(model.savedAt)
       await expect(id('rescue-destination')).not.toBeEditable()
       await id('rescue-destination').focus()
@@ -762,6 +865,61 @@ async function run() {
       await fit()
       await click('rescue-close')
       await expect(modal).toHaveCount(0)
+    })
+    await group('legacy-history-explicit-consent-never-resumes-run', async () => {
+      await page.setViewportSize({ width: 930, height: 608 })
+      const participants = ['antigravity', 'codex']
+      const paused = sampleRun('paused', participants)
+      paused.needs_history_review = true
+      const scenario = fixture(participants, { blocked_agents: ['claude'] })
+      const recipients = paused.authorized.map(({ id, label }) => ({ id, label }))
+      const initial = {
+        text: '<strong>Older history</strong>\n' +
+          Array.from({ length: 72 }, (_, i) => 'Historical note ' + i).join('\n'),
+        recipients, proof: 'a'.repeat(64),
+      }
+      scenario.legacyHistory = initial
+      await open(scenario, paused)
+      const identity = { project: project.id, run: paused.id }
+      const inspect = async review => {
+        await expect(id('resume-run')).toBeDisabled()
+        await click('run-history-review')
+        await expect(modal).toContainText('Antigravity CLI')
+        await expect(modal).toContainText('Codex CLI')
+        await expect(modal).not.toContainText(review.proof)
+        const text = modal.locator('pre')
+        await expect(text).toBeVisible()
+        assert.equal(await text.textContent(), review.text)
+        await expect(text.locator('*')).toHaveCount(0)
+        await expect(text).toHaveAttribute('tabindex', '0')
+        await text.focus()
+        await expect(text).toBeFocused()
+        await page.keyboard.press('PageDown')
+        await expect.poll(() => text.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+        await fit()
+      }
+      await inspect(initial)
+      await cancel()
+      assert.equal(calls('run_history_approve').length, 0)
+      assert.equal(calls('control').length, 0)
+      assert.equal(paused.needs_history_review, true)
+      // A cancelled review must not be reused for a later approval.
+      const current = { ...initial, text: initial.text + '\nNew note · 确认本次范围', proof: 'b'.repeat(64) }
+      scenario.legacyHistory = current
+      await inspect(current)
+      assert.deepEqual(calls('run_history_review'), [
+        { op: 'run_history_review', ...identity }, { op: 'run_history_review', ...identity },
+      ])
+      await click('confirm-action')
+      await expect(modal).toHaveCount(0)
+      await expect(id('resume-run')).toBeEnabled()
+      assert.deepEqual(calls('run_history_approve'), [{
+        op: 'run_history_approve', ...identity, text: current.text, proof: current.proof, confirmed: true,
+      }])
+      assert.equal(paused.needs_history_review, false)
+      assert.equal(paused.status, 'paused')
+      assert.equal(calls('control').length, 0)
+      assert.equal(calls('start').length, 0)
     })
     await context.close()
     assert.equal(report.unexpectedRequests, 0)

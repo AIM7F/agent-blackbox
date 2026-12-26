@@ -122,6 +122,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Renderer state tests failed." }
           node acceptance/ui_recovery.cjs
           if ($LASTEXITCODE -ne 0) { throw "Recipient and recovery tests failed." }
+          node acceptance/ui_selection.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Recomparison and selection tests failed." }
           node acceptance/handbook.cjs
 
       - name: Exercise the built renderer in Electron

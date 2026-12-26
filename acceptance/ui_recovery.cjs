@@ -39,6 +39,13 @@ const changes = Array.from({ length: snapshot.files }, (_, i) => ({
 const fakeLog = 'X:\\Example\\session.jsonl'
 const packetText = (language, id, target) => (language === 'zh' ? '工程摘要' : 'Project summary')
   + ' / ' + id + ' / ' + (target ?? 'local')
+let packetGeneration = 1, saveResult = 'saved'
+const packetJson = (language, owner, target) => JSON.stringify({
+  project: owner, language, target, generation: packetGeneration,
+  tasks: ['<strong>JSON-only record</strong>'], commands: ['Synthetic command'],
+  events: Array.from({ length: 50 }, (_, i) => 'Saved event ' + i),
+  source: 'Synthetic source / 来源',
+}, null, 2) + '\n'
 const calls = []
 const sent = op => calls.filter(call => call.op === op)
 let stale = false, problems = 0, stage = 'local renderer files'
@@ -62,8 +69,10 @@ function synthetic(op, params) {
     before: 'CURRENT', after: 'TARGET', before_hash: stale ? 'newer' : 'original', after_hash: 'saved',
     truncated: params.path === 'example-83.py',
   }
-  if (op === 'packet') return {
-    markdown: '# Example\n\n' + packetText(params.language, params.project, params.target), json: '{}', packet: {},
+  if (op === 'packet') {
+    const json = packetJson(params.language, params.project, params.target)
+    return { markdown: '# Example\n\n' + packetText(params.language, params.project, params.target),
+      json, packet: JSON.parse(json) }
   }
   calls.push({ op, ...params })
   switch (op) {
@@ -84,6 +93,9 @@ function synthetic(op, params) {
     case 'handoff': throw new Error('The synthetic recipient declined.')
     case 'choose_packet':
       return { markdown: '# Incoming\n\n<strong>Example</strong>', json: '{}', packet: {} }
+    case 'save_packet':
+      if (saveResult === 'denied') throw new Error('The synthetic location refused this file.')
+      return saveResult !== 'cancelled'
     case 'restore': return { restored: 1, backup: snapshot, snapshot }
   }
   problems++
@@ -136,10 +148,25 @@ async function run() {
     const esc = async () => { await page.keyboard.press('Escape'); await expect(modal).toHaveCount(0) }
     const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     const checkSummary = async expected => {
-      await modal.locator('details > summary').click()
-      await expect(id('handoff-final-text')).toBeVisible()
-      assert.equal(await id('handoff-final-text').textContent(), expected)
-      await expect(id('handoff-final-text').locator('*')).toHaveCount(0)
+      const disclosure = modal.locator('details > summary')
+      const content = id('handoff-final-text')
+      const zh = state.language === 'zh'
+      await disclosure.focus()
+      await page.keyboard.press('Enter')
+      await expect(content).toBeVisible()
+      await expect(content).toHaveAccessibleName(zh ? '将发送的完整摘要' : 'Full summary to send')
+      assert.equal(await content.textContent(), expected)
+      await expect(content.locator('*')).toHaveCount(0)
+      await page.keyboard.press('Tab')
+      await expect(content).toBeFocused()
+      if (expected.length > 1000) {
+        await page.keyboard.press('PageDown')
+        await expect.poll(() => content.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+      }
+      await page.keyboard.press('Tab')
+      await expect(button(zh ? '取消' : 'Cancel')).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(content).toBeFocused()
     }
     const group = async (name, test) => {
       stage = name
@@ -219,7 +246,8 @@ async function run() {
       assert.equal(sent('handoff').length, 0)
       await id('handoff-codex-review').check()
       await button('Edit copy').click()
-      const draft = 'Only this edited copy\n\n  <strong>Keep spaces</strong> & 结束'
+      const draft = 'Only this edited copy\n\n  <strong>Keep spaces</strong> & 结束\n' +
+        Array.from({ length: 60 }, (_, i) => 'Keyboard review line ' + i).join('\n')
       await page.getByLabel('Edit summary copy').fill(draft)
       await expect(page.getByLabel('Edit summary copy')).toHaveValue(draft)
       await expect(id('handoff-target')).toBeDisabled()
@@ -485,6 +513,112 @@ async function run() {
       await button('Versions · 82').click()
       await expect(id('snapshot')).toHaveCount(80)
       await expect(button('Previous page')).toBeDisabled()
+    })
+    const openJson = async expected => {
+      if (!await id('packet-save-json').isVisible()) await click('packet-transfer')
+      const before = sent('save_packet').length
+      await click('packet-save-json')
+      const content = id('packet-json-content')
+      await expect(content).toBeVisible()
+      await expect(content.locator('*')).toHaveCount(0)
+      assert.equal(await content.textContent(), expected)
+      assert.equal(sent('save_packet').length, before)
+    }
+    await group('bilingual-json-review-cancel-and-goal-source-disclosure', async () => {
+      await click('nav-recovery')
+      for (const language of ['en', 'zh']) {
+        const english = language === 'en'
+        await checkGenerated(language, project, null)
+        await expect(id('packet-preview')).not.toContainText('JSON-only record')
+        await click('edit-notes')
+        await expect(modal).toContainText(english
+          ? 'the first request you allowed it to read' : '你允许读取的首条历史需求')
+        await expect(modal).toContainText(english
+          ? 'Past requests do not authorize this handoff.' : '历史记录不会授权本次交接。')
+        await esc()
+        await openJson(packetJson(language, project.id, null))
+        await expect(modal).toContainText(english
+          ? 'tasks, commands, events and sources missing from the summary'
+          : '摘要中未显示的任务、命令、事件和来源')
+        const content = id('packet-json-content')
+        await content.focus()
+        await expect(content).toBeFocused()
+        assert.equal(await content.evaluate(node => {
+          node.scrollTop = node.scrollHeight
+          return node.scrollTop > 0 && node.scrollHeight > node.clientHeight
+        }), true)
+        if (english) await click('packet-json-cancel')
+        else await esc()
+        await expect(modal).toHaveCount(0)
+        await expect(id('packet-save-json')).toBeFocused()
+        await changeLanguage(english ? 'zh' : 'en')
+      }
+      assert.equal(sent('save_packet').length, 0)
+    })
+    await group('edited-summary-allows-one-click-text-only', async () => {
+      await checkGenerated('en', project, null)
+      await button('Edit copy').click()
+      const text = 'Only the edited summary\n  仅保留这段摘要'
+      await editor('en').fill(text)
+      await expect(id('packet-save-json')).toBeDisabled()
+      await click('packet-save-md')
+      await expect(page.locator('.toast')).toContainText('Saved to the selected location.')
+      await expect(modal).toHaveCount(0)
+      assert.deepEqual(sent('save_packet'), [{ op: 'save_packet', text, format: 'md' }])
+      await button('Discard edits').click()
+      await checkGenerated('en', project, null)
+    })
+    await group('json-save-uses-reviewed-bytes-after-denial-and-cancel', async () => {
+      const reviewed = packetJson('en', project.id, null)
+      await openJson(reviewed)
+      // A new packet would now contain different data. The dialog must not
+      // fetch a replacement, pretty-print it or drop the trailing newline.
+      packetGeneration++
+      await refresh()
+      saveResult = 'denied'
+      await click('packet-json-confirm')
+      await expect(modal).toContainText('The synthetic location refused this file.')
+      assert.equal(await id('packet-json-content').textContent(), reviewed)
+      saveResult = 'cancelled'
+      await click('packet-json-confirm')
+      await expect(modal).toHaveCount(0)
+      const sentJson = { op: 'save_packet', text: reviewed, format: 'json' }
+      assert.deepEqual(sent('save_packet').slice(1), [sentJson, sentJson])
+      saveResult = 'saved'
+      await button('Refresh').click()
+      const next = packetJson('en', project.id, null)
+      assert.notEqual(next, reviewed)
+      await openJson(next)
+      await click('packet-json-confirm')
+      await expect(modal).toHaveCount(0)
+      assert.deepEqual(sent('save_packet').slice(3), [{ ...sentJson, text: next }])
+    })
+    await group('json-preview-grant-expires-on-recipient-or-project-change', async () => {
+      const before = sent('save_packet').length
+      state.profiles.push(work)
+      await refresh()
+      await click('nav-overview')
+      await click('quick-handoff')
+      await id('handoff-target').selectOption(recipientKey(work))
+      await checkGenerated('en', project, 'codex')
+      await openJson(packetJson('en', project.id, 'codex'))
+      state.profiles = state.profiles.filter(item => item !== work)
+      await refresh()
+      await expect(id('handoff-unavailable')).toBeVisible()
+      await expect(modal).toHaveCount(0)
+      await id('handoff-target').selectOption(recipientKey(state.profiles[3]))
+      await checkGenerated('en')
+      await openJson(packetJson('en', project.id, 'antigravity'))
+      state.projects = [second]
+      await refresh()
+      await expect(modal).toHaveCount(0)
+      await checkGenerated('en', second)
+      assert.equal(sent('save_packet').length, before)
+      const text = packetJson('en', second.id, 'antigravity')
+      await openJson(text)
+      await click('packet-json-confirm')
+      await expect(modal).toHaveCount(0)
+      assert.deepEqual(sent('save_packet').slice(before), [{ op: 'save_packet', format: 'json', text }])
     })
     await context.close()
     assert.equal(problems + report.unexpectedRequests, 0)

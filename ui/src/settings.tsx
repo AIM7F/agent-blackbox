@@ -151,6 +151,10 @@ function Agents() {
         {agent.id === 'antigravity' && <p className="hint">{agent.available
           ? t('与 Gemini CLI 分开授权。支持协作与交接，暂不支持原会话或独立账号环境。', 'Authorized separately from Gemini CLI. Supports collaboration and handoff. Native sessions and separate profiles are unavailable.')
           : t('这里需要 Antigravity CLI（agy）。仅安装桌面编辑器或 Gemini CLI 还不够。', 'This requires Antigravity CLI (agy), installed separately from the desktop editor and Gemini CLI.')}</p>}
+        {agent.id === 'antigravity' && agent.available && <p className="hint">
+          {t('未指定模型时，由 Antigravity CLI 自行选择，可能使用 Gemini 以外的模型。',
+            'Without an explicit model, Antigravity CLI chooses one. It may use a model other than Gemini.')}
+        </p>}
         {agent.id === 'antigravity' && state.agy_guard && <p className="hint" data-testid="agy-guard">
           {t('启动前核对指定代理出口。核对失败时不会启动。此检查仅在启动时进行。',
             'A required proxy check runs before each launch. If verification fails, this agent stays stopped. The check is not continuous.')}

@@ -187,6 +187,10 @@ function RescueCopy({ item }: { item: Snapshot }) {
         <span>{number(data.bytes)}{t(' 字节', data.bytes === 1 ? ' byte' : ' bytes')}</span>
         <span>{t('已跳过 ', '')}{number(data.skipped)}{t(' 项', ' skipped')}</span>
       </p>
+      {Boolean(data.policy_skipped) && <div data-testid="rescue-policy-skipped"><Alert>{t(
+        '其中有 ' + number(data.policy_skipped ?? 0) + ' 个旧文件因当前隐私规则被排除。原始历史不变。',
+        'Current privacy rules exclude ' + number(data.policy_skipped ?? 0) + ' of these older files. Saved history is unchanged.'
+      )}</Alert></div>}
       {!view.saved && <>
         <p className="hint">{t('只会在新目录写入受保护的文件。跳过的内容无法恢复，原工程保持不变。',
           'Only protected files will be written to a new folder. Skipped items cannot be recovered. The original project stays unchanged.')}</p>

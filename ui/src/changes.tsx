@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, FileMinus2, FilePenLine, FilePlus2, RefreshCw, Search, ShieldCheck } from 'lucide-react'
 import { api } from './api'
 import type { Change, Preview } from './api'
@@ -91,11 +91,44 @@ export function FilePreview({ source, path, current, markStale }: {
   </div>
 }
 
-function ChangeLabel({ change }: { change: Change }) {
+function ChangeLabel({ change, id }: { change: Change; id?: string }) {
   const { t } = useLanguage()
   const Icon = change.kind === 'added' ? FilePlus2 : change.kind === 'deleted' ? FileMinus2 : FilePenLine
   const label = change.kind === 'added' ? t('新建', 'Add') : change.kind === 'deleted' ? t('删除', 'Delete') : t('替换', 'Replace')
-  return <span className={'change-label ' + change.kind}><Icon size={14} />{label}</span>
+  return <span id={id} className={'change-label ' + change.kind}><Icon aria-hidden="true" size={14} />{label}</span>
+}
+
+type ComparisonResult = {
+  scope: string; request: string; changes: Change[]; selected: Set<string>; refreshed: boolean
+}
+
+function sameAction(old: Change, next: Change) {
+  if (old.conflict || next.conflict || old.kind !== next.kind || old.source !== next.source ||
+      old.before !== next.before || old.after !== next.after) return false
+  // A null content identifier proves absence only on the correct side of an add or delete.
+  const known = (id: string | null) => typeof id === 'string' && id.trim().length > 0
+  switch (next.kind) {
+    case 'added': return next.before === null && known(next.after)
+    case 'deleted': return known(next.before) && next.after === null
+    case 'modified': return known(next.before) && known(next.after) && next.before !== next.after
+    default: return false
+  }
+}
+
+function selectionFor(changes: Change[], previous?: ComparisonResult) {
+  if (!previous) return new Set(changes.filter(item => !item.conflict).map(item => item.path))
+  // Intersect only with the immediately preceding result. An item that vanished
+  // and later came back must be reviewed again, even if its name is unchanged.
+  const selected = new Map<string, Change>()
+  for (const item of previous.changes) {
+    if (previous.selected.has(item.path)) selected.set(item.path, item)
+  }
+  const retained = new Set<string>()
+  for (const item of changes) {
+    const old = selected.get(item.path)
+    if (old && sameAction(old, item)) retained.add(item.path)
+  }
+  return retained
 }
 
 export function Changes({ source, onClose, onApplied }: {
@@ -105,37 +138,49 @@ export function Changes({ source, onClose, onApplied }: {
   const { notify, refresh } = useApp()
   const project = useProject()
   const op = useOperation()
-  const [changes, setChanges] = useState<Change[]>()
-  const [selected, setSelected] = useState(new Set<string>())
+  const [result, setResult] = useState<ComparisonResult>()
+  const [reviewing, setReviewing] = useState<ComparisonResult>()
   const [active, setActive] = useState('')
   const [filter, setFilter] = useState('')
   const [offset, setOffset] = useState(0)
   const [confirmOffset, setConfirmOffset] = useState(0)
+  const actionLabel = useId()
   const [stale, setStale] = useState(false)
-  const [confirm, setConfirm] = useState(false)
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
   const merging = source.type === 'proposal'
-  const blocked = merging && (source.blocked || changes?.some(c => c.conflict))
+  const scope = JSON.stringify([project.id, source.type, source.id])
+  const unavailable = merging && source.blocked
+  const requestKey = JSON.stringify([scope, revision, language, unavailable])
+  // Invalidate the confirmation immediately, including while a refresh is in
+  // flight. Only a new review of this exact selection can enable the write.
+  const current = result?.request === requestKey ? result : undefined
+  const changes = current?.changes
+  const selected = current?.selected ?? new Set<string>()
+  const confirm = !!current && reviewing === current
+  const blocked = unavailable || changes?.some(c => c.conflict)
   const action = merging ? t('合并', 'Integrate') : t('恢复', 'Restore')
 
   useEffect(() => {
     let alive = true
-    setChanges(undefined)
     setError('')
-    setConfirm(false)
+    setReviewing(undefined)
+    setConfirmOffset(0)
     setFilter('')
     setStale(false)
     setOffset(0)
     const request = source.type === 'proposal' ? api.proposals(project.id, source.id) : api.diff(project.id, source.id)
     request.then(data => {
       if (!alive) return
-      setChanges(data)
+      setResult(last => {
+        const previous = last?.scope === scope ? last : undefined
+        return { scope, request: requestKey, changes: data, selected: selectionFor(data, previous),
+          refreshed: !!previous }
+      })
       setActive(data[0]?.path ?? '')
-      setSelected(new Set(data.filter(item => !item.conflict).map(item => item.path)))
     }).catch(e => { if (alive) setError(readableError(e, t)) })
     return () => { alive = false }
-  }, [source.type, source.id, project.id, revision, language])
+  }, [requestKey])
 
   const needle = filter.trim().toLowerCase()
   const visible = useMemo(() => needle ? changes?.filter(c => c.path.toLowerCase().includes(needle)) ?? []
@@ -148,6 +193,9 @@ export function Changes({ source, onClose, onApplied }: {
   const all = Boolean(visible.length && matching === visible.length)
   const removed = chosen.filter(c => c.kind === 'deleted').length
   const replaced = chosen.filter(c => c.kind === 'modified').length
+  function setSelected(paths: Set<string>) {
+    setResult(last => last && last === current ? { ...last, selected: paths } : last)
+  }
   function toggleMatches() {
     const next = new Set(selected)
     for (const item of visible) {
@@ -178,20 +226,20 @@ export function Changes({ source, onClose, onApplied }: {
     : (merging ? t('审查协作成果', 'Review proposed changes') : t('比较历史版本', 'Compare with saved version'))
   return <Modal title={title} wide={!confirm} onClose={onClose} busy={op.busy} footer={<>
     {confirm ? <>
-      <button className="button" disabled={op.busy} onClick={() => { op.clear(); setConfirm(false) }}>{t('返回比较', 'Back to comparison')}</button>
+      <button className="button" disabled={op.busy} onClick={() => { op.clear(); setReviewing(undefined) }}>{t('返回比较', 'Back to comparison')}</button>
       <button className={'button ' + (removed || replaced ? 'danger' : 'primary')} disabled={op.busy || blocked || stale || !chosen.length}
         onClick={apply} data-testid="confirm-file-write">
         {op.busy ? <Spinner /> : <ShieldCheck size={16} />}
         {merging ? t('备份并合并', 'Back up and integrate') : t('备份并恢复', 'Back up and restore')}
       </button>
     </> : <>
-      <button className="text-button compact" onClick={() => setRevision(n => n + 1)} disabled={!changes && !error}>
+      <button className="text-button compact" data-testid="compare-again" onClick={() => { op.clear(); setRevision(n => n + 1) }} disabled={!changes && !error}>
         <RefreshCw size={15} />{t('重新比较', 'Compare again')}
       </button>
       <div className="grow" />
       <button className="button" onClick={onClose}>{t('关闭', 'Close')}</button>
       {!blocked && Boolean(changes?.length) && <button className="button primary" disabled={stale || !chosen.length}
-        data-testid="review-file-write" onClick={() => { setConfirmOffset(0); setConfirm(true) }}>{action} · {number(chosen.length)}</button>}
+        data-testid="review-file-write" onClick={() => { setConfirmOffset(0); setReviewing(current) }}>{action} · {number(chosen.length)}</button>}
     </>}
   </>}>
     {confirm ? <>
@@ -206,6 +254,9 @@ export function Changes({ source, onClose, onApplied }: {
     </> : <>
       {error && <Alert tone="bad">{error}</Alert>}
       {!changes && !error && <div className="row"><Spinner />{t('正在比较当前工程…', 'Comparing current project…')}</div>}
+      {current?.refreshed && <p className="small-text" role="status" data-testid="selection-refreshed">
+        {t('仅保留了未变化的已选项。请核对新增或变化的文件。', 'Only unchanged selections were kept. Review new or changed files.')}
+      </p>}
       {changes && !changes.length && <Empty icon={Check} title={t('没有可应用的文件差异', 'No applicable differences')}>
         {t('仅比较保护范围内的文件。', 'Only files inside protection coverage were compared.')}
       </Empty>}
@@ -234,12 +285,12 @@ export function Changes({ source, onClose, onApplied }: {
             </div>
             <div className="change-scroll" key={offset + ':' + needle}>
               {!visible.length && <p className="hint">{t('没有匹配的文件', 'No matching files')}</p>}
-              {page.map(c => <div className={'change-item ' + (match?.path === c.path ? 'selected' : '')} key={c.path}>
-                {!blocked && <input aria-label={c.path} type="checkbox" checked={selected.has(c.path)}
+              {page.map((c, index) => <div className={'change-item ' + (match?.path === c.path ? 'selected' : '')} key={c.path}>
+                {!blocked && <input aria-label={c.path} aria-describedby={actionLabel + '-' + index} type="checkbox" checked={selected.has(c.path)}
                   onChange={() => toggle(c.path)} />}
                 <button onClick={() => setActive(c.path)} title={c.path} aria-pressed={match?.path === c.path}>
                   <span className="break" dir="ltr">{c.path}</span>
-                  <ChangeLabel change={c} />{c.conflict && <span className="bad">{t('冲突', 'Conflict')}</span>}
+                  <ChangeLabel change={c} id={actionLabel + '-' + index} />{c.conflict && <span className="bad">{t('冲突', 'Conflict')}</span>}
                 </button>
               </div>)}
             </div>

@@ -4,7 +4,7 @@ import {
   GitMerge, Hand, Pause, Play, Plus, RefreshCw, RotateCcw, ScanSearch, Settings2, Square,
 } from 'lucide-react'
 import { api } from './api'
-import type { Profile, Run, RunPage, Task, TaskAction } from './api'
+import type { HistoryReview, Profile, Run, RunPage, Task, TaskAction } from './api'
 import { agentAvailable, profileKey, profileName, readableError, suggestedTeam, useApp, useOperation, useProject } from './app-context'
 import { agentName, useLanguage } from './locale'
 import { AgentMark, Alert, Badge, Confirm, Modal, Select, Spinner } from './shared'
@@ -44,6 +44,7 @@ function useRunLabels() {
     review: t('独立审查', 'Independent review'),
   }
   const issues: Record<string, string> = {
+    reassign_required: t('已暂停旧版自动改派。请重试原代理，或确认新的负责人。', 'An earlier automatic reassignment was paused. Retry the original agent or confirm a new assignee.'),
     approval_required: t('这一步需要现场确认，代理已拒绝执行。副本已保留，可改派或人工接管。', 'The CLI declined a step that needs interactive approval. The copy is safe to inspect, reassign or take over.'),
     quota: t('当前代理额度不足或受到服务限制。请等待额度恢复。', 'The provider reports a quota or service limit. Wait for it to reset.'),
     access: t('请检查代理的登录状态与权限。', 'Check the agent’s sign-in and permissions.'),
@@ -65,6 +66,7 @@ function useRunLabels() {
   // Summary text is deliberately limited to localized categories. Never
   // interpolate a CLI exception, raw detail or an untrusted provider code.
   const summaries = new Map<string, string>([
+    ['reassign_required', t('需要确认负责人', 'Confirm assignee')],
     ['approval_required', t('需要人工确认', 'Approval needed')],
     ['quota', t('额度或服务受限', 'Provider limit reached')],
     ['access', t('请检查登录和权限', 'Check sign-in and permissions')],
@@ -93,6 +95,8 @@ function useRunLabels() {
   }
 }
 
+type TeamBrief = { scope: string; text: string }
+
 function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: () => void }) {
   const { state, refresh, go, teamDraft, saveTeamDraft, focus } = useApp()
   const project = useProject()
@@ -102,6 +106,8 @@ function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: (
   const consent = useId()
   const roles = useId()
   const op = useOperation()
+  const [attached, setAttached] = useState<TeamBrief>()
+  const [editing, setEditing] = useState<TeamBrief>()
   const available = state.profiles.filter(p => agentAvailable(state, p.id))
   const pool = selection ?? suggestedTeam(state, project)
   const setSelected = (selection: string[]) => saveTeamDraft({ goal, selection, composing: true })
@@ -120,6 +126,17 @@ function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: (
   const multiple = selectedAgents.length > 1
   const reviewer = selectedAgents.find(p => p.id === 'codex') ?? selectedAgents[0]
   const missing = selectedAgents.length !== pool.length
+  const scope = JSON.stringify([project.id, project.agent, project.profile,
+    selectedAgents.map(agent => [agent.id, agent.profile, agent.label])])
+  const authorized = !missing && attached?.scope === scope ? attached.text : ''
+  useEffect(() => {
+    if (missing || attached?.scope !== scope) setAttached(undefined)
+    if (missing || editing?.scope !== scope) setEditing(undefined)
+  }, [scope, missing, attached, editing])
+  const reviewBrief = () => op.run(async () => {
+    const text = authorized || await api.teamBrief(project.id)
+    setEditing({ scope, text })
+  })
   const toggle = (profile: Profile) => {
     const key = profileKey(profile)
     const otherProviders = selectedAgents.filter(p => p.id !== profile.id).map(profileKey)
@@ -128,7 +145,7 @@ function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: (
     setSelected(pool.includes(key) ? otherProviders : addFirst ? [key, ...otherProviders] : [...otherProviders, key])
   }
   const launch = () => op.run(async () => {
-    const result = await api.start(project.id, goal.trim(), selectedAgents)
+    const result = await api.start(project.id, goal.trim(), selectedAgents, authorized)
     saveTeamDraft(null)
     onStart(result)
     await refresh()
@@ -172,6 +189,14 @@ function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: (
           <ArrowRightLeft size={14} />{selectedAgents.length === 2 ? t('交换开发与测试', 'Swap development and testing') : t('轮换分工', 'Rotate assignments')}
         </button>
       </div>}
+      {selectedAgents.length > 0 && !missing && <div className="row wrap">
+        <button type="button" className="inline-link" disabled={op.busy} onClick={reviewBrief} data-testid="team-brief">
+          <ClipboardList size={15} />{authorized ? t('已附历史摘要 · 查看', 'History attached · Review')
+            : t('附上历史摘要（可选）', 'Attach a history summary (optional)')}
+        </button>
+        {authorized && <button type="button" className="text-button compact" disabled={op.busy}
+          onClick={() => setAttached(undefined)} data-testid="team-brief-remove">{t('移除', 'Remove')}</button>}
+      </div>}
       <div className="row between wrap">
       <div style={{ flex: '1 1 250px' }} id={consent}>
       {!project.active || project.error ? <Alert>{t('请先恢复工程保护。', 'Restore project protection first.')}</Alert>
@@ -179,12 +204,13 @@ function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: (
           {' '}<button className="inline-link" onClick={() => setSelected([])}>{t('重新选择', 'Clear selection')}</button></Alert>
         : !selectedAgents.length ? <Alert>{t('请至少选择一个代理。', 'Select at least one agent.')}</Alert>
           : <p className="hint">
-            {selectedAgents.some(agent => agent.id === 'antigravity') && reviewer.id !== 'codex'
-              && t('Antigravity CLI 的测试结果可能无法核实，影响合并。建议同时选中 Codex 负责审查。', 'Antigravity CLI test results can be hard to verify, preventing integration. Include Codex for review when available. ')}
+            {reviewer.id === 'antigravity'
+              && t('由 Antigravity CLI 审查时，应用无法核实测试结果，改动只能保留在副本中。如需合并，请同时选中 Codex 负责审查。',
+                'With Antigravity CLI as reviewer, the app cannot verify tests or merge changes. Work stays in copies. Include Codex for review to enable integration. ')}
             {multiple ? t('只在所选环境间协作。', 'Only selected environments participate. ')
               : t('一个代理也能分工协作。', 'One agent can run multiple workers. ')}
-            {t('启动即授权代理使用工程文件和摘要，可能向服务商发送内容并消耗额度。合并需确认。',
-              'Starting shares project files and context with selected agents. Provider usage may apply. Merging requires your approval.')}
+            {t('启动即授权使用受保护的文件副本、本次需求和所附摘要。可能向服务商发送内容并消耗额度。合并需确认。',
+              'Starting shares protected file copies, the request and any attached summary. Provider usage may apply. Merging requires your approval.')}
           </p>}
       </div>
       <button className="button primary" disabled={op.busy || !goal.trim() || !selectedAgents.length || missing || !project.active || Boolean(project.error)}
@@ -194,6 +220,20 @@ function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: (
       </button>
       </div>
     </>}
+    {editing && !missing && editing.scope === scope && <Modal wide title={t('检查历史摘要', 'Review history summary')}
+      onClose={() => setEditing(undefined)} footer={<>
+        <button className="button" onClick={() => setEditing(undefined)} data-testid="team-brief-cancel">{t('取消', 'Cancel')}</button>
+        <button className="button primary" data-testid="team-brief-attach" disabled={!editing.text.trim()}
+          onClick={() => { setAttached({scope, text:editing.text.trim()}); setEditing(undefined) }}>{t('附上摘要', 'Attach summary')}</button>
+      </>}>
+      <p>{t('摘要可能包含已解除关联的会话片段、导入的备注和命令。请删去不想分享的内容。更换成员后需重新附上。',
+        'This may include previously linked conversations, imported notes and commands. Remove private details. If the team changes, attach the summary again.')}</p>
+      <p className="hint">{t('启动协作时将分享给 ', 'Shared on start with ')}{selectedAgents.map(profileName).join(' / ')}</p>
+      <label className="field">{t('本次要分享的文字', 'Text to share for this run')}
+        <textarea dir="auto" data-testid="team-brief-text" rows={12} maxLength={12000}
+          value={editing.text} onChange={event => setEditing({...editing, text:event.target.value})} />
+      </label>
+    </Modal>}
     {op.error && <Alert tone="bad">{op.error}</Alert>}
   </section>
 }
@@ -271,7 +311,8 @@ function TaskItem({ task, editable, busy, canReassign, request }: {
       {task.depends.length > 0 && <p className="hint">{t('依赖', 'Depends on')} · {task.depends.map(role).join(' / ')}</p>}
       {task.acceptance && <p className="small-text break"><strong>{t('验收条件', 'Acceptance')} · </strong>{task.acceptance}</p>}
       {task.started_at && <p className="hint">{time(task.started_at)}{task.finished_at ? ' → ' + time(task.finished_at) : ''}</p>}
-      {problem && <Alert tone="bad">{issue(task) || t('任务中断，请检查后重试。', 'Task interrupted. Check before retrying.')}</Alert>}
+      {task.needs_assignment && <Alert>{t('无法核实原负责人。请重新分配任务，也可以明确选择当前显示的成员。', 'The original assignee could not be verified. Reassign this task, even if you want to keep the member shown.')}</Alert>}
+      {problem && !task.needs_assignment && <Alert tone="bad">{issue(task) || t('任务中断，请检查后重试。', 'Task interrupted. Check before retrying.')}</Alert>}
       {manual && <Alert>{t('请只编辑此任务的独立副本。完成后点“提交人工修改”。', 'Edit only this task’s workspace, then submit the manual changes.')}</Alert>}
       {task.files.length > 0 && <div><strong className="small-text">{t('修改文件', 'Changed files')}</strong>
         <ul className="paths">{task.files.map(path => <li key={path} dir="ltr">{path}</li>)}</ul>
@@ -280,13 +321,13 @@ function TaskItem({ task, editable, busy, canReassign, request }: {
       {task.output && <details><summary>{t('代理输出 · 仅供参考', 'Agent output · reported only')}</summary>
         <pre className="code-panel">{task.output}</pre></details>}
       {editable && <div className="actions">
-        {!manual && <button className="button compact" disabled={busy} onClick={() => request({action:'retry',task})}>
+        {!manual && !task.needs_assignment && <button className="button compact" disabled={busy} onClick={() => request({action:'retry',task})}>
           <RotateCcw size={14} />{t('重试', 'Retry')}
         </button>}
         {canReassign && <button className="button compact" disabled={busy} onClick={() => request({action:'reassign',task})}>
           <ArrowRightLeft size={14} />{t('重新分配', 'Reassign')}
         </button>}
-        {task.id !== 'review' && <button className="button compact" disabled={busy} onClick={() => request({action:manual ? 'complete':'takeover',task})}>
+        {!task.needs_assignment && task.id !== 'review' && <button className="button compact" disabled={busy} onClick={() => request({action:manual ? 'complete':'takeover',task})}>
           {manual ? <Check size={14} /> : <Hand size={14} />}{manual ? t('提交人工修改', 'Submit manual edits') : t('人工接管', 'Take over')}
         </button>}
       </div>}
@@ -309,8 +350,9 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
   const [command, setCommand] = useState<TaskCommand>()
   const [choice, setChoice] = useState('')
   const [comparing, setComparing] = useState(false)
+  const [reviewText, setReviewText] = useState<HistoryReview>()
   const pending = saving(run)
-  const canConfirm = !pending || command?.action === 'pause' || command?.action === 'stop'
+  const canConfirm = (!pending && !run.needs_history_review) || command?.action === 'pause' || command?.action === 'stop'
   useEffect(() => {
     if (pending) setComparing(false)
     if (!canConfirm) setCommand(undefined)
@@ -322,19 +364,25 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
   const ready = !pending && run.status === 'ready' && run.review?.tests === 'passed' && run.review?.verdict === 'approve'
   const agentBlocked = run.tasks.some(task => state.blocked_agents.includes(task.agent))
     || run.authorized?.some(profile => state.blocked_agents.includes(profile.id))
-  const editable = !pending && !terminal && !run.integrated_files?.length && !otherActive && project.active && !agentBlocked
+  const mayAuthorize = !pending && !terminal && !otherActive && project.active && !agentBlocked
+  const mayReview = mayAuthorize && !run.needs_history_review
+  const partial = Boolean(run.integrated_files?.length)
+  const editable = mayReview && !partial
   const verifiedCount = run.review?.test_receipt?.executed
   const reviewReason = run.review?.reason === 'The test output could not be matched to the changed tests in this review copy. Run a verbose suite in the review folder.'
     ? t('测试输出与审查副本中的变更用例不匹配。请在审查目录运行套件，输出每个用例的执行结果。', run.review.reason)
-    : run.review?.reason
+    : run.review?.reason === 'The saved approval needs a fresh independent review before integration.'
+      ? t('先前的审查记录不完整，合并前请重新独立审查。', run.review.reason)
+      : run.review?.reason
   const reviewer = run.tasks.find(task => task.id === 'review')
-  const reviewAgain = editable && !paused && !ready && !active && reviewer && ['done','failed'].includes(reviewer.status)
+  const reviewAgain = mayReview && !paused && !ready && !active && reviewer && !reviewer.needs_assignment && ['done','failed'].includes(reviewer.status)
   const retryingReview = command?.action === 'retry' && command.task?.id === 'review'
   const reviewAction = t('重新审查', 'Review again')
   const eligible = state.profiles.filter(profile => agentAvailable(state, profile.id)
     && run.authorized?.some(a => a.id === profile.id && a.label === profile.label))
   function choices(task?: Task) {
     if (task?.error === 'route_unavailable') return []
+    if (task?.needs_assignment) return eligible
     return eligible.filter(p => !task || ((task.error !== 'quota' || p.id !== task.agent)
       && !(task.agent === p.id && task.label === p.label)))
   }
@@ -400,7 +448,31 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
       <strong>{t('有重叠或越界修改，请接管对应任务或重试。', 'Conflicting or out-of-scope changes. Take over or retry the affected tasks.')}</strong>
       <pre>{run.conflicts.join('\n')}</pre>
     </Alert>}
-    {paused && !pending && <Alert>{t('队列和成果已保留。继续后将启动未完成的任务。', 'Queue and results saved. Resume to restart unfinished work.')}</Alert>}
+    {run.needs_history_review && !terminal && !pending && <Alert tone="warn">
+      <div className="stack">
+        <span>{t('旧任务里有一份历史摘要。继续前请核对内容与接收者。也可以新建协作，不附上旧记录。',
+          'This older run has an attached summary. Review it and its recipients to continue, or start a new run without it.')}</span>
+        <div><button type="button" data-testid="run-history-review" className="button compact"
+          disabled={op.busy || !mayAuthorize} onClick={() => op.run(async () => {
+            setReviewText(await api.historyReview(project.id, run.id))
+          })}>{t('核对旧摘要', 'Review saved summary')}</button></div>
+      </div>
+    </Alert>}
+    {reviewText && run.needs_history_review && mayAuthorize && <Confirm
+      title={t('核对旧摘要', 'Review saved summary')} confirm={t('允许使用这份摘要', 'Allow this summary')}
+      onClose={() => { setReviewText(undefined); op.clear() }} busy={op.busy} error={op.error}
+      onConfirm={() => op.run(async () => {
+        const result = await api.approveHistory(project.id, run.id, reviewText)
+        setReviewText(undefined)
+        onUpdated(result)
+        await refresh()
+      })}>
+      <p>{t('接收者', 'Recipients')} · {reviewText.recipients.map(p => agentName(p.id) + ' · ' + p.label).join(' / ')}</p>
+      <pre tabIndex={0} role="region" aria-label={t('旧摘要全文', 'Full saved summary')} className="code-panel">{reviewText.text}</pre>
+      <p>{t('确认只允许这次协作再次使用上面的原文。另行继续或重试后，代理才会收到材料并可能使用账号额度。',
+        'Approval applies to this run only. Agents receive this material and may consume quota only after you separately resume or retry.')}</p>
+    </Confirm>}
+    {paused && !pending && !run.needs_history_review && <Alert>{t('队列和成果已保留。继续后将启动未完成的任务。', 'Queue and results saved. Resume to restart unfinished work.')}</Alert>}
     {!terminal && !ready && (agentBlocked || !project.active) && <Alert>{agentBlocked
       ? t('本次协作包含禁止启动的代理。可以查看记录，无法继续执行。', 'A participant is disabled. You can inspect this run, but it cannot resume.')
       : t('工程保护已暂停。请先继续保护，再恢复协作。', 'Project protection is paused. Resume protection before continuing the run.')}</Alert>}
@@ -428,13 +500,15 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
         </p>}
         {run.review.reviewed_files.length > 0 && <ul className="paths">{run.review.reviewed_files.map(path => <li key={path}>{path}</li>)}</ul>}
       </details>}
-      {!ready && !terminal && <p>{t('可展开上方任务修订成果，再进行审查。', 'Expand the tasks above to revise the work before reviewing it again.')}</p>}
+      {!ready && !terminal && <p>{partial
+        ? t('部分文件已经合并。只能重新审查原有成果，不能更改分工。', 'Some files have been merged. You can review the same work again. Assignments are locked.')
+        : t('可展开上方任务修订成果，再进行审查。', 'Expand the tasks above to revise the work before reviewing it again.')}</p>}
     </Alert>}
     {op.error && !command && <Alert tone="bad">{op.error}</Alert>}
     {!terminal && !otherActive && !(pending && paused) && <div className="actions">
       {reviewAgain && <button className="button primary" data-testid="review-again" disabled={op.busy}
         onClick={() => request({ action:'retry', task:reviewer })}><ScanSearch size={16} />{reviewAction}</button>}
-      {paused ? <button className="button primary" disabled={op.busy || !editable} onClick={() => request({action:'resume'})} data-testid="resume-run">
+      {paused ? <button className="button primary" disabled={op.busy || !mayReview} onClick={() => request({action:'resume'})} data-testid="resume-run">
         <Play size={15} />{t('继续协作', 'Resume run')}
       </button> : <>
         {!ready && <button className="button compact" disabled={op.busy} onClick={() => request({action:'pause'})} data-testid="pause-run">
@@ -450,7 +524,11 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
         {ready ? t('审查并合并', 'Review & integrate') : t('查看修改', 'View changes')} · {run.changes}
       </button>}
     </div>}
-    {!pending && run.status === 'integrated' && <div className="row small-text"><CircleCheck size={17} />{t('已合并文件。可在工程时间线查看备份。', 'Changes integrated. A backup is on the timeline.')}</div>}
+    {!pending && run.recovery && <div data-testid="merge-interruption"><Alert>{run.recovery === 'matched'
+      ? t('重新打开后，已核准的改动仍在工程中。未重复写入，请在时间线核对备份。', 'The approved changes were found after reopening. No write was repeated. Check the timeline for a backup.')
+      : t('上次合并中断，当前文件与预期不同。请先核对时间线，再重新比较改动。', 'The previous merge was interrupted and the current files differ. Check the timeline before comparing again.')}
+    </Alert></div>}
+    {!pending && !run.recovery && run.status === 'integrated' && <div className="row small-text"><CircleCheck size={17} />{t('已合并文件。可在工程时间线查看备份。', 'Changes integrated. A backup is on the timeline.')}</div>}
     {lostTarget && canConfirm && <Modal title={dialogs.reassign[0]} onClose={close}
       footer={<button type="button" className="button" onClick={close}>{t('关闭', 'Close')}</button>}>
       <Alert tone="bad">{t('选中的环境已不可用。没有改派任务，请重新选择。',
@@ -547,7 +625,7 @@ export function Collaboration({ initialRun }: { initialRun?: string }) {
   const run = runs?.find(item => item.id === selected) ?? runs?.find(isWorking) ?? runs?.[0]
   if (error) return <Alert tone="bad">{error}{' '}<button className="inline-link" onClick={() => void load()}><RefreshCw size={13} /> {t('重试', 'Retry')}</button></Alert>
   if (!history) return <div className="row hint"><Spinner />{t('正在读取协作记录…', 'Loading team history…')}</div>
-  if (!run || (composing && !working)) return <Composer onStart={next => updated(next, true)} cancel={run ? () => toggleComposer(false) : undefined} />
+  if (!run || (composing && !working)) return <Composer key={project.id} onStart={next => updated(next, true)} cancel={run ? () => toggleComposer(false) : undefined} />
   return <RunPanel key={run.id} run={run} page={history.page} offset={history.offset} goTo={load}
     selectRun={setSelected} onUpdated={updated} newRun={() => toggleComposer(true)} />
 }

@@ -21,7 +21,7 @@ export type Change = {
   conflict?: boolean; source?: string
 }
 export type RescuePreview = {
-  snapshot: string; files: number; bytes: number; directories: number; skipped: number
+  snapshot: string; files: number; bytes: number; directories: number; skipped: number; policy_skipped?: number
   paths: string[]; paths_omitted: number; destination: string; proof: string
 }
 export type Preview = {before: string | null; after: string | null; binary?: boolean; truncated?: boolean; before_hash?: string | null; after_hash?: string | null}
@@ -29,19 +29,22 @@ export type RecordedEvent = { id: string; at: string; kind: string; text: string
 export type Task = {
   id: string; title: string; agent: AgentId; label: string; status: string; detail: string; attempt: number
   depends: string[]; files: string[]; started_at?: string; finished_at?: string; workspace?: string
-  error?: string | null; scope?: string
+  error?: string | null; scope?: string; needs_assignment?: boolean
   activity?: { at: string; kind: string; commands: number; session?: string; issue?: string | null }
   output?: string; acceptance?: string; evidence?: {command?: string; exit_code?: number | null; text?: string; kind?: string; truncated?: boolean}[]
 }
 export type Run = {
   id: string; goal: string; status: string; at: string; updated: string; detail: string
   pending_save?: boolean
+  needs_history_review?: boolean
   tasks: Task[]; conflicts: string[]; changes: number
   authorized?: {id: AgentId; label: string}[]
   integrated_files?: string[]
+  recovery?: 'matched' | 'recheck'
   review?: {verdict: string; reason: string; tests: string; reviewed_files: string[]
     test_receipt?: {runner: string; executed: number; binding: string; matched_files: string[]}}
 }
+export type HistoryReview = { text: string; proof: string; recipients: {id: AgentId; label: string}[] }
 export type RunPage = { items: Run[]; total: number; busy_id: string|null; busy_offset: number|null }
 export type Packet = { markdown: string; json: string; packet: Record<string, unknown> }
 export type State = {
@@ -103,7 +106,12 @@ export const api = {
   handoff: (project: string, target: Profile, language: Language, text: string, partners: Profile[] = []) =>
     call<Run>('handoff',{project,target,language,text,partners,confirmed:true}),
   runs: (project: string, limit: number, offset: number) => call<RunPage>('runs',{project,paged:true,limit,offset}),
-  start: (project: string, goal: string, agents: Profile[]) => call<Run>('start',{project,goal,agents,confirmed:true}),
+  teamBrief: (project: string) => call<string>('team_brief',{project}),
+  start: (project: string, goal: string, agents: Profile[], history: string) =>
+    call<Run>('start',{project,goal,agents,history,confirmed:true}),
+  historyReview: (project: string, run: string) => call<HistoryReview>('run_history_review',{project,run}),
+  approveHistory: (project: string, run: string, {text,proof}: HistoryReview) =>
+    call<Run>('run_history_approve',{project,run,text,proof,confirmed:true}),
   control: (project: string, run: string, action: TaskAction, task?: string, agent?: Profile) =>
     call<Run>('control',{project,run,action,task,agent,confirmed:true}),
   proposals: (project: string, run: string) => call<Change[]>('proposals',{project,run}),
