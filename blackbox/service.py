@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+import os
 from pathlib import Path
 import shutil
 import time
@@ -12,6 +13,7 @@ from .privacy import contains_secret, is_sensitive_path
 from .projects import AGENTS, Projects, checked_text, config_directory
 from .storage import Registry, local_folder, overlaps
 from .messages import message
+from .vault_io import trusted_directory, write_new_export
 from .vault_paths import read_regular
 
 
@@ -252,7 +254,13 @@ class Service:
             if not isinstance(raw, str) or contains_secret(raw):
                 raise ValueError("unsafe_text")
             goal = checked_text(raw, 16000, required=True)
-            context = continuity.render_packet(self._packet(row, None), self.language, max_chars=6000)
+            # Never expand a previously approved brief from the current event log.
+            # In particular an unlinked conversation or imported note may remain
+            # in personal history without being authorized for a new team.
+            selected = params.get("history", "")
+            if not isinstance(selected, str) or contains_secret(selected):
+                raise ValueError("unsafe_text")
+            context = checked_text(selected, 12000)
         self.projects.profile(row, confirmed=True)
         self.projects.capture(row, "before-run")
         scheduler = self._scheduler(row)
@@ -328,6 +336,14 @@ class Service:
             except (ValueError, OSError, UnicodeError) as exc:
                 raise ValueError("invalid_packet") from exc
             return packet_view(packet, params.get("language", self.language))
+        if method == "write_export":
+            # This method is private to the native Save dialog, never in the renderer allowlist.
+            confirm(params)
+            body = self.request("validate_export", params)
+            if params["format"] == "json" and body != params["text"]:
+                raise ValueError("invalid_packet")
+            self._write_export(params.get("file"), params["format"], body)
+            return True
         if method == "validate_export":
             if params["format"] == "json":
                 return continuity.dump_packet(continuity.load_packet(params["text"]))
@@ -356,6 +372,28 @@ class Service:
         if params.get("saved") is True:
             return self._archive_reader(row)
         return self.projects.vault(row)
+
+    def _write_export(self, name, extension, body):
+        if not isinstance(name, str) or not name or "\0" in name:
+            raise ValueError("export_destination")
+        file = Path(name)
+        if (not file.is_absolute() or file.suffix.casefold() != "." + extension
+                or file.name.casefold() in {"config.json", "settings.json", "package.json"}
+                or file.name.casefold().startswith(".blackbox-export-")
+                or os.name == "nt" and os.path.isreserved(file.name)
+                or is_sensitive_path(name) or contains_secret(file.name)):
+            raise ValueError("export_destination")
+        try:
+            owner = trusted_directory(file.parent)
+            # Includes paused and archived projects. A subsequent collaboration
+            # must never pick up a transfer merely because it shares a folder.
+            self._check_rescue_folder(file.parent, file)
+        except (ValueError, OSError) as exc:
+            raise ValueError("export_destination") from exc
+        try:
+            write_new_export(file, owner, body.encode("utf-8"))
+        except FileExistsError as exc:
+            raise ValueError("export_exists") from exc
 
     def _check_rescue_folder(self, parent, destination):
         # The chosen parent can be the user's projects folder. Never put the
@@ -404,10 +442,10 @@ class Service:
                 # A historical queue may be inaccessible because its parent
                 # now overlaps another project. The library has one owner and
                 # this project is locked. Never bypass a loaded scheduler.
-                if str(exc) != "project_overlap" or key in self.schedulers:
+                if str(exc) not in {"project_overlap", "overlap"} or key in self.schedulers:
                     raise
                 busy = False
-                self.db.execute("UPDATE projects SET error='project_overlap' WHERE id=?", (key,))
+                self.db.execute("UPDATE projects SET error=? WHERE id=?", (str(exc), key))
             if busy:
                 raise ValueError("active_run")
             self.projects.deactivate(key, archive=method == "archive")
@@ -419,7 +457,7 @@ class Service:
             except (OSError, ValueError) as exc:
                 # Keep the record visible for independent recovery without
                 # starting an observer on an unknown folder or account.
-                problem = str(exc) if str(exc) in {"root_changed", "project_overlap"} else "profile_changed"
+                problem = str(exc) if str(exc) in {"root_changed", "project_overlap", "overlap"} else "profile_changed"
                 self.db.execute("UPDATE projects SET archived=0,active=0,error=? WHERE id=?", (problem, key))
                 return self._public(key)
         if method in {"resume", "unarchive"}:
@@ -449,6 +487,8 @@ class Service:
             confirm(params)
             self._check_agent(row["agent"])
             return self.projects.native_resume(row)
+        if method == "team_brief":
+            return continuity.render_packet(self._packet(row, None), self.language, max_chars=6000)
         if method == "packet":
             return packet_view(self._packet(row, params.get("target")), params.get("language", self.language))
         if method == "import_packet":
@@ -500,6 +540,16 @@ class Service:
             if not scheduler:
                 return {"items": [], "total": 0, "busy_id": None, "busy_offset": None}
             return scheduler.page(size, start)
+        if method in {"run_history_review", "run_history_approve"}:
+            self.projects.root(row)
+            self.projects.profile(row, preview=True)
+            scheduler = self._existing_scheduler(row)
+            if not scheduler:
+                raise ValueError("history_review")
+            if method == "run_history_review":
+                return scheduler.review_history(params["run"])
+            confirm(params)
+            return scheduler.review_history(params["run"], approval=params)
         if method in {"start", "handoff"}:
             return self._start(row, method, params)
         if method == "control":

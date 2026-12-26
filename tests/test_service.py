@@ -240,6 +240,83 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.call("runs", project=key), [])
         self.drive.assert_not_called()
 
+    def test_team_history_requires_explicit_text_and_does_not_expand_after_review(self):
+        key = self.protect(goal="Prior private instruction")["id"]
+        launch = {"project": key, "confirmed": True, "agents": [{"id": "codex"}, {"id": "gemini"}],
+                  "goal": "An unrelated request"}
+        summary = self.call("team_brief", project=key)
+        self.assertIn("Prior private instruction", summary)
+        self.assertLessEqual(len(summary), 6000)
+        self.app.db.record(key, "note", "Imported after review", source="import")
+        run = self.call("start", **launch)
+        scheduler = self.app.schedulers[key]
+        self.assertEqual(scheduler._load(run["id"])["_context"], "")
+        self.call("control", project=key, run=run["id"], action="pause", confirmed=True)
+        for unsafe in (None, True, {"attach": True}, "password=" + uuid4().hex):
+            self.rejected("unsafe_text", "start", **launch, history=unsafe)
+        self.rejected("too_large", "start", **launch, history="q" * 12001)
+        revised = "Only the one approved decision."
+        run = self.call("start", **launch, history=revised)
+        saved = scheduler._load(run["id"])
+        self.assertEqual(saved["_context"], revised)
+        self.assertNotIn("Prior private instruction", json.dumps(saved))
+        self.assertNotIn("Imported after review", json.dumps(saved))
+        self.assertNotIn("_context", run)
+        self.assertEqual(self.drive.call_count, 2)
+
+    def test_older_team_memory_requires_an_exact_fresh_grant_before_dispatch(self):
+        key = self.protect()["id"]
+        original = "Record from before history became optional."
+        started = self.call("start", project=key, confirmed=True, agents=[{"id": "codex"}, {"id": "gemini"}],
+                            goal="Review calculator code", history=original)
+        self.assertFalse(started.get("needs_history_review"))
+        args = {"project": key, "run": started["id"]}
+        self.call("control", action="pause", **args, confirmed=True)
+        queue = self.app.schedulers[key]
+        saved = queue._load(started["id"])
+        prior = saved.pop("_history_approval")
+        queue._save(saved)
+        self.reopen()
+        [visible] = self.call("runs", project=key)
+        self.assertTrue(visible["needs_history_review"])
+        self.assertNotIn("_context", visible)
+        self.assertNotIn(prior, json.dumps(visible))
+        for action in ("resume", "retry", "reassign", "takeover", "complete"):
+            command = {} if action == "resume" else {"task": "implementation"}
+            self.rejected("history_review", "control", action=action, confirmed=True, **args, **command)
+        self.rejected("history_review", "run_history_approve", confirmed=True, text=original, proof=prior, **args)
+        inspect = lambda: self.call("run_history_review", **args)
+        def approve(view, text=original):
+            return self.call("run_history_approve", text=text, proof=view["proof"], confirmed=True, **args)
+        first = inspect()
+        self.assertEqual(first["text"], original)
+        self.assertEqual(first["recipients"], started["authorized"])
+        self.rejected("confirmation", "run_history_approve", text=original, proof=first["proof"], **args)
+        with self.assertRaisesRegex(ValueError, "history_review"):
+            approve(first, "Substitute text")
+        with self.assertRaisesRegex(ValueError, "history_review"):
+            approve(first)
+        second = inspect()
+        self.reopen()
+        with self.assertRaisesRegex(ValueError, "history_review"):
+            approve(second)
+        third = inspect()
+        queue = self.app.schedulers[key]
+        row = queue._load(started["id"])
+        row["_context"] = "New private note"
+        queue._save(row)
+        with self.assertRaisesRegex(ValueError, "history_review"):
+            approve(third)
+        self.assertTrue(queue.get(started["id"])["needs_history_review"])
+        result = approve(inspect(), row["_context"])
+        self.assertEqual(result["status"], "paused")
+        self.assertFalse(result.get("needs_history_review"))
+        self.drive.assert_called_once()
+        self.reopen()
+        self.assertFalse(self.call("runs", project=key)[0].get("needs_history_review"))
+        self.call("control", action="resume", **args, confirmed=True)
+        self.assertEqual(self.drive.call_count, 2)
+
     def test_queued_work_blocks_incompatible_changes_but_always_allows_a_stop(self):
         key = self.protect()["id"]
         args = {"project": key, "confirmed": True}
@@ -527,6 +604,77 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.call("history", project=target["id"])[0]["id"], target["latest"]["id"])
         self.assertEqual(self.call("runs", project=target["id"]), [])
         self.drive.assert_not_called()
+
+    def test_export_is_not_a_backdoor_into_another_project_profile_or_library(self):
+        origin = self.protect()
+        other = self.base / "isolated"
+        other.mkdir()
+        (other / "README.md").write_bytes(b"other")
+        target = self.call("protect", root=str(other), agent="gemini")
+        private = self.base / "custom"
+        private.mkdir()
+        self.call("add_profile", agent="codex", label="Private folder", profile=str(private))
+        self.call("archive", project=target["id"], confirmed=True)
+        self.call("pause", project=origin["id"])
+        args = dict(format="md", text="Only the intended recipient.", confirmed=True)
+        for folder in (self.root, other, self.data, private, self.homes["codex"], self.homes["gemini"] / ".gemini"):
+            with self.subTest(folder=folder.name):
+                before = list(folder.glob(".blackbox-export-*"))
+                path = folder / "copy.md"
+                self.rejected("export_destination", "write_export", file=str(path), **args)
+                self.assertFalse(path.exists())
+                self.assertEqual(list(folder.glob(".blackbox-export-*")), before)
+        for path in ("copy.md", "copy.exe", str(self.base / "wrong.json"),
+                     str(self.root / ".." / "copy.md"), str(self.base / ".env.md")):
+            self.rejected("export_destination", "write_export", file=path, **args)
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 1\n")
+        self.assertEqual((other / "README.md").read_bytes(), b"other")
+
+    def test_export_matches_approved_json_and_never_replaces_an_existing_file(self):
+        project = self.protect(goal="A bilingual project.")
+        body = self.call("packet", project=project["id"], target="antigravity", language="zh")["json"]
+        dest = self.base / "transfer.json"
+        args = dict(format="json", text=body, file=str(dest))
+        self.rejected("confirmation", "write_export", **args)
+        self.rejected("invalid_packet", "write_export", **{**args, "text": body + "\n"}, confirmed=True)
+        self.assertFalse(dest.exists())
+        self.assertTrue(self.call("write_export", **args, confirmed=True))
+        self.assertEqual(dest.read_bytes(), body.encode("utf-8"))
+        dest.write_bytes(b"existing")
+        self.rejected("export_exists", "write_export", **args, confirmed=True)
+        self.assertEqual(dest.read_bytes(), b"existing")
+        self.assertFalse(list(self.base.glob(".blackbox-export-*")))
+
+    def test_export_fails_closed_if_another_writer_chooses_the_same_name(self):
+        from blackbox import vault_io
+        publish = vault_io._publish_new
+        dest = self.base / "handoff.md"
+
+        def race(staging, destination):
+            self.assertEqual(destination, dest)
+            destination.write_bytes(b"concurrent change")
+            return publish(staging, destination)
+
+        with patch.object(vault_io, "_publish_new", side_effect=race):
+            self.rejected("export_exists", "write_export", file=str(dest), format="md",
+                          text="Private briefing", confirmed=True)
+        self.assertEqual(dest.read_bytes(), b"concurrent change")
+        self.assertFalse(list(self.base.glob(".blackbox-export-*")))
+
+    def test_export_never_confirms_a_file_changed_at_publication(self):
+        from blackbox import vault_io
+        publish = vault_io._publish_new
+        dest = self.base / "handoff.md"
+
+        def changed(staging, destination):
+            publish(staging, destination)
+            destination.write_bytes(b"another writer")
+
+        with patch.object(vault_io, "_publish_new", side_effect=changed):
+            self.rejected("export_destination", "write_export", file=str(dest), format="md",
+                          text="Private briefing", confirmed=True)
+        self.assertEqual(dest.read_bytes(), b"another writer")
+        self.assertFalse(list(self.base.glob(".blackbox-export-*")))
 
     def test_sensitive_text_cannot_be_dispatched_or_exported(self):
         key = self.protect()["id"]

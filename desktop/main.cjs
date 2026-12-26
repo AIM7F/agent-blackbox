@@ -6,7 +6,6 @@ const nativeFS = require('node:fs')
 const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 const { pathToFileURL, fileURLToPath } = require('node:url')
-const crypto = require('node:crypto')
 const { ServiceBridge, serviceEnvironment, instanceGuard } = require('./bridge.cjs')
 
 const root = app.getAppPath()
@@ -27,7 +26,8 @@ function claim(purpose, location, project) {
 const operations = new Set([
   'state', 'pause', 'resume', 'capture', 'edit', 'archive', 'unarchive', 'history',
   'files', 'diff', 'preview', 'restore', 'events', 'add_note', 'unlink_session',
-  'resume_session', 'packet', 'import_packet', 'handoff', 'runs', 'start', 'control',
+  'resume_session', 'packet', 'team_brief', 'import_packet', 'handoff', 'runs', 'start', 'control',
+  'run_history_review', 'run_history_approve',
   'proposals', 'proposal_preview', 'integrate', 'remove_profile', 'acknowledge'
 ])
 let bridge, main, tray
@@ -202,26 +202,20 @@ async function savePacket({ format, text }) {
   const body = await bridge.request('validate_export', { format, text })
   const { canceled, filePath } = await dialog.showSaveDialog(main, {
     title: translate('保存交接材料', 'Save handoff'),
+    properties: ['dontAddToRecent'],
     defaultPath: 'Agent-Blackbox-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.' + format,
     filters: [{ name: format === 'json' ? 'Agent Blackbox' : 'Markdown', extensions: [format] }]
   })
   if (canceled || !filePath) return false
   if (path.extname(filePath).toLowerCase() !== '.' + format || filePath.startsWith('\\\\')) invalid()
-  // An export must never replace an existing project file. Write and fsync a
-  // private sibling, then link it into place with fail-if-exists semantics.
-  const temporary = path.join(path.dirname(filePath), '.blackbox-export-' + crypto.randomUUID())
-  const handle = await fs.open(temporary, 'wx', 0o600)
-  try {
-    try {
-      await handle.writeFile(body, 'utf8')
-      await handle.sync()
-    } finally { await handle.close() }
-    await fs.link(temporary, filePath)
-  } catch (error) {
-    if (error.code === 'EEXIST') throw new Error(translate('文件已存在，请使用新名称。', 'Choose a new name to keep the existing file.'))
-    throw error
-  } finally { await fs.unlink(temporary).catch(() => {}) }
-  return true
+  const relative = path.relative(app.getPath('userData'), filePath)
+  if (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep)) {
+    throw new Error(translate('请将交接文件保存在应用数据目录以外。', 'Save the handoff outside the application data folder.'))
+  }
+  if (format === 'json' && body !== text) invalid()
+  // The native chooser supplies the path. Check current project and profile
+  // boundaries again in the service just before publishing the handoff.
+  return bridge.request('write_export', { file: filePath, format, text: body, confirmed: true })
 }
 
 async function dispatch(method, params) {
