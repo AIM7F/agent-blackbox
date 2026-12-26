@@ -240,6 +240,73 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(kept["status"], "paused")
         self.drive.assert_called_once()
 
+    def test_history_paging_does_not_hide_busy_runs_or_authorizations(self):
+        key = self.protect()["id"]
+        args = {"project": key, "confirmed": True}
+        self.assertEqual(self.call("runs", project=key, paged=True),
+                         {"items": [], "total": 0, "busy_id": None, "busy_offset": None})
+        for params in ({"limit": 0}, {"limit": 51}, {"limit": True}, {"offset": -1}, {"offset": 2**31}):
+            self.rejected("invalid_request", "runs", project=key, paged=True, **params)
+        alternate = self.base / "alternate"
+        alternate.mkdir()
+        profile = self.call("add_profile", agent="codex", label="Work", profile=str(alternate))
+        old = self.call("start", agents=[profile], goal="First task", **args)["id"]
+        self.call("control", run=old, action="pause", **args)
+        other = self.call("start", agents=[{"id": "codex"}], goal="Another task", **args)["id"]
+        self.call("control", run=other, action="pause", **args)
+        scheduler = self.app.schedulers[key]
+        ids = [old, other]
+        # Populate more than a page of paused records with identical timestamps.
+        with scheduler._lock:
+            template = scheduler._load(other)
+            for _ in range(49):
+                template["id"] = uuid4().hex
+                ids.append(template["id"])
+                scheduler._save(template)
+        self.reopen()
+        self.assertEqual([r["id"] for r in self.call("runs", project=key)], ids[:0:-1])
+        self.rejected("profile_used", "remove_profile", agent="codex", profile=str(alternate), confirmed=True)
+        self.call("control", run=old, action="resume", **args)
+        first = self.call("runs", project=key, paged=True)
+        self.assertEqual((first["total"], first["busy_id"], first["busy_offset"]), (51, old, 50))
+        pages = [self.call("runs", project=key, paged=True, limit=17, offset=i) for i in (0, 17, 34)]
+        self.assertTrue(all(p["busy_offset"] == 34 for p in pages))
+        self.assertEqual([r["id"] for p in pages for r in p["items"]], ids[::-1])
+        self.rejected("active_run", "start", agents=[{"id": "codex"}], goal="Duplicate", **args)
+        self.rejected("active_run", "control", run=other, action="resume", **args)
+        self.rejected("active_run", "pause", **args)
+        self.rejected("active_run", "archive", **args)
+        self.rejected("active_run", "settings", fields={"blocked_agents": ["codex"]})
+        change = {"paths": ["calc.py"], "expected": {"calc.py": None}}
+        self.rejected("active_run", "restore", snapshot="unused", **change, **args)
+        self.rejected("active_run", "integrate", run=other, proposed=change["expected"], **change, **args)
+        self.call("control", run=old, action="stop", **args)
+        self.assertIsNone(self.call("runs", project=key, paged=True)["busy_id"])
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 1\n")
+
+    def test_removed_worker_profile_cannot_resume_or_dispatch_even_if_folder_exists(self):
+        key = self.protect()["id"]
+        alternate = self.base / "alternate"
+        alternate.mkdir()
+        profile = self.call("add_profile", agent="codex", label="Work", profile=str(alternate))
+        run = self.call("start", project=key, agents=[profile], goal="Check totals", confirmed=True)
+        args = {"project": key, "run": run["id"], "confirmed": True}
+        self.call("control", action="pause", **args)
+        # Simulate a library from a version that allowed removing an older queue's profile.
+        self.app.projects.remove_profile("codex", str(alternate))
+        self.reopen()
+        self.drive.reset_mock()
+        self.rejected("profile_changed", "control", action="resume", **args)
+        self.rejected("profile_changed", "control", action="retry", task="tests", **args)
+        scheduler = self.app.schedulers[key]
+        saved = scheduler._load(run["id"])
+        with (patch.object(scheduler._work, "materialize", side_effect=AssertionError) as stage,
+              self.assertRaisesRegex(ValueError, "^profile_changed$")):
+            scheduler._perform((run["id"], "implementation"), None, saved, saved["tasks"][0])
+        stage.assert_not_called()
+        self.assertEqual(self.call("control", action="stop", **args)["status"], "stopped")
+        self.drive.assert_not_called()
+
     def test_archive_and_unarchive_keep_the_prior_record(self):
         scope = self.protect(goal="Support discounts.")
         key = scope["id"]

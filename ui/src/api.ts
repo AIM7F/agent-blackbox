@@ -36,6 +36,7 @@ export type Run = {
   integrated_files?: string[]
   review?: {verdict: string; reason: string; tests: string; reviewed_files: string[]}
 }
+export type RunPage = { items: Run[]; total: number; busy_id: string|null; busy_offset: number|null }
 export type Packet = { markdown: string; json: string; packet: Record<string, unknown> }
 export type State = {
   portable: boolean; storage_warning: string | null
@@ -91,7 +92,7 @@ export const api = {
   importPacket: (project: string, packet: Packet) => call<void>('import_packet',{project,text:packet.json,confirmed:true}),
   handoff: (project: string, target: Profile, language: Language, text: string, partners: Profile[] = []) =>
     call<Run>('handoff',{project,target,language,text,partners,confirmed:true}),
-  runs: (project: string) => call<Run[]>('runs',{project}),
+  runs: (project: string, limit: number, offset: number) => call<RunPage>('runs',{project,paged:true,limit,offset}),
   start: (project: string, goal: string, agents: Profile[]) => call<Run>('start',{project,goal,agents,confirmed:true}),
   control: (project: string, run: string, action: TaskAction, task?: string, agent?: Profile) =>
     call<Run>('control',{project,run,action,task,agent,confirmed:true}),

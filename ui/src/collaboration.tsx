@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
-  ArrowRightLeft, Check, ChevronDown, CircleCheck, ClipboardList, Code2, FlaskConical, FolderOpen,
+  ArrowRightLeft, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, ClipboardList, Code2, FlaskConical, FolderOpen,
   GitMerge, Hand, Pause, Play, Plus, RefreshCw, RotateCcw, ScanSearch, Square,
 } from 'lucide-react'
 import { api } from './api'
-import type { Profile, Run, Task, TaskAction } from './api'
+import type { Profile, Run, RunPage, Task, TaskAction } from './api'
 import { agentAvailable, profileKey, profileName, projectProfile, readableError, useApp, useOperation, useProject } from './app-context'
 import { agentName, useLanguage } from './locale'
 import { AgentMark, Alert, Badge, Confirm, Select, Spinner } from './shared'
@@ -79,12 +79,17 @@ function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: (
   const preferred = available.find(p => profileKey(p) === preferredKey) ?? (project.profile ? undefined : available.find(p => !p.profile))
   const [selected, setSelected] = useState<string[] | null>(null)
   const pool = selected ?? (preferred ? [profileKey(preferred)] : [])
-  const selectedAgents = available.filter(p => pool.includes(profileKey(p)))
+  const selectedAgents = pool.map(key => available.find(p => profileKey(p) === key))
+    .filter((p): p is Profile => Boolean(p))
   const multiple = selectedAgents.length > 1
+  const reviewer = selectedAgents.find(p => p.id === 'codex') ?? selectedAgents[0]
+  const missing = selectedAgents.length !== pool.length
   const toggle = (profile: Profile) => {
     const key = profileKey(profile)
     const otherProviders = selectedAgents.filter(p => p.id !== profile.id).map(profileKey)
-    setSelected(pool.includes(key) ? otherProviders : [...otherProviders, key])
+    // Prefer the verified implementation / independent review pairing.
+    const addFirst = profile.id === 'antigravity' && selectedAgents.some(p => p.id === 'codex')
+    setSelected(pool.includes(key) ? otherProviders : addFirst ? [key, ...otherProviders] : [...otherProviders, key])
   }
   const launch = () => op.run(async () => {
     const result = await api.start(project.id, goal.trim(), selectedAgents)
@@ -121,13 +126,27 @@ function Composer({ onStart, cancel }: { onStart: (run: Run) => void; cancel?: (
             </button>
           })}
         </div>
-        <button className="button primary" disabled={op.busy || !goal.trim() || !selectedAgents.length || !project.active || Boolean(project.error)}
-          aria-describedby={project.active && !project.error && selectedAgents.length ? consent : undefined}
+        <button className="button primary" disabled={op.busy || !goal.trim() || !selectedAgents.length || missing || !project.active || Boolean(project.error)}
+          aria-describedby={project.active && !project.error && !missing && selectedAgents.length ? consent : undefined}
           onClick={launch} data-testid="start-run">
           {op.busy ? <Spinner /> : <Play size={15} />}{t('启动协作', 'Start collaboration')}
         </button>
       </div>
+      {multiple && <div className="assignments row between wrap">
+        <span className="hint" data-testid="team-roles">
+          {t('开发', 'Develop')} · {profileName(selectedAgents[0])}
+          {' / '}{t('测试', 'Test')} · {profileName(selectedAgents[1])}
+          {' / '}{t('独立审查', 'Review')} · {profileName(reviewer)}
+          {selectedAgents.length > 2 && <>{' / '}{t('其他参与者可接手任务', 'Others can take over tasks')}</>}
+        </span>
+        <button className="inline-link" type="button" disabled={op.busy || missing} data-testid="rotate-roles"
+          onClick={() => setSelected([...pool.slice(1), pool[0]])}>
+          <ArrowRightLeft size={14} />{selectedAgents.length === 2 ? t('交换开发与测试', 'Swap development and testing') : t('轮换分工', 'Rotate assignments')}
+        </button>
+      </div>}
       {!project.active || project.error ? <Alert>{t('请先恢复工程保护。', 'Restore project protection first.')}</Alert>
+        : missing ? <Alert>{t('已选择的代理不再可用，请重新选择。', 'A selected agent is unavailable. Choose your team again.')}
+          {' '}<button className="inline-link" onClick={() => setSelected([])}>{t('重新选择', 'Clear selection')}</button></Alert>
         : !selectedAgents.length ? <Alert>{t('请至少选择一个代理。', 'Select at least one agent.')}</Alert>
           : <p className="hint" id={consent}>
             {selectedAgents.some(agent => agent.id === 'antigravity') && t('Antigravity CLI 属于实验性接入。没有可靠测试证据时无法合并。', 'Antigravity CLI support is experimental. Integration requires verified tests. ')}
@@ -236,9 +255,13 @@ function TaskItem({ task, editable, busy, canReassign, request }: {
   </details>
 }
 
-function RunPanel({ run, onUpdated, newRun, runs, selectRun }: {
-  run: Run; onUpdated: (run: Run) => void; newRun: () => void; runs: Run[]; selectRun: (id: string) => void
+const PAGE_SIZE = 20
+
+function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
+  run: Run; onUpdated: (run: Run) => void; newRun: () => void; page: RunPage
+  offset: number; goTo: (start: number, id?: string) => void; selectRun: (id: string) => void
 }) {
+  const runs = page.items
   const { state, refresh } = useApp()
   const project = useProject()
   const { t, time } = useLanguage()
@@ -249,8 +272,8 @@ function RunPanel({ run, onUpdated, newRun, runs, selectRun }: {
   const [comparing, setComparing] = useState(false)
   const terminal = run.status === 'integrated' || run.status === 'committing'
   const paused = run.status === 'paused' || run.status === 'stopped'
-  const active = runs.find(isWorking)
-  const otherActive = active && active.id !== run.id
+  const active = page.busy_id ?? runs.find(isWorking)?.id
+  const otherActive = active && active !== run.id
   const ready = run.status === 'ready' && run.review?.tests === 'passed' && run.review?.verdict === 'approve'
   const agentBlocked = run.tasks.some(task => state.blocked_agents.includes(task.agent))
     || run.authorized?.some(profile => state.blocked_agents.includes(profile.id))
@@ -295,9 +318,21 @@ function RunPanel({ run, onUpdated, newRun, runs, selectRun }: {
           {runs.map(item => <option key={item.id} value={item.id}>{time(item.at)} · {item.goal.slice(0, 36)}</option>)}
         </Select>}
         {!active && <button className="button compact" onClick={newRun}><Plus size={15} />{t('新建协作', 'New run')}</button>}
-        {otherActive && <button className="button compact" onClick={() => selectRun(active.id)}>{t('查看进行中的协作', 'View active run')}</button>}
+        {otherActive && <button className="button compact" data-testid="view-active-run" disabled={op.busy}
+          onClick={() => goTo(page.busy_offset ?? offset, active)}>{t('查看进行中的协作', 'View active run')}</button>}
       </div>
     </div>
+    {page.total > PAGE_SIZE && <nav className="row between wrap" aria-label={t('协作记录翻页','Team history pages')}>
+      <span className="hint" aria-live="polite">{t('协作记录', 'Run history')} · {offset + 1}–{offset + runs.length} / {page.total}</span>
+      <div className="actions">
+        <button className="button compact" disabled={op.busy || !offset} onClick={() => goTo(Math.max(0, offset - PAGE_SIZE))} data-testid="run-newer">
+          <ChevronLeft size={14} />{t('较新记录', 'Newer')}
+        </button>
+        <button className="button compact" disabled={op.busy || offset + runs.length >= page.total} onClick={() => goTo(offset + PAGE_SIZE)} data-testid="run-older">
+          {t('更早记录', 'Older')}<ChevronRight size={14} />
+        </button>
+      </div>
+    </nav>}
     <div>
       <p className="run-goal">{run.goal}</p>
       <div className="hint">{time(run.at)} · {t('已结束任务', 'Tasks finished')} {run.tasks.filter(task => task.status === 'done').length}/{run.tasks.length}</div>
@@ -373,25 +408,46 @@ function RunPanel({ run, onUpdated, newRun, runs, selectRun }: {
 export function Collaboration({ initialRun }: { initialRun?: string }) {
   const project = useProject()
   const { t, language } = useLanguage()
-  const [runs, setRuns] = useState<Run[]>()
+  const [history, setHistory] = useState<{ page: RunPage; offset: number }>()
   const [selected, setSelected] = useState(initialRun ?? '')
   const [composing, setComposing] = useState(false)
   const [error, setError] = useState('')
   const count = useRef(0)
   const inFlight = useRef(0)
-  const load = useCallback(async () => {
+  const position = useRef(0)
+  const opened = useRef(false)
+  const load = useCallback(async (target?: number, id?: string) => {
     const ticket = ++count.current
     inFlight.current++
     try {
-      const data = await api.runs(project.id)
-      if (ticket === count.current) { setRuns(data); setError('') }
+      let offset = target ?? position.current
+      let page = await api.runs(project.id, PAGE_SIZE, offset)
+      if (ticket !== count.current) return
+      // Open on a running job even if it was started from an old page. Do not
+      // pull a reader back to that page during subsequent background refreshes.
+      if (!opened.current && !initialRun && page.busy_offset != null && page.busy_offset !== offset) {
+        offset = page.busy_offset
+        page = await api.runs(project.id, PAGE_SIZE, offset)
+      }
+      if (ticket === count.current && offset && !page.items.length) {
+        offset = 0
+        page = await api.runs(project.id, PAGE_SIZE, offset)
+      }
+      if (ticket === count.current) {
+        position.current = offset
+        opened.current = true
+        if (target != null) setSelected(id ?? '')
+        setHistory({page, offset})
+        setError('')
+      }
     } catch (e) {
       if (ticket === count.current) setError(readableError(e, t))
     } finally {
       inFlight.current--
     }
-  }, [project.id, language])
-  const working = runs?.some(isWorking)
+  }, [project.id, language, initialRun])
+  const runs = history?.page.items
+  const working = Boolean(history?.page.busy_id || runs?.some(isWorking))
   useEffect(() => {
     void load()
     return () => { ++count.current }
@@ -405,16 +461,22 @@ export function Collaboration({ initialRun }: { initialRun?: string }) {
       document.removeEventListener('visibilitychange', visible)
     }
   }, [load, working])
-  function updated(next: Run) {
-    setRuns(previous => [next, ...(previous ?? []).filter(item => item.id !== next.id)])
-    setSelected(next.id)
+  function updated(next: Run, created = false) {
     setComposing(false)
-    void load()
+    // A newly created run is always the first entry. Continuing a paused run
+    // preserves its original chronological position.
+    if (created) setHistory({offset: 0, page: {items: [next], total: 1,
+      busy_id: isWorking(next) ? next.id : null, busy_offset: isWorking(next) ? 0 : null}})
+    else setHistory(prev => prev && {...prev, page: {...prev.page,
+      items: prev.page.items.map(item => item.id === next.id ? next : item)}})
+    setSelected(next.id)
+    void load(created ? 0 : position.current, next.id)
   }
   const run = runs?.find(item => item.id === selected) ?? runs?.find(isWorking) ?? runs?.[0]
-  if (error) return <Alert tone="bad">{error}{' '}<button className="inline-link" onClick={load}><RefreshCw size={13} /> {t('重试', 'Retry')}</button></Alert>
-  if (!runs) return <div className="row hint"><Spinner />{t('正在读取协作记录…', 'Loading team history…')}</div>
-  if (!run || (composing && !working)) return <Composer onStart={updated} cancel={run ? () => setComposing(false) : undefined} />
-  return <RunPanel key={run.id} run={run} runs={runs} selectRun={setSelected} onUpdated={updated} newRun={() => setComposing(true)} />
+  if (error) return <Alert tone="bad">{error}{' '}<button className="inline-link" onClick={() => void load()}><RefreshCw size={13} /> {t('重试', 'Retry')}</button></Alert>
+  if (!history) return <div className="row hint"><Spinner />{t('正在读取协作记录…', 'Loading team history…')}</div>
+  if (!run || (composing && !working)) return <Composer onStart={next => updated(next, true)} cancel={run ? () => setComposing(false) : undefined} />
+  return <RunPanel key={run.id} run={run} page={history.page} offset={history.offset} goTo={load}
+    selectRun={setSelected} onUpdated={updated} newRun={() => setComposing(true)} />
 }
 

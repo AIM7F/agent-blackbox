@@ -128,6 +128,7 @@ class Scheduler:
     def __init__(
         self, root: Path, data: Path, vault, *, max_workers: int = 2, timeout: float = 1200,
         authorize: Callable[[str, str], bool] | None = None,
+        profile_resolver: Callable[[str, str | None], dict] | None = None,
         on_event: Callable[[dict], None] | None = None,
         launch_config: Callable[[str, str], dict] | None = None,
     ):
@@ -154,6 +155,7 @@ class Scheduler:
         self._closed = False
         self._capacity, self._timeout = max_workers, timeout
         self._authorize = authorize
+        self._profile_resolver = profile_resolver
         self._launch_config = launch_config
         self._on_event = on_event
         self._published = {}
@@ -174,6 +176,7 @@ class Scheduler:
                     id TEXT PRIMARY KEY, created TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS run_order ON runs(created);
+                CREATE INDEX IF NOT EXISTS run_state ON runs(status);
                 PRAGMA user_version = 1;
             """)
             identity = sha256(os.fsencode(os.path.normcase(str(self.root)))).hexdigest()
@@ -316,10 +319,12 @@ class Scheduler:
         with self._lock:
             return _public(self._load(run_id))
 
-    def list_runs(self, limit: int = 50) -> list[dict]:
+    def list_runs(self, limit: int = 50, *, offset: int = 0) -> list[dict]:
+        """Bounded history for display or export. Never use a page for authorization."""
         with self._lock:
             rows = self._db.execute(
-                "SELECT id,created,payload FROM runs ORDER BY created DESC, rowid DESC LIMIT ?", (max(1, min(limit, 100)),)
+                "SELECT id,created,payload FROM runs ORDER BY created DESC, rowid DESC LIMIT ? OFFSET ?",
+                (max(1, min(limit, 100)), max(0, offset)),
             )
             result = []
             for key, created, raw in rows:
@@ -331,6 +336,74 @@ class Scheduler:
                                    "tasks": [], "review": dict(_PENDING), "changes": 0,
                                    "conflicts": [], "authorized": []})
             return result
+
+    def busy_id(self, *, except_run: str | None = None, providers: set[str] | None = None) -> str | None:
+        """Check the complete queue, including workers still draining a pause or stop."""
+        with self._lock:
+            active = {key[0] for key in self._active}
+            for run_id in active:
+                if run_id != except_run and (providers is None or any(
+                    a["id"] in providers for a in self._load(run_id)["_agents"]
+                )):
+                    return run_id
+            for run_id, raw in self._db.execute(
+                "SELECT id,payload FROM runs WHERE status IN ('running','queued','pausing','stopping','review')"
+            ):
+                if run_id == except_run or run_id in active:
+                    continue
+                try:
+                    run = self._decode(run_id, raw)
+                except ValueError:
+                    continue  # Corrupt rows are never dispatched.
+                if providers is not None and not any(a["id"] in providers for a in run["_agents"]):
+                    continue
+                if run["status"] != "review" or any(t["status"] in _ACTIVE for t in run["tasks"]):
+                    return run_id
+            return None
+
+    def uses_profile(self, provider: str, profile: str) -> bool:
+        """Match the private folder selector, independent of labels and the visible page."""
+        with self._lock:
+            for run_id, raw in self._db.execute("SELECT id,payload FROM runs"):
+                try:
+                    run = self._decode(run_id, raw)
+                except ValueError:
+                    continue
+                if any(a["id"] == provider and a.get("profile") and Path(a["profile"]) == Path(profile)
+                       for a in run["_agents"]):
+                    return True
+            return False
+
+    def page(self, limit: int = 50, offset: int = 0) -> dict:
+        """Status transitions cannot move an older run across history pages."""
+        if type(limit) is not int or not 1 <= limit <= 50 or type(offset) is not int or not 0 <= offset < 2**31:
+            raise ValueError("invalid_request")
+        with self._lock:
+            busy = self.busy_id()
+            position = None
+            if busy:
+                count = self._db.execute(
+                    "SELECT COUNT(*) FROM runs WHERE (created,rowid) > "
+                    "(SELECT created,rowid FROM runs WHERE id=?)", (busy,),
+                ).fetchone()[0]
+                position = count // limit * limit
+            return {
+                "items": self.list_runs(limit, offset=offset),
+                "total": self._db.execute("SELECT COUNT(*) FROM runs").fetchone()[0],
+                "busy_id": busy, "busy_offset": position,
+            }
+
+    def _verify_profile(self, agent: dict) -> None:
+        """A retained path alone cannot authorize a removed or reconfigured account."""
+        try:
+            if self._profile_resolver:
+                registered = self._profile_resolver(agent["id"], agent["profile"])
+                if registered["profile"] != agent["profile"] or registered["label"] != agent["label"]:
+                    raise ValueError("profile_changed")
+            if self._agent(agent)["identity"] != agent["identity"]:
+                raise ValueError("profile_changed")
+        except (KeyError, TypeError, OSError, ValueError) as exc:
+            raise ValueError("profile_changed") from exc
 
     def _agent(self, value: dict) -> dict:
         if not isinstance(value, dict) or value.get("id") not in _PROVIDERS:
@@ -369,8 +442,7 @@ class Scheduler:
             actual = environment.get(selector)
             if bool(requested) != bool(actual) or (actual and Path(actual) != Path(requested).resolve()):
                 raise ValueError("profile_changed")
-        if self._agent(agent)["identity"] != agent["identity"]:
-            raise ValueError("profile_changed")
+        self._verify_profile(agent)
         return environment
 
     def _settings(self, agent: dict) -> dict | None:
@@ -456,6 +528,11 @@ class Scheduler:
         with self._lock:
             if self._closed:
                 raise RuntimeError("The collaboration service is closing.")
+            if self.busy_id():
+                raise ValueError("active_run")
+            if self._profile_resolver:
+                for agent in selected:
+                    self._verify_profile(agent)
             snapshot = self.vault.capture(reason="collaboration", force=True)
             if not snapshot:
                 raise ValueError("A current protected baseline is required.")
@@ -597,8 +674,7 @@ class Scheduler:
         agent = run["_agents"][task["_choice"]]
         if not self._permitted(agent):
             return dict(_DENIED)
-        if self._agent(agent)["identity"] != agent["identity"]:
-            raise ValueError("profile_changed")
+        self._verify_profile(agent)
         review = task["id"] == "review"
         additions = run["_proposal"] if review else task.get("_seed", {})
         workspace = self._work.materialize(run, task, additions, active.cancel)
@@ -793,6 +869,12 @@ class Scheduler:
                     raise ValueError("An approved integration cannot be modified.")
                 if action in ("pause", "resume", "stop") and task_id:
                     raise ValueError("Use pause, resume or stop on the collaboration.")
+                if action not in ("pause", "stop"):
+                    if self.busy_id(except_run=run_id):
+                        raise ValueError("active_run")
+                    if self._profile_resolver:
+                        for member in run["_agents"]:
+                            self._verify_profile(member)
                 choice = None
                 if action == "resume":
                     if mode not in ("paused", "stopped"):
@@ -890,6 +972,8 @@ class Scheduler:
             raise ValueError("The selected files do not match the reviewed proposal.")
         with self._controls, self._lock:
             run = self._load(run_id)
+            if self.busy_id(except_run=run_id):
+                raise ValueError("active_run")
             if run["status"] != "ready" or run["review"]["verdict"] != "approve" or run["review"]["tests"] != "passed":
                 raise ValueError("An independent review with passing test evidence is required before integration.")
             previous = self._previews.get(run_id, {})

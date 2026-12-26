@@ -862,6 +862,7 @@ class AntigravityWorkerTests(unittest.TestCase):
         service._work.scratch.return_value = scratch
         service._work.collect.return_value = {"duration_tool.py": "a" * 64}
         service._authorize = None
+        service._profile_resolver = None
         service._timeout = 1
         service._agent = lambda a: a
         service._launch_config = lambda *_: {"model": self.model}

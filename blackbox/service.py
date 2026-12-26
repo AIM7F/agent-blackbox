@@ -109,10 +109,8 @@ class Service:
             blocked = fields["blocked_agents"]
             if not isinstance(blocked, list) or not set(blocked) <= set(AGENTS):
                 raise ValueError("invalid_request")
-            for scheduler in self.schedulers.values():
-                for run in scheduler.list_runs():
-                    if self._busy(run) and self._providers(run).intersection(blocked):
-                        raise ValueError("active_run")
+            if any(scheduler.busy_id(providers=set(blocked)) for scheduler in self.schedulers.values()):
+                raise ValueError("active_run")
             fields = {**fields, "agy_consent_set": True}
         self.db.set_values(**fields)
         self.language = fields.get("language", self.language)
@@ -127,10 +125,15 @@ class Service:
             directory = self.projects.project_dir(key) / "collaboration"
             self.schedulers[key] = Scheduler(root, directory, self.projects.vault(row),
                                              launch_config=self._launch_config,
-                                             authorize=lambda agent, label: (agent not in self.blocked
-                                                                             and self.projects.root(row) == root),
+                                             profile_resolver=self.projects.resolve_profile,
+                                             authorize=lambda agent, label: self._may_dispatch(key, root, agent),
                                              on_event=lambda event: self._record_activity(key, event))
         return self.schedulers[key]
+
+    def _may_dispatch(self, key, root, agent):
+        row = self.db.project(key)
+        return bool(agent not in self.blocked and row["active"] and not row["archived"]
+                    and self.projects.root(row) == root)
 
     def _launch_config(self, agent: str, label: str) -> dict:
         if agent == "antigravity" and self.require_proxy and not requires_proxy():
@@ -143,17 +146,19 @@ class Service:
         self.db.record(key, "error" if fields[-1] else "note",
                        " · ".join(str(s) for s in fields if s), source="scheduler", at=event.get("at"))
 
-    def _runs(self, row):
+    def _existing_scheduler(self, row):
         key = row["id"]
         if key not in self.schedulers and not (self.projects.project_dir(key) / "collaboration").is_dir():
-            return []
-        return self._scheduler(row).list_runs()
+            return None
+        return self._scheduler(row)
 
-    @staticmethod
-    def _busy(run):
-        return run["status"] in ("running", "queued", "pausing", "stopping") or any(
-            t["status"] in ("running", "collecting") for t in run.get("tasks", [])
-        )
+    def _runs(self, row):
+        scheduler = self._existing_scheduler(row)
+        return scheduler.list_runs() if scheduler else []
+
+    def _has_busy(self, row, *, except_run=None):
+        scheduler = self._existing_scheduler(row)
+        return bool(scheduler and scheduler.busy_id(except_run=except_run))
 
     @staticmethod
     def _providers(run):
@@ -203,7 +208,7 @@ class Service:
         self.projects.root(row)
         if not row["active"] or row["archived"]:
             raise ValueError("paused")
-        if any(self._busy(r) for r in self._runs(row)):
+        if self._has_busy(row):
             raise ValueError("active_run")
         self.projects.profile(row, preview=True)
         if method == "handoff":
@@ -247,7 +252,7 @@ class Service:
         if action not in {"stop", "pause"}:
             if not row["active"] or row["archived"]:
                 raise ValueError("paused")
-            if any(r["id"] != run["id"] and self._busy(r) for r in scheduler.list_runs()):
+            if scheduler.busy_id(except_run=run["id"]):
                 raise ValueError("active_run")
             self.projects.profile(row, confirmed=True)
             if self._providers(run).intersection(self.blocked):
@@ -279,10 +284,9 @@ class Service:
             if not selected:
                 raise ValueError("invalid_profile")
             for row in self.db.projects():
-                for run in self._runs(row):
-                    if any(u["id"] == selected["id"] and u["label"] == selected["label"]
-                           for u in run.get("authorized", [])):
-                        raise ValueError("profile_used")
+                scheduler = self._existing_scheduler(row)
+                if scheduler and scheduler.uses_profile(selected["id"], selected["profile"]):
+                    raise ValueError("profile_used")
             return self.projects.remove_profile(params["agent"], params["profile"])
         if method == "inspect_packet":
             return packet_view(continuity.load_packet(params["text"]), params.get("language", self.language))
@@ -322,7 +326,7 @@ class Service:
         if method in {"pause", "archive"}:
             if method == "archive":
                 confirm(params)
-            if any(self._busy(r) for r in self._runs(row)):
+            if self._has_busy(row):
                 raise ValueError("active_run")
             self.projects.deactivate(key, archive=method == "archive")
             return self._public(key)
@@ -379,7 +383,7 @@ class Service:
             return self.projects.vault(row).preview(params["snapshot"], params["path"])
         if method == "restore":
             paths, expected = selection(params)
-            if any(self._busy(r) for r in self._runs(row)):
+            if self._has_busy(row):
                 raise ValueError("active_run")
             comparison = self.comparisons.pop((key, params["snapshot"]), {})
             if any(p not in comparison or comparison[p] != expected[p] for p in paths):
@@ -390,7 +394,18 @@ class Service:
         if method == "project_path":
             return str(self.projects.root(row))
         if method == "runs":
-            return self._runs(row)
+            paged = params.get("paged", False)
+            if type(paged) is not bool:
+                raise ValueError("invalid_request")
+            if not paged:
+                return self._runs(row)
+            size, start = params.get("limit", 50), offset(params)
+            if type(size) is not int or not 1 <= size <= 50:
+                raise ValueError("invalid_request")
+            scheduler = self._existing_scheduler(row)
+            if not scheduler:
+                return {"items": [], "total": 0, "busy_id": None, "busy_offset": None}
+            return scheduler.page(size, start)
         if method in {"start", "handoff"}:
             return self._start(row, method, params)
         if method == "control":
@@ -406,7 +421,7 @@ class Service:
             proposed = params.get("proposed")
             if not isinstance(proposed, dict) or set(proposed) != set(paths):
                 raise ValueError("stale")
-            if any(r["id"] != params["run"] and self._busy(r) for r in self._runs(row)):
+            if self._has_busy(row, except_run=params["run"]):
                 raise ValueError("active_run")
             result = self._scheduler(row).integrate(params["run"], paths, expected, proposed=proposed)
             self.projects.sync(row)
