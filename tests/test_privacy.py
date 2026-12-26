@@ -1,3 +1,4 @@
+from base64 import b64encode
 import json
 import secrets
 import unittest
@@ -41,6 +42,25 @@ class PrivacyTests(unittest.TestCase):
     def test_normal_text_preserved(self):
         text = "Switch the API client to use an environment variable. 运行测试。"
         self.assertEqual(text, redact(text))
+
+    def test_basic_in_prose_and_credentials(self):
+        for text in ("Build a basic calculator.", "Implement Basic Support", "Check basic validation"):
+            self.assertFalse(contains_secret(text))
+        encoded = b64encode(("user:" + secrets.token_hex(12)).encode()).decode()
+        for text in ("Basic " + encoded, "basic " + b64encode(b"a:b").decode(),
+                     "Authorization: Basic short", "Bearer short"):
+            self.assertTrue(contains_secret(text))
+            self.assertNotIn(text.split()[-1], redact(text))
+
+    def test_quoted_value_delimiters_round_trip(self):
+        marker = secrets.token_hex(12)
+        for punctuation in (")", "。", "!", ".", "()", "！", ":", "）"):
+            source = "login(password" + "='" + marker + "'" + punctuation
+            safe = redact(source)
+            self.assertNotIn(marker, safe)
+            self.assertTrue(safe.endswith(punctuation))
+            self.assertFalse(contains_secret(safe))
+            self.assertNotIn(marker, redact(safe + marker))
 
     def test_quoted_redacted_headers_are_safe_to_recheck(self):
         marker = secrets.token_hex(18)

@@ -42,9 +42,13 @@ Antigravity CLI 仅允许当前默认环境执行新任务。软件不导入它�
 
 运行 CLI 可能消耗额度、向服务商传输代码或上下文，并在其自身目录生成记录。工具继承运行所需的部分系统、代理和证书环境设置。代理地址本身可能含有认证信息。协作可在已授权的工具间分工或转交任务。每个获选工具都应有权查看该工程。独立工作目录能减少文件冲突，无法隔离不受信任的代码或工具。
 
+**可选的 Antigravity 启动检查。** 默认不查询公网地址。若启动环境要求指定代理，应用将在启动每个获准的 Antigravity 任务前，通过指定的本机 HTTP 代理向 `api.ipify.org` 查询一次公网 IPv4。该服务会看到代理出口地址。请求不包含工程、提示词或账号资料。缺少必要设置、代理不可达或地址不符时，该次启动会被拒绝。检查只反映当时的代理出口，无法证明之后每个请求的网络路径。应用不会调整系统代理或防火墙。[详细限制](threat-model.md#optional-antigravity-preflight)
+
 ### 本地保存与保留期限
 
 在 **设置 → 隐私和保存范围** 查看实际数据目录。Windows 版本使用应用用户数据目录中的 `Library`，其中包括索引、SQLite 数据库及日志、快照、任务队列、提案和工作副本。工具自行写入工作目录的文件即使未被纳入快照，也可能留在磁盘上。应用没有为记录库单独加密。请限制相关目录的访问权限，注意同步目录、备份服务和剪贴板历史。
+
+**便携版** 使用与 `App` 并列的 `UserData` 文件夹。`UserData/Library` 保存工程记录。浏览器状态、临时文件、日志和崩溃转储也可能保留在 `UserData` 中。请将软件解压到个人专用的本机 NTFS 目录。启动时会检查当前 Windows 账号、目录权限和所有权标记。复制到共享位置可能丢失权限并导致拒绝启动。不要删除标记、放宽权限或把使用过的整个目录打包分享。更新时先完全退出，保留原有 `UserData`。工具账号、原工程和原生日志仍可能位于其他位置。
 
 关闭窗口通常会保留托盘运行。停止协作后可暂停保护，归档也会停止监控。要完全退出，请使用托盘中的 **完全退出**。独立打开的原生会话需要单独管理。
 
@@ -81,9 +85,13 @@ Choose a different existing configuration folder for each account. Codex and Cla
 
 CLIs may use quota, send code or context to their providers and keep their own logs. They inherit selected system, proxy and certificate settings. A proxy URL may itself contain credentials. Every agent you authorize for a run should be allowed to see that project. Roles and reassignment can share context across the authorized set. Separate working directories reduce collisions but cannot contain unsafe code.
 
+**Optional Antigravity launch check.** There is no public address lookup by default. When routing is required by the launch environment, each authorized Antigravity attempt checks the public IPv4 address via the designated local HTTP proxy and `api.ipify.org`. The check exposes the proxy's exit address to that service. It sends no project, prompt or account data. Missing required settings, an unavailable proxy or a mismatched exit block that launch. A single check cannot establish the path of later CLI requests. The app leaves the system proxy and firewall unchanged. See [preflight limits](threat-model.md#optional-antigravity-preflight).
+
 ### Local storage and retention
 
 Find the actual location under **Settings → Privacy & coverage**. The Windows app uses `Library` in its user data folder. It contains the registry, SQLite databases and journals, snapshots, queue, proposals and working copies. Files written by tools can remain in working directories even if excluded from snapshots. Blackbox provides no separate encryption layer for these files. Restrict access to the folder and check sync services, backups and clipboard history.
+
+**Portable edition.** The `UserData` directory sits beside `App`. The library is in `UserData/Library`. Browser state, temporary files, logs and crash dumps may also remain under `UserData`. Extract the app to a private local NTFS directory. Startup checks the Windows account, permissions and ownership marker. Copying to a shared location can lose permissions and prevent startup. Keep the marker and protections intact. Never share an archive of a used portable directory. Fully quit and preserve the existing `UserData` during updates. CLI accounts, original projects and provider logs can still live elsewhere.
 
 Closing the window usually leaves protection running in the tray. Stop an active run before pausing protection. Archiving also stops observation. Use **Quit** from the tray to exit. Independently opened native sessions have their own lifetime.
 

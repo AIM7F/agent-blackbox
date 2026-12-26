@@ -52,7 +52,7 @@ File history covers source content. Native sessions, unsaved editor buffers, own
 
 ### Low disk space
 
-New captures and confirmed writes aim to leave 512 MiB free on each volume they modify, plus a 4 MiB margin and the estimated cost of the operation. A capture checks the library volume. A restore or merge also checks the project volume before touching files. Estimates account for SQLite journaling and staging a file before replacement. No placeholder file is created. A competing application can still consume space between checks.
+The application warns when the library drive drops below 1 GiB free. New captures and confirmed writes aim to leave 512 MiB free on each volume they modify, plus a 4 MiB margin and the estimated cost of the operation. A capture checks the library volume. A restore or merge also checks the project volume before touching files. Estimates account for SQLite journaling and staging a file before replacement. No placeholder file is created. A competing application can still consume space between checks.
 
 If saving pauses, check the free space on the library and project drives, then retry the save or resume protection. The reserve does not prevent reading existing snapshots or trying to undo an interrupted operation. Actual disk exhaustion can still prevent recovery. Preserve the library and free space before reopening it. No history is automatically discarded.
 

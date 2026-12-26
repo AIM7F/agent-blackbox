@@ -1,6 +1,7 @@
 """Local, dependency-free secret filtering. Never log the input of these functions."""
 from __future__ import annotations
 
+from base64 import b64decode
 import re
 import unicodedata
 from urllib.parse import unquote
@@ -64,7 +65,7 @@ _TOKENS = re.compile(
     r"(?:AKIA|ASIA)[A-Z0-9]{16}|"
     r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{5,})"
 )
-_AUTH = re.compile(r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9_./=+~%-]{4,}")
+_AUTH = re.compile(r"(?i)\b(bearer|basic)\s+([A-Za-z0-9_./=+~%-]{4,})")
 _URL_CREDENTIAL = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,30}://)[^/\s<>]{1,1024}@")
 _BARE_USERINFO = re.compile(
     r"""(?i)(?<![\w.-])[\w.-]{1,128}:[^\s@/'"<>]{1,1024}@(?=[a-z0-9\[])"""
@@ -138,6 +139,22 @@ def _hide_header(match: re.Match) -> str:
     return match.group(1) + REDACTED
 
 
+def _hide_auth(match: re.Match) -> str:
+    # "Build a basic calculator" is ordinary prose. Explicit HTTP headers
+    # have already been filtered unconditionally. A short alphabetic word
+    # after "Basic" is a credential only if it can encode a user:password.
+    token = match.group(2).rstrip(".")
+    if (match.group(1).casefold() == "basic" and len(token) <= 24 and token.isalpha()
+            and (token.islower() or token.isupper() or token.istitle())):
+        try:
+            decoded = b64decode(token + "=" * (-len(token) % 4), validate=True)
+        except ValueError:
+            return match.group(0)
+        if b":" not in decoded:
+            return match.group(0)
+    return REDACTED
+
+
 def _hide_xml_tag(match: re.Match) -> str:
     text = match.group(0)
     if _XML_NAME.search(text):
@@ -156,6 +173,11 @@ def _hide_user_option(match: re.Match) -> str:
 
 def _hide_value(match: re.Match) -> str:
     value = match.group(2).strip("'\"")
+    # Quoted values can be followed by punctuation outside the quotes.
+    # Re-filtering the placeholder must preserve those characters while
+    # still detecting a newly appended value.
+    if value.startswith(REDACTED) and not value[len(REDACTED):].strip(".,:;!?()[]{}。，、：；！？（）"):
+        return match.group(0)
     if value.casefold() in _EMPTY or _REFERENCE.fullmatch(match.group(2)):
         return match.group(0)
     return match.group(1) + REDACTED
@@ -175,7 +197,7 @@ def _filter_plain(text: str) -> str:
             # An indentation-sensitive scalar can span arbitrary lines.
             return REDACTED
         value = _COOKIES.sub(_hide_header, value)
-    value = _AUTH.sub(REDACTED, value)
+    value = _AUTH.sub(_hide_auth, value)
     if "-" in value:
         value = _USER_OPTION.sub(_hide_user_option, value)
         value = _POWERSHELL.sub(_hide_value, value)

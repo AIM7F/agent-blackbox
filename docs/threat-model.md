@@ -39,6 +39,23 @@ The main enforcement points are [desktop/main.cjs](../desktop/main.cjs), [deskto
 
 These are requested CLI modes, subject to the installed tool's behavior. They do not guarantee network isolation or prevent a provider from reading its own settings. The launcher forwards allowlisted operating-system paths, locale, transport and certificate settings and the applicable profile selector. Provider API key environment variables are excluded from this allowlist. A CLI may independently read credentials or configuration available to that Windows account. See [launch implementation](../blackbox/adapters/_launch.py) and [vendor references](agent-support.md).
 
+## Optional Antigravity preflight
+
+Ordinary protection, provider discovery and default startup send no address-check request. The optional [launch policy](../blackbox/connections.py) runs for a selected Antigravity worker attempt. The desktop service receives the following optional environment inputs.
+
+| Variable | Purpose |
+| --- | --- |
+| `BLACKBOX_AGY_MODEL` | Optional explicit Gemini model slug. This field alone does not trigger an address check. |
+| `BLACKBOX_AGY_PROXY_PORT` | HTTP proxy listening on numeric IPv4 loopback. Required when routing is configured. |
+| `BLACKBOX_AGY_EXPECTED_EXIT` | Required global unicast IPv4 address to compare against the probe response. The application does not dial this address. |
+| `BLACKBOX_AGY_UPSTREAM_PORT` | Optional, distinct local TCP port. A short connect and close checks listener availability only. |
+
+Supplying any routing variable requires a complete configuration. The service remembers the requirement in this library, so a later launch missing the environment cannot silently turn off the check. The queue can retain required field names. The application does not store these configuration values or the raw probe response in the project or queue. Values are re-evaluated from the current environment. Changing an expected address is therefore a change to the trust policy.
+
+Before a guarded launch, the service connects to the specified loopback HTTP proxy, asks for a CONNECT tunnel to `api.ipify.org` on port 443 and validates a TLS response against the expected address. The external service sees the exit IP and request metadata. No project name, task text, account identity or session is included. Invalid input, an unavailable required listener, a failed check or a mismatched address blocks that attempt. There is no direct fallback request in the probe.
+
+On success, HTTP, HTTPS and all-proxy environment settings are assigned to the worker process and the no-proxy list is limited to loopback. The check cannot verify the proxy's internal upstream hops, future availability, policy changes, traffic outside the CLI's proxy support or the actual route of subsequent requests. It does not supervise an already launched connection, enforce a packet filter or alter other applications. Other selected agents follow their own launch environments. Use external isolation if a verified route is a hard security requirement.
+
 ## Account separation and recovery
 
 The registry separates projects using the resolved project location, agent and profile location. Directory identity checks help detect replacement of a bound folder. Workers recheck the selected configuration identity. The app never authenticates account identity from the contents of a credential file. A login change in place, shared credential manager or CLI override can therefore change the effective user without a detectable directory change.
@@ -59,6 +76,12 @@ The authoritative path is in **Settings → Privacy & coverage**. The library ho
 | `projects/<id>/collaboration/work/` and `objects/` | Per-attempt source copies, tool-generated material and stored proposals. Rejected tool files can still remain in a working directory. |
 
 SQLite journals, temporary files and prior snapshots may outlive a visible record. Hashes detect mismatches against remembered bytes. They cannot protect a library if an attacker can change the stored hashes too. There is no application-level encryption, automatic expiry, selective secure erasure or guaranteed removal of copies held by other applications. Keep a separate backup of essential work.
+
+### Portable Windows storage
+
+The [portable bootstrap](../blackbox/portable.py) accepts a local NTFS layout with an exact package marker. It creates private directories using [Python 3.13 Windows permission handling](https://docs.python.org/3.13/library/os.html#os.mkdir) and checks ownership and the discretionary access list before using existing data. The check reads a [Windows security descriptor](https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-getnamedsecurityinfow). Protected directories must grant the current owner effective and inheritable access without granting other users access. Local administrators and SYSTEM retain access. The marker contains a digest tied to the current user's Windows SID. This digest detects accidental account mismatch and offers no encryption or authentication against an attacker.
+
+The check covers `UserData`, its owner marker and the top-level `Library`, `Browser`, `Scratch`, `Logs` and `CrashDumps` folders. It rejects unexpected grants, redirected or offline entries at those boundaries. It does not recursively audit every descendant or rewrite any existing ACL. Child processes may inherit the portable temporary location. Keep the entire extraction tree on a trusted private volume. A copied folder can lose its original permissions. Clipboard contents, exports, provider stores and OS-level records can remain outside portable storage.
 
 ## Checks for maintainers
 
