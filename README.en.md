@@ -23,7 +23,7 @@ Save edits in your editor as usual. Closing the window normally keeps protection
 | A file was overwritten | In **Timeline**, select an earlier version and choose **Compare & restore**. All changes start selected. Review every replacement and deletion before **Back up and restore**. |
 | The entire folder moved or was lost | In **Timeline**, select the version and **Save a new project copy**. Review the destination and included files, then confirm. Only protected files can be recovered. |
 | A conversation disappeared | Choose **Recover work**. Link a matching local log if available. Try **Resume session** when offered, or paste the reviewed summary into a new conversation. A summary cannot recover missing messages. |
-| A different agent needs to continue | Choose **Hand off**, check the recipient and edit the summary. Copy it, export a [versioned JSON packet](docs/protocol.md), or authorize the selected agent to start. |
+| A different agent needs to continue | In **Recovery & handoff → Hand off**, check the recipient. You can copy the edited summary, choose **Save text**, or authorize a handoff. To export the [full JSON packet](docs/protocol.md) after editing, save your draft first, select **Discard edits**, then review the full export. |
 | A task needs multiple workers | In **Overview**, describe the goal, check the participants and choose **Start collaboration**. Implementation and test workers use separate copies. A reviewer checks the combined changes. Conflicts or missing test evidence block integration. You decide which files to apply. |
 
 ## Agents and limits

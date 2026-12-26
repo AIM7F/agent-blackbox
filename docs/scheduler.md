@@ -2,7 +2,7 @@
 
 ## 从需求到合并
 
-**交接与普通协作的权限不同。** 在交接中勾选 Codex 仅授权它负责测试和审查。如果开发方离线，系统在原环境重试，跨角色改派需要额外操作。普通协作的离线任务可由其他已选代理接手。触发额度限制时不使用换账号的办法继续执行。审查方收到变更内容和执行次数统计。完整的本地命令记录不会作为审查回执再次转发。工程文件和已授权的摘要内仍可能包含命令内容。
+**交接与普通协作的权限不同。** 在交接中勾选 Codex 仅授权它负责测试和审查。如果开发方离线，系统在原环境重试，跨角色改派需要额外操作。普通协作的离线任务可以转给其他已选服务商。需要指定线路的反重力任务和已部分合并的任务不会自动转派。触发额度限制时不使用换账号的办法继续执行。审查方收到变更内容和执行次数统计。完整的本地命令记录不会作为审查回执再次转发。工程文件和已授权的摘要内仍可能包含命令内容。
 
 选中一个正在保护的工程，输入需求，选择愿意分享该工程的代理环境，然后点击**启动协作**。一个已授权的 CLI 可以同时运行两个独立任务。执行过程中可能消耗所选服务商的额度。应用本身的本地记录、快照和恢复功能无需模型或额外 API。
 
@@ -17,6 +17,10 @@ Antigravity CLI 和 Gemini CLI 是分别授权的两种工具。Antigravity 只�
 
 ## 证据和保存状态
 
+新协作默认只取本次需求和保护范围内的工程副本。历史摘要需要单独选择，确认前可删减。选择的摘要固定在本次草稿，不会在提交时用最新历史覆盖。更换成员或离开编辑页后需重新附加。已启动的协作保留原授权材料，新版不会改写已保存的上下文。
+
+只有审查进程完成后才记录本轮一致性摘要，把运行、分工、尝试、候选文件内容、基线和执行证据关联起来。它能发现记录之间的不一致，不能充当外部认证。旧版未合并的批准如果无法绑定这些记录，将要求重新审查。部分已经合并时，只能让审查进程复核未变的成果，两次之间文件漂移会阻止继续。无法确定原负责环境的旧队列需要明确重新指派。
+
 Python 测试文件发生变动时，审查需要一份完整的详细输出。程序对照变动的模块名、实际通过的方法和数量。遇到无关的测试目录、重复方法凑数、丢失命令事件或测试记录不完整时，保持未核验。单纯显示长文件导致的截断有独立标记。只有识别出的成功读文件操作可从证据里排除，不能用截断的测试输出批准合并。
 
 审查记录中的 `listed` 表示相对路径与详细测试名称相符，`absolute` 表示测试目标也显式指定了本次副本下的绝对路径。两者都依赖工具提供的事件，无法证明任意程序的内部行为。当前额外的逐模块核对只覆盖支持的 Python unittest 和 pytest 格式。其他测试框架采用通用命令、退出状态与结果核对。改名、删除测试或自定义运行器可能需要人工接管。
@@ -24,6 +28,8 @@ Python 测试文件发生变动时，审查需要一份完整的详细输出。�
 如果界面显示结果暂未保存，先留在应用中并检查存储空间。完成结果在进程内保留，读取状态时会重试写入。写入成功前禁止重复调度。恢复后如有待办任务，请核对后再继续。断电或强行退出仍可能丢失未写入的结果。原有资料库不会因为显示了进度就被当作已经写入。
 
 ## 遇到中断
+
+已附上的历史正文、原始需求、工程版本和接收环境由同一份确认记录关联。旧任务中的非空历史若缺少这项记录，或内容已变化，必须先在本机重新核对。只在打开预览后才能确认，切换记录、再次预览、内容改变或重开软件后，旧预览不能用于下一次授权。确认后仍需单独继续任务。关闭窗口不会清除已确认材料。旧版自动改派在错误环境中产生的未核准草稿保留在本机，重新安排工作时不会把它们当作上一次授权的草稿。
 
 | 状况 | 可采取的操作 |
 | --- | --- |
@@ -53,13 +59,17 @@ Handoff consent gives the optional Codex partner testing and review responsibili
 
 Choose a protected project, enter the goal, select authorized local agents and start collaboration. A single approved CLI can supply both parallel workers. The selected providers may receive the protected source and project brief and use the account's existing quota.
 
+New runs receive the current request and protected files. Adding historical text requires a separate preview. Changing participants removes it. Runs already started keep their original context. Older approvals without a matching record of the proposal, roles, baseline and reviewer evidence require a new review before merging. A partial merge locks authorship. A second review requires unchanged approved files.
+
 The offline planner extracts requirements, filenames, interfaces and test expectations. It assigns production code and tests to separate working copies of a recorded snapshot. After both workers finish, an independent read-only process receives an assembled copy, the change set and observed evidence. The reviewer must cover the changed paths and explicitly approve them. The scheduler also checks for a recognized test command with a successful exit and evidence of executed tests. Missing evidence keeps integration disabled. Codex is preferred for review when selected. CLI versions that cannot report tool exit status may be unable to verify a review.
 
 For an approved handoff, the offline planner extracts the original goal and pending steps in either language, matches changed paths to the current snapshot and flags earlier errors for independent checking. Historical claims, imported notes and recorded commands cannot authorize additional actions. Live activity uses event classes, command counts and a run-scoped session reference. A lack of new activity alone does not establish a failure.
 
 Antigravity CLI uses its default environment and is distinct from Gemini CLI. It can author code or tests in a mixed team. When a launch policy is configured, a failed check stops that attempt. A previously guarded environment cannot silently resume without the required policy fields. Child-specific proxy settings never alter the operating system. A preflight check alone cannot guarantee every later connection made by a third-party CLI. Antigravity command receipts lacking a numeric exit status cannot unlock integration.
 
-An interrupted process gets at most one automatic retry. A connection failure can be reassigned to an already approved different provider. Permission and quota failures stop that task. Pause and stop close owned children and retain their directories. Resume starts a fresh attempt that can reuse eligible partial edits. A manual takeover lets a person edit one task's copy and submit it for independent review. A restart leaves interrupted work paused or stopped. Each profile directory has a separate scope. Reusing the same directory after changing login cannot prove account identity.
+An interrupted process gets at most one automatic retry. An ordinary connection failure can be reassigned to another provider on the team. Handoffs, guarded Antigravity workers and partially integrated runs retain their assignment. Ambiguous older reassignments require confirmation. Permission and quota failures stop that task. Pause and stop close owned children and retain their directories. Resume starts a fresh attempt that can reuse eligible partial edits. A manual takeover lets a person edit one task's copy and submit it for independent review. A restart leaves interrupted work paused or stopped. Each profile directory has a separate scope. Reusing the same directory after changing login cannot prove account identity.
+
+If a saved summary lacks a matching approval for this run, goal, baseline and recipient environments, dispatch stops until you review the exact attachment. The approval dialog has a one-use grant and a separate resume action. Changing the material, opening a new preview for the same queue or reopening the application invalidates the previous preview. Older automatic reassignments with unapproved work keep their original copies locally. New attempts start from a trusted baseline. Review feedback is filtered again when passed to another worker and quoted as untrusted reference material.
 
 Only the explicit integration action can apply proposals. The system checks the preview against the live project again and the vault commits a safety backup before writing. Concurrent edits block affected paths. Partial integration requires extra care because the review covered the full candidate. Workspaces and proposals persist locally. The Windows process tree is managed with Job Objects. Workspace copies are a coordination boundary, not a security sandbox for executing hostile project code.
 

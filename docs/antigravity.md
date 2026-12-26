@@ -6,11 +6,13 @@
 
 第一次使用，建议让 **Antigravity CLI 写功能，Codex 写测试，再由另一个 Codex 进程审查**。这是 Windows 便携版已验证过的分工。Antigravity 接入仍属实验性功能。
 
+**为什么要选 Codex 审查？** Antigravity CLI 的测试记录缺少可核验的退出码。由它审查时，改动可保留在副本中，但无法在应用内合并。使用 **恢复与交接** 时，请确认接收者是 Antigravity CLI，如需合并，请另行勾选授权 Codex 编写测试并审查。
+
 ### 第一次协作
 
-1. **启用工具。** 先在两款官方工具中完成登录。打开 **设置 → 编程代理**，确认已检测到 Codex 和 Antigravity CLI，打开两者的启动开关。新库默认关闭 Antigravity。开关本身不会启动任务。
-2. **保护工程。** 选择 **添加工程**，选中工程文件夹，点击 **开始保护**。已有受保护工程可直接打开。
-3. **输入需求。** 在 **工程总览** 的协作区选中两款工具。如果已有旧任务记录，点击 **新建协作**。核对分工，必要时点击 **交换开发与测试**，再点 **启动协作**。所选工具将收到符合条件的工程文件副本和摘要，可能向服务商发送内容并消耗账号额度。
+1. **启用工具。** 先安装并登录 Codex CLI 和反重力命令行工具 Antigravity CLI（`agy`）。桌面编辑器和 Gemini CLI 不包含这项接入。打开 **设置 → 编程代理**，确认两款工具均已检测到，开启需要的启动权限。新库默认关闭 Antigravity。打开开关不会启动任务。
+2. **保护工程。** 返回 **工程总览**，点 **选择工程文件夹**，选中代码目录后点 **开始保护**。已有工程时，可直接切换到它，或点 **添加工程** 保护另一个目录。
+3. **输入需求。** 在 **工程总览** 的协作区输入目标，选中两款工具。若显示旧任务，请先点 **新建协作**。同一工程已有运行中的任务时，先查看其进度。核对分工，必要时点击 **交换开发与测试**。需要旧进度时，先检查并附上历史摘要。点 **启动协作** 后，所选工具将收到受保护的工程文件副本、需求及所附摘要，可能向服务商发送内容并消耗账号额度。
 
 可以先在空白练习工程里试试这条需求。
 
@@ -30,17 +32,19 @@
 
 **暂停和停止。** 在协作进度中，选 **暂停协作** 会结束当前工作进程并保留副本，点 **继续协作** 可重启未完成的任务。选 **停止协作** 会结束本次协作，保留队列与已完成成果。关闭窗口可能只会隐藏到托盘。要彻底退出，请从托盘选择 **完全退出**。
 
-**账号、历史和出口。** Antigravity 使用现有默认环境，无法在这里切换账号或恢复其原生聊天。可从 **恢复与交接** 把核对过的摘要交给新任务。若必须使用固定出口，启动前先确认已配置[私人线路](threat-model.md#optional-antigravity-preflight)及明确的 Gemini 模型。检查只覆盖 Antigravity 启动前的一次连接，无法保证后续请求或 Codex 的出口。Codex 沿用自身环境。
+**账号、模型和出口。** Antigravity 使用现有默认环境，无法在这里切换账号或恢复其原生聊天。可从 **恢复与交接** 把核对过的摘要交给新任务。未指定模型时，Antigravity CLI 可能选择 Gemini 以外的模型。若必须使用固定出口，启动前先确认已配置[私人线路](threat-model.md#optional-antigravity-preflight)及明确的 Gemini 模型。检查只覆盖 Antigravity 启动前的一次连接，无法保证后续请求或 Codex 的出口。Codex 沿用自身环境。
 
 ## English
 
 For a first run, let **Antigravity CLI implement the feature, Codex write tests and a separate Codex process review**. This combination was verified in the Windows portable app. Antigravity support remains experimental.
 
+**Why choose Codex for review?** Antigravity CLI does not report a verifiable test exit code. When it reviews the work, changes stay in copies and the app cannot merge them. In **Recovery & handoff**, check that Antigravity CLI is the recipient. To enable integration, tick the separate box to allow Codex to write tests and review changes.
+
 ### Your first run
 
-1. **Enable the tools.** Sign in through each official tool first. Open **Settings → Coding agents**. Check that Codex and Antigravity CLI are detected and allow both to launch. Antigravity starts disabled in a fresh library. Enabling a tool does not start a task.
-2. **Protect a folder.** Choose **Add project**, pick the folder and select **Start protection**. You can also open an existing protected project.
-3. **Describe the goal.** In **Overview**, select both agents. Choose **New run** if a previous run is shown. Check the assignments, use **Swap development and testing** if needed, then select **Start collaboration**. The tools receive eligible file copies and project context. They may send content to their providers and consume account quota.
+1. **Enable the tools.** Install and sign in to Codex CLI and Antigravity CLI (`agy`). The Antigravity desktop editor and Gemini CLI are separate products. In **Settings → Coding agents**, check that both tools are detected and allow them to launch. Antigravity starts disabled in a fresh library. Enabling a tool does not start a task.
+2. **Protect a folder.** Return to **Overview**, click **Choose project folder**, select your code folder and click **Start protection**. If you already protect a project, switch to it or select **Add project** to protect another folder.
+3. **Describe the goal.** In **Overview**, enter the goal and select both agents. If a past run is shown, choose **New run** first. If a run is still active, check its progress. Review the assignments and use **Swap development and testing** if needed. To include earlier progress, review and attach a history summary. **Start collaboration** shares covered file copies, your request and any attached summary with the selected tools. They may send content to their providers and use account quota.
 
 Try this in an empty practice folder.
 
@@ -60,7 +64,7 @@ Development and testing use separate copies. At **Ready to integrate**, select *
 
 **Pause or stop.** In Team progress, **Pause run** closes the workers and keeps their copies. **Resume run** restarts unfinished tasks. **Stop run** ends the run and keeps the queue and completed work. Closing the window may leave the app in the tray. Choose **Quit** there to exit completely.
 
-**Accounts, history and routing.** Antigravity uses its existing default environment. Account switching and native chat recovery are unavailable here. Use **Recovery & handoff** to send a reviewed brief to a new task. If a fixed exit is required, confirm the [private policy](threat-model.md#optional-antigravity-preflight) and an explicit Gemini model before starting. The check covers one connection before an Antigravity launch. It cannot guarantee later traffic or Codex's route. Codex uses its own environment.
+**Accounts, models and routing.** Antigravity uses its existing default environment. Account switching and native chat recovery are unavailable here. Use **Recovery & handoff** to send a reviewed brief to a new task. Without an explicit model, Antigravity CLI may choose a model other than Gemini. If a fixed exit is required, confirm the [private policy](threat-model.md#optional-antigravity-preflight) and an explicit Gemini model before starting. The check covers one connection before an Antigravity launch. It cannot guarantee later traffic or Codex's route. Codex uses its own environment.
 
 ## 验收记录与官方资料 · Evidence and references
 

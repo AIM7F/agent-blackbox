@@ -4,6 +4,18 @@
 
 **以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
 
+## 升级时的隐私与恢复
+
+本轮产品改动截至 `22ba257`。真实进程和模拟后端的界面检查分开统计，未启动 Claude Code 或登录账号。
+
+| 检查 | 观察 |
+| --- | --- |
+| [源码独立验收](acceptance-results/windows-source-upgrade.json) | 21 项通过。源码集摘要前缀 `d6281e7ec1b5`。13 个数据库、4,481 行记录和 109 个解压内容块均未检出合成秘密标记。主机没有注入故障。 |
+| [普通权限](acceptance-results/windows-ordinary-upgrade.json) | 8 项全部通过，含保护目录权限和本地 Git 暂存区。12 份输入合并摘要前缀 `3b765d4dc373`。 |
+| [可视化交互](interaction-coverage.md) | 同一组前端资源通过 19 组恢复与交接、6 组选择范围、28 组协作与应用状态检查。先运行的[28 组报告尚未保存前端摘要](acceptance-results/windows-ui-upgrade-states.json)也保留，随后在工具中补录资产摘要并重新执行全部 28 组。 |
+| [图解入门](acceptance-results/windows-guide-updated.json) | 检查离线文档两种语言、5 个宽度、键盘与打印，共 12 组。 |
+| 较早的同轮回归 | [保护服务](acceptance-results/windows-source-consent.json)、[普通权限](acceptance-results/windows-ordinary-current.json)与此前的[交接](acceptance-results/windows-ui-private-recovery.json)、[重新选择](acceptance-results/windows-ui-private-selection.json)、[界面状态](acceptance-results/windows-ui-private-states.json)均单独保留。 |
+
 ## 交接权限与目录边界修正
 
 这一轮从 `5981a82` 的源码归档建立独立工作目录，使用本地缓存的工具，清除构建进程对 Git 的可见性。没有更改宿主机联网设置。便携版应用目录的 SHA-256 前缀为 `e79048b33de3`。实际安装、真实模型与压力测试另列，不能从下列断言外推。
@@ -112,7 +124,7 @@
 
 ## English summary
 
-The delivered Windows portable edition ran an actual two-provider task from the product UI. Antigravity implemented the feature while Codex wrote the tests. A separate Codex reviewer ran 11 methods. After inspection, the application was reopened, the approved files merged and both versions checked. A separate tool compiled those bytes, reran the 11 methods, checked 24 additional inputs and verified exact CLI output. The inventory digest in the package report matches both phases. Each earlier incomplete attempt is retained.
+The first Windows portable candidate ran an actual two-provider task from the product UI. Antigravity implemented the feature while Codex wrote the tests. A separate Codex reviewer ran 11 methods. After inspection, the application was reopened, the approved files merged and both versions checked. A separate tool compiled those bytes, reran the 11 methods, checked 24 additional inputs and verified exact CLI output. The inventory digest in the package report matches both phases. Each earlier incomplete attempt is retained.
 
 The embedded service passed 21 non-disruptive checks. The non-elevated portable desktop passed 13 checks. An isolated, network-disabled LocalSystem guest passed the separate headless installation and history-reopen exercise. In the expanded guest unit run 236 of 240 tests passed. Three portable storage cases errored and one Git case was skipped. Seven portable cases and the Git case passed in an independent, non-elevated process on Windows. This does not turn the full guest run into a pass. No actual Windows reboot, ordinary default-path installation or live Claude Code or Gemini CLI test was performed.
 

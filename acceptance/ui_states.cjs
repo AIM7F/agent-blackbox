@@ -6,6 +6,7 @@
 // and run controls. This does not exercise OS preferences or the real scheduler.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const { createHash } = require('node:crypto')
 const path = require('node:path')
 const { chromium } = require('playwright')
 const { expect } = require('@playwright/test')
@@ -163,6 +164,10 @@ async function rendererFiles() {
 
 async function run() {
   const files = await rendererFiles()
+  report.ui_sha256 = Object.fromEntries(Array.from(files.entries(), ([url, file]) => [
+    url === origin ? 'index.html' : url.slice(origin.length),
+    createHash('sha256').update(file.body).digest('hex'),
+  ]))
   // launch() uses a temporary Chromium profile. No persistent context,
   // user-data-dir override, debugging connection to another browser or login.
   const bundled = chromium.executablePath()

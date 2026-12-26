@@ -12,9 +12,9 @@
 | --- | --- |
 | 开始保护 | 扫描所选目录内符合条件的源文件和文本，保留原始文件内容、相对路径、目录、变更、时间和可读取的 Git 元数据。也保留工程绝对路径、所选环境、目标与备注。未保存的编辑器内容无法记录。 |
 | 允许并关联会话 | 读取你选择的单个本地日志，核对工程和会话归属，保存可识别的请求、回复、命令和结果等过滤后记录。保留日志路径、会话标识和来源位置。开启保护期间会继续检查这个文件的新记录。 |
-| 复制、保存或导入交接材料 | 摘要和 JSON 可能包含工程名、相对文件名、任务、历史文字、命令或结果片段。复制会写入系统剪贴板，导出会创建明文文件。导入到工程需要确认，导入的内容会作为备注保留。 |
+| 复制、保存或导入交接材料 | 摘要和 JSON 可能包含工程名、相对文件名、任务、历史文字、命令或结果片段。复制会写入系统剪贴板，导出会在登记工程和内部资料目录外创建明文文件。保存 JSON 前可查看实际全文。导入到工程需要确认，导入的内容会作为备注保留。 |
 | 恢复原生会话 | 确认后，在原工程目录启动已选 CLI，并传入相应的会话标识。原生会话沿用该工具自身的数据、权限和网络行为。 |
-| 启动协作或交接 | 允许所选工具处理符合条件的工程文件副本、需求和任务上下文。普通协作会整理已有工程记录。交接会提供你确认的文字和工程副本。审查任务还会获得候选变更及命令证据。 |
+| 启动协作或交接 | 允许所选工具处理符合条件的工程文件副本、需求和任务上下文。普通协作默认不传历史摘要。主动附上的文字可能有已解除关联的记录或导入内容，换成员要重新确认。交接会提供你确认的文字和工程副本。审查任务还会获得候选变更和执行次数统计。 |
 
 ### 如何限制采集
 
@@ -69,9 +69,9 @@ Antigravity CLI 仅允许当前默认环境执行新任务。软件不导入它�
 | --- | --- |
 | Start protection | Eligible text and source files under the chosen folder, original bytes, relative paths, directory structure, changes, times and available Git metadata. The registry also stores absolute project locations, profile selection, goals and notes. Unsaved editor buffers are outside coverage. |
 | Allow and link a session | The one local log you choose. Recognized requests, replies, commands and results are filtered and recorded with the log location, session ID and source references. Protection continues checking that file for new records. |
-| Copy, export or import a handoff | Project names, relative filenames, tasks, history, commands and result excerpts can appear in the summary or JSON. Copy writes to the system clipboard. Export creates a plaintext file. A confirmed import adds a note to the chosen project. |
+| Copy, export or import a handoff | Project names, relative filenames, tasks, history, commands and result excerpts can appear in the summary or JSON. Copy writes to the system clipboard. Export creates a plaintext file outside registered projects and private folders. You can review the complete JSON before saving. A confirmed import adds a note to the chosen project. |
 | Resume a native session | Confirmation opens the selected CLI in the original project with the relevant session ID. The provider's storage, permissions and networking apply. |
-| Start collaboration or hand off work | Selected tools receive eligible file copies, instructions and task context. Team runs automatically prepare context from recorded project history. Handoff uses the reviewed text and a project copy. Review receives proposed changes and command evidence. |
+| Start collaboration or hand off work | Selected tools receive eligible file copies, instructions and task context. A team run receives prior history only through an explicitly attached brief. The brief can include imported notes and previously linked records. A team change resets the attachment. Handoff uses the reviewed text and a project copy. Review receives proposed changes and execution counts. |
 
 ### Limit collection and sharing
 
