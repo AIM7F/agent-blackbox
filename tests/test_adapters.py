@@ -1,0 +1,366 @@
+"""Format fixtures only. These tests neither call a model nor inspect real session stores."""
+
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from blackbox import adapters
+from blackbox.adapters import _launch, _reader
+
+
+def json_lines(*rows):
+    return "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+
+
+class AdapterTests(unittest.TestCase):
+    def setUp(self):
+        workspace = TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.base = Path(workspace.name).resolve()
+        self.profile = self.base / "Provider settings"
+        self.profile.mkdir()
+        self.project = self.base / "工程 A"
+        self.project.mkdir()
+        self.session = str(uuid4())
+        self.log = self.base / "selected.jsonl"
+        self.meta = {"type": "session_meta", "payload": {"id": self.session, "cwd": str(self.project)}}
+        self.gemini = {"sessionId": self.session, "projectHash": sha256(str(self.project).encode()).hexdigest()}
+        self.claude = {"cwd": str(self.project), "sessionId": self.session, "type": "user"}
+
+    def read(self, agent, *rows):
+        self.log.parent.mkdir(parents=True, exist_ok=True)
+        self.log.write_text(json_lines(*rows), encoding="utf-8-sig")
+        return adapters.read_session(agent, self.log, self.project, self.profile)
+
+    def test_codex_project_and_native_ownership(self):
+        self.log = self.profile / "sessions/2026/01/01" / f"rollout-2026-01-01-{self.session}.jsonl"
+        transcript = self.read("codex", self.meta,
+            {"type": "event_msg", "payload": {"type": "user_message", "message": "修复导出"},
+             "timestamp": "2026-01-01T08:20:00+08:00"},
+            {"type": "response_item", "payload": {"type": "message", "role": "user",
+             "content": [{"type": "input_text", "text": "修复导出"}]}},
+            {"type": "response_item", "payload": {"type": "reasoning", "content": "never stored"}},
+            {"type": "event_msg", "payload": {"type": "agent_message", "message": "Done, all tests passed"}},
+        )
+        self.assertTrue(transcript["native"])
+        self.assertTrue(transcript["verified"])
+        self.assertEqual(transcript["session_id"], self.session)
+        self.assertNotIn("never stored", str(transcript))
+        self.assertEqual([e["kind"] for e in transcript["events"]], ["request", "claim"])
+        self.assertEqual(transcript["events"][0]["source"], "codex:2")
+        self.assertTrue(transcript["events"][0]["at"].startswith("2026-01-01T00:20:00"))
+        another = self.base / "profile-2"
+        another.mkdir()
+        with patch.object(Path, "open", side_effect=AssertionError("other account was opened")):
+            with self.assertRaisesRegex(ValueError, "session_profile_mismatch"):
+                adapters.read_session("codex", self.log, self.project, another)
+
+    def test_wrong_session_id_in_native_filename_is_rejected(self):
+        self.log = self.profile / "projects/encoded-dir" / f"{uuid4()}.jsonl"
+        with self.assertRaisesRegex(ValueError, "session_filename_mismatch"):
+            self.read("claude", {**self.claude, "message": {"content": "request"}})
+
+    def test_codex_native_command_result_and_unknown_exit(self):
+        transcript = self.read("codex", self.meta,
+            {"type": "response_item", "payload": {
+                "type": "function_call", "name": "exec_command", "call_id": "run",
+                "arguments": json.dumps({"cmd": "python -B -m unittest"}),
+            }},
+            {"type": "event_msg", "payload": {
+                "type": "exec_command_end", "call_id": "run", "aggregated_output": "Ran 6 tests\nOK",
+                "exit_code": 0,
+            }},
+            {"type": "response_item", "payload": {
+                "type": "function_call_output", "call_id": "run", "output": "mirror",
+            }},
+            {"type": "response_item", "payload": {
+                "type": "function_call", "name": "exec_command", "call_id": "run2",
+                "arguments": json.dumps({"cmd": "echo OK"}),
+            }},
+            {"type": "response_item", "payload": {
+                "type": "function_call_output", "call_id": "run2", "output": "Process exited with code 0",
+            }},
+        )
+        self.assertFalse(transcript["native"])
+        events = transcript["events"]
+        self.assertEqual([e["kind"] for e in events], ["command", "test", "command", "result"])
+        self.assertEqual(events[1]["exit_code"], 0)
+        self.assertIsNone(events[-1]["exit_code"])
+
+    def test_scope_mismatches_and_missing_provenance_never_import(self):
+        for agent, rows in (
+            ("codex", [self.meta, {"type": "turn_context", "payload": {"cwd": str(self.base)}}]),
+            ("codex", [self.meta, {"type": "event_msg", "payload": {
+                "type": "exec_command_end", "command": "python -B -m unittest", "cwd": str(self.base)}}]),
+            ("codex", [{**self.meta, "payload": {
+                **self.meta["payload"], "runtime_workspace_roots": [str(self.project), str(self.base)]}}]),
+            ("codex", [{**self.meta, "payload": {**self.meta["payload"], "creator_account_id": owner}}
+                       for owner in ("one", "two")]),
+            ("codex", [self.meta, {"type": "session_meta", "payload": {"cwd": str(self.project), "id": str(uuid4())}}]),
+            ("codex", [{"type": "event_msg", "payload": {"type": "user_message", "message": "x"}}]),
+            ("claude", [self.claude, {**self.claude, "cwd": str(self.base)}]),
+            ("claude", [self.claude, {**self.claude, "sessionId": str(uuid4())}]),
+            ("claude", [{"type": "user", "message": {"content": "x"}}]),
+            ("gemini", [{**self.gemini, "projectHash": "a" * 64}]),
+            ("gemini", [self.gemini, {"$set": {"projectHash": "b" * 64}}]),
+            ("gemini", [self.gemini, {"$set": {"sessionId": str(uuid4())}}]),
+            ("gemini", [{**self.gemini, "directories": [str(self.base)]}]),
+        ):
+            with self.subTest(agent=agent, rows=rows), self.assertRaises(ValueError):
+                self.read(agent, *rows)
+
+    def test_disallow_sensitive_files_links_and_oversize_before_reading(self):
+        for name in ("auth.json", ".credentials.json", "settings.json", "history.jsonl",
+                     "oauth_creds.json", "token.json", "credentials.jsonl", ".ssh/selected.jsonl"):
+            with self.subTest(name=name), patch.object(Path, "open", side_effect=AssertionError):
+                with self.assertRaisesRegex(ValueError, "invalid_session_file"):
+                    adapters.read_session("gemini", self.base / name, self.project, self.profile)
+        self.log.write_text(json_lines(self.meta), encoding="utf-8")
+        with patch.object(_reader, "MAX_LOG_SIZE", 1), self.assertRaisesRegex(ValueError, "too_large"):
+            adapters.read_session("codex", self.log, self.project, self.profile)
+        duplicate = self.base / "another.jsonl"
+        os.link(self.log, duplicate)
+        with self.assertRaisesRegex(ValueError, "invalid_session_file"):
+            adapters.read_session("codex", duplicate, self.project, self.profile)
+
+    def test_interrupt_at_tail_is_partial_and_interior_corruption_fails_closed(self):
+        raw = json_lines(self.meta) + '{"type":"event_msg","payload":'
+        self.log.write_text(raw, encoding="utf-8")
+        transcript = adapters.read_session("codex", self.log, self.project, self.profile)
+        self.assertTrue(transcript["partial"])
+        self.log.write_text(raw + "\n" + json_lines(self.meta), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "invalid_session_record"):
+            adapters.read_session("codex", self.log, self.project, self.profile)
+        self.log.write_text('{"type":1,"type":2}\n', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate_log_field"):
+            adapters.read_session("codex", self.log, self.project, self.profile)
+
+    def test_claude_read_tool_omitted_and_no_inferred_test_success(self):
+        self.log = self.profile / "projects/encoded-dir" / f"{self.session}.jsonl"
+        transcript = self.read("claude",
+            {**self.claude, "message": {"content": "Run checks"}},
+            {**self.claude, "isMeta": True, "message": {"content": "system context"}},
+            {**self.claude, "type": "assistant", "message": {"content": [
+                {"type": "thinking", "thinking": "excluded"},
+                {"type": "tool_use", "id": "read", "name": "Read", "input": {"file_path": "private"}},
+                {"type": "tool_use", "id": "cmd", "name": "Bash", "input": {"command": "pytest -q"}},
+            ]}},
+            {**self.claude, "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "read", "content": "private file"},
+                {"type": "tool_result", "tool_use_id": "cmd", "content": "1 passed"},
+            ]}},
+            {**self.claude, "type": "assistant", "message": {"content": [{"type": "text", "text": "All good."}]}},
+        )
+        self.assertTrue(transcript["native"])
+        self.assertEqual([e["kind"] for e in transcript["events"]], ["request", "command", "test", "claim"])
+        self.assertIsNone(transcript["events"][2]["exit_code"])
+        for omitted in ("private", "excluded", "system context"):
+            self.assertNotIn(omitted, str(transcript))
+
+    def test_gemini_legacy_json_supports_public_parts_without_thoughts(self):
+        self.log = self.profile / ".gemini/tmp/sample/chats" / f"session-2026-{self.session[:8]}.json"
+        transcript = self.read("gemini", {**self.gemini, "messages": [
+            {"id": "a", "type": "user", "content": [{"text": "Make a library"}]},
+            {"id": "b", "type": "gemini", "content": [{"text": "skipped", "thought": True},
+                                                        {"text": "Implemented"}],
+             "thoughts": [{"description": "private"}], "toolCalls": [
+                 {"name": "run_shell_command", "id": "c", "args": {"command": "npm test"},
+                  "status": "error", "result": [{"functionResponse": {"response": {"output": "build failed"}}}]}
+             ]},
+        ]})
+        self.assertTrue(transcript["native"])
+        self.assertEqual([e["kind"] for e in transcript["events"]], ["request", "claim", "command", "error"])
+        self.assertEqual(transcript["events"][-1]["text"], "build failed")
+        self.assertNotIn("private", str(transcript))
+        self.assertNotIn("skipped", str(transcript))
+
+    def test_gemini_append_only_replays_updates_rewinds_and_removals(self):
+        transcript = self.read("gemini", self.gemini,
+            {"id": "q", "type": "user", "content": "original"},
+            {"id": "a", "type": "gemini", "content": "wrong"},
+            {"$patch": {"id": "q", "content": [{"text": "edited task"}]}},
+            {"$rewindTo": "a"},
+            {"id": "2", "type": "gemini", "content": "temporary"},
+            {"$patch": {"removeIds": ["2"]}},
+            {"id": "3", "type": "gemini", "content": "use this"},
+            {"$set": {"lastUpdated": "2026-01-01T00:00:00Z"}},
+        )
+        self.assertEqual([(e["source"], e["text"]) for e in transcript["events"]],
+                         [("gemini:4", "edited task"), ("gemini:8", "use this")])
+
+    def test_codex_json_stream_retains_only_evidence_and_final_answer(self):
+        stream = json_lines(
+            {"type": "thread.started", "thread_id": self.session},
+            {"type": "turn.started"},
+            {"type": "item.completed", "item": {"type": "reasoning", "text": "ignored"}},
+            {"type": "item.completed", "item": {"type": "command_execution", "command": "echo pytest",
+                "aggregated_output": "pytest", "exit_code": 0, "status": "completed"}},
+            {"type": "item.completed", "item": {"type": "command_execution",
+                "command": 'powershell.exe -Command "python -B -m unittest"',
+                "aggregated_output": "Ran 1 test\nOK", "exit_code": 0, "status": "completed"}},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": '{"verdict":"approve"}'}},
+            {"type": "turn.completed"},
+        )
+        parsed = adapters.parse_output("codex", stream)
+        self.assertFalse(parsed["failed"])
+        self.assertEqual(parsed["text"], '{"verdict":"approve"}')
+        self.assertNotIn("ignored", str(parsed))
+        self.assertEqual([e["kind"] for e in parsed["events"]], ["result", "test", "claim"])
+        self.assertEqual(parsed["events"][1]["output"], "Ran 1 test\nOK")
+        self.assertEqual(parsed["events"][1]["exit_code"], 0)
+
+    def test_claude_and_gemini_streams_have_distinct_completion_rules(self):
+        claude = adapters.parse_output("claude", json_lines(
+            {"type": "system", "subtype": "init", "session_id": self.session},
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": "Work complete."}]}},
+            {"type": "result", "subtype": "success", "result": "Work complete.", "is_error": False},
+        ))
+        self.assertFalse(claude["failed"])
+        self.assertEqual(claude["text"], "Work complete.")
+        self.assertEqual(len(claude["events"]), 1)
+        gemini = adapters.parse_output("gemini", json_lines(
+            {"type": "init", "session_id": self.session},
+            {"type": "message", "role": "assistant", "content": "First ", "delta": True},
+            {"type": "message", "role": "assistant", "content": "answer.", "delta": True},
+            {"type": "result", "status": "success"},
+        ))
+        self.assertFalse(gemini["failed"])
+        self.assertEqual(gemini["text"], "First answer.")
+
+    def test_vendor_failure_incomplete_malformed_and_cross_session_streams_fail(self):
+        for agent, records in (
+            ("codex", [{"type": "turn.failed", "error": {"message": "limit"}}]),
+            ("codex", [{"type": "thread.started", "thread_id": self.session},
+                       {"type": "thread.started", "thread_id": str(uuid4())}, {"type": "turn.completed"}]),
+            ("claude", [{"type": "result", "is_error": True, "subtype": "success", "result": "limit"}]),
+            ("gemini", [{"type": "result", "status": "error", "error": {"message": "no quota"}}]),
+            ("gemini", [{"type": "init", "session_id": self.session}]),
+        ):
+            with self.subTest(agent=agent):
+                self.assertTrue(adapters.parse_output(agent, json_lines(*records))["failed"])
+        self.assertTrue(adapters.parse_output("codex", "{")["failed"])
+
+    def test_redact_all_fields_project_messages_cli_errors_and_tool_evidence(self):
+        canary = "fake" + ("abcdef1234" * 3)
+        secret = "password=" + canary
+        for result in (
+            self.read("codex", self.meta, {"type": "event_msg", "payload": {"type": "user_message", "message": secret}}),
+            self.read("claude", {**self.claude, "message": {"content": secret}}),
+            self.read("gemini", self.gemini, {"type": "gemini", "id": "b", "content": secret}),
+            adapters.parse_output("codex", json_lines(
+                {"type": "item.completed", "item": {"type": "command_execution", "command": secret,
+                  "aggregated_output": secret, "exit_code": 1, "status": "failed"}},
+                {"type": "turn.failed", "error": {"message": secret}},
+            )),
+            adapters.parse_output("claude", json_lines({"type": "result", "subtype": "success", "result": secret})),
+            adapters.parse_output("gemini", json_lines(
+                {"type": "message", "role": "assistant", "delta": True, "content": "pass"},
+                {"type": "message", "role": "assistant", "delta": True, "content": "word=" + canary},
+                {"type": "result", "status": "success"},
+            )),
+        ):
+            self.assertNotIn(canary, str(result))
+            self.assertIn("[REDACTED]", str(result))
+
+    def test_environment_dumps_and_secret_file_outputs_suppressed_even_without_labels(self):
+        for command in ("cat .env", "type auth.json", "Get-ChildItem Env:", "printenv",
+                        "Write-Host $env:SECRET", "cat ~/.aws/credentials", ""):
+            with self.subTest(command=command):
+                parsed = adapters.parse_output("codex", json_lines(
+                    {"type": "item.completed", "item": {"type": "command_execution",
+                        "command": command, "aggregated_output": "unlabelled canary", "exit_code": 0}},
+                    {"type": "turn.completed"},
+                ))
+                self.assertNotIn("unlabelled", str(parsed))
+                self.assertTrue(parsed["events"][0]["truncated"])
+                self.assertIn("[REDACTED]", parsed["events"][0]["output"])
+
+    def test_colored_output_and_noisy_tool_text_keep_controls_and_secrets_out(self):
+        encoded = "pass\x1b[31mword\x1b[0m=canary-value"
+        parsed = adapters.parse_output("codex", json_lines(
+            {"type": "item.completed", "item": {"type": "command_execution",
+              "command": "echo value", "aggregated_output": encoded, "exit_code": 0}},
+            {"type": "turn.completed"},
+        ))
+        self.assertEqual(parsed["events"][0]["output"], "password=[REDACTED]")
+
+    def test_bounded_history_preserves_initial_request_and_latest_claim(self):
+        with patch("blackbox.adapters._events.MAX_EVENTS", 3):
+            parsed = self.read("codex", self.meta,
+                {"type": "event_msg", "payload": {"type": "user_message", "message": "Original goal"}},
+                *({"type": "event_msg", "payload": {"type": "agent_message", "message": f"entry {index}"}}
+                  for index in range(30)),
+            )
+        self.assertTrue(parsed["partial"])
+        self.assertEqual([e["text"] for e in parsed["events"]], ["Original goal", "entry 28", "entry 29"])
+
+    def test_job_arguments_use_stdin_and_do_not_copy_provider_tokens(self):
+        (self.profile / ".gemini").mkdir()
+        with patch.object(_launch, "_resolve", side_effect=lambda a, r: [a]), patch.dict(os.environ, {
+            "ANTHROPIC_API_KEY": "hidden", "OPENAI_API_KEY": "private", "NODE_OPTIONS": "untrusted",
+            "GEMINI_API_KEY": "hidden", "HTTPS_PROXY": "http://127.0.0.1:9999",
+        }):
+            prompt = "--untrusted & echo $HOME | del\n多行"
+            for agent, selector in (
+                ("codex", "CODEX_HOME"), ("claude", "CLAUDE_CONFIG_DIR"), ("gemini", "GEMINI_CLI_HOME")
+            ):
+                spec = adapters.build_job(agent, self.project, prompt, self.profile)
+                read_only = adapters.build_job(agent, self.project, prompt, self.profile, read_only=True)
+                self.assertNotEqual(spec["argv"], read_only["argv"])
+                self.assertNotIn(prompt, spec["argv"])
+                self.assertEqual(spec["stdin"], prompt)
+                self.assertEqual(spec["env"], {selector: str(self.profile)})
+                self.assertNotRegex(str(spec["argv"]), "danger|bypass|yolo|--trust")
+                env = adapters.child_environment(spec["env"])
+                self.assertEqual(env[selector], str(self.profile))
+                self.assertEqual(env["HTTPS_PROXY"], "http://127.0.0.1:9999")
+                for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "NODE_OPTIONS"):
+                    self.assertNotIn(key, env)
+                resume = adapters.build_resume(agent, self.project, self.session, self.profile)
+                self.assertIn(self.session, resume["argv"])
+                self.assertIsNone(resume["stdin"])
+                with self.assertRaisesRegex(ValueError, "invalid_session_id"):
+                    adapters.build_resume(agent, self.project, "--last", self.profile)
+            with self.assertRaisesRegex(ValueError, "profile_inside_workspace"):
+                adapters.build_job("codex", self.project, prompt, self.project)
+        with self.assertRaisesRegex(ValueError, "invalid_profile_override"):
+            adapters.child_environment({"OTHER": "misuse"})
+
+    def test_filesystem_only_detection_rejects_workspace_and_current_dir(self):
+        forged = self.project / ("claude.exe" if os.name == "nt" else "claude")
+        forged.touch()
+        forged.chmod(0o755)
+        with patch.object(_launch, "_locations", return_value=[Path("."), self.project]), \
+             patch.object(Path, "open", side_effect=AssertionError("file content read during discovery")):
+            with self.assertRaisesRegex(ValueError, "agent_unavailable"):
+                adapters.build_job("claude", self.project, "task", self.profile)
+            self.assertEqual(len(adapters.detect()), 3)
+
+    @unittest.skipUnless(os.name == "nt", "Windows npm script resolution")
+    def test_windows_npm_shim_is_never_executed(self):
+        npm = self.base / "global npm"
+        npm.mkdir()
+        (npm / "gemini.cmd").touch()
+        (npm / "node.exe").touch()
+        entry = npm / "node_modules/@google/gemini-cli/dist/index.js"
+        with patch.object(_launch, "_locations", return_value=[npm]):
+            self.assertFalse(adapters.detect()[2]["available"])
+            entry.parent.mkdir(parents=True)
+            entry.touch()
+            (self.profile / ".gemini").mkdir()
+            job = adapters.build_job("gemini", self.project, "Task", self.profile)
+            self.assertEqual(job["argv"][:2], [str(npm / "node.exe"), str(entry)])
+            self.assertNotIn("gemini.cmd", str(job))
+            self.assertEqual(job["stdin"], "Task")
+
+    def test_default_missing_profile_is_supported_without_creating_it(self):
+        target = self.base / "uninitialized"
+        with patch.dict(os.environ, {"CODEX_HOME": str(target)}):
+            self.assertEqual(adapters.profile_home("codex"), target)
+            self.assertEqual(adapters.session_directory("codex", self.project), target / "sessions")
+        self.assertFalse(target.exists())
