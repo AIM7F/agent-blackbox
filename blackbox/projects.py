@@ -64,6 +64,7 @@ class Projects:
         self._vaults: dict[str, Vault] = {}
         self._observers: dict[str, DirectoryObserver] = {}
         self._last_errors: dict[str, float] = {}
+        self._rejected_logs: dict[str, str] = {}
         self._exit = Event()
         self._watcher = Thread(target=self._watch, daemon=True, name="project-observer")
         self._watcher.start()
@@ -330,14 +331,23 @@ class Projects:
         return snapshot
 
     def _refresh_session(self, row):
+        stamp = None
         try:
             log = Path(row["log_path"])
-            if _log_stamp(log) != row["log_stamp"] or row["session_error"]:
+            stamp = _log_stamp(log)
+            if row["session_error"] and stamp == self._rejected_logs.get(row["id"]):
+                return
+            if stamp != row["log_stamp"] or row["session_error"]:
                 self.link(row, log, refresh=True)
-        except (ValueError, OSError, UnicodeError) as exc:
-            code = "session_missing" if isinstance(exc, OSError) else "session_changed"
-            if code != row["session_error"]:
-                self.db.execute("UPDATE projects SET session_error=?,session_native=0 WHERE id=?", (code, row["id"]))
+        except (ValueError, OSError) as exc:
+            if stamp and isinstance(exc, ValueError):
+                self._rejected_logs[row["id"]] = stamp
+            self._reject_session(row, exc)
+
+    def _reject_session(self, row, exc):
+        code = "session_missing" if isinstance(exc, OSError) else "session_changed"
+        if code != row["session_error"] or row["session_native"]:
+            self.db.execute("UPDATE projects SET session_error=?,session_native=0 WHERE id=?", (code, row["id"]))
 
     def link(self, row, log: Path, *, refresh=False):
         if row["agent"] == "antigravity":
@@ -367,15 +377,20 @@ class Projects:
         stamp = _log_stamp(log)
         if refresh and stamp.split("/")[:2] != (row["log_stamp"] or "").split("/")[:2]:
             raise ValueError("session_changed")
-        parsed = adapters.read_session(row["agent"], log, self.root(row), profile)
+        prefix = self.db.codex_prefix(row["id"]) if row["agent"] == "codex" else None
+        if refresh and row["agent"] == "codex" and (not prefix or prefix[0] != row["session_id"]):
+            raise ValueError("session_changed")
+        parsed = adapters.read_session(row["agent"], log, self.root(row), profile, prefix=prefix)
         if not parsed.get("verified") or _log_stamp(log) != stamp or before != folder_identity(selected):
             raise ValueError("session_changed")
         if refresh and parsed["session_id"] != row["session_id"]:
             raise ValueError("session_changed")
         self.profile(row, confirmed=not refresh)
         self.db.append_session(row["id"], log, stamp, parsed)
+        self._rejected_logs.pop(row["id"], None)
 
     def unlink(self, key: str):
+        self._rejected_logs.pop(key, None)
         self.db.execute(
             "UPDATE projects SET log_path=NULL,log_stamp=NULL,session_id=NULL,"
             "session_native=0,session_error=NULL WHERE id=?", (key,)
@@ -384,7 +399,12 @@ class Projects:
     def native_resume(self, row):
         if not row["log_path"] or not row["session_native"]:
             raise ValueError("native_unavailable")
-        self.link(row, Path(row["log_path"]), refresh=True)
+        log = Path(row["log_path"])
+        try:
+            self.link(row, log, refresh=True)
+        except (ValueError, OSError) as exc:
+            self._reject_session(row, exc)
+            raise
         current = self.db.project(row["id"])
         if not current["session_native"]:
             raise ValueError("native_unavailable")
@@ -392,5 +412,11 @@ class Projects:
         spec = adapters.build_resume(current["agent"], root, current["session_id"], self.profile(current))
         if os.name != "nt":
             raise ValueError("native_unavailable")
+        try:
+            if _log_stamp(log) != current["log_stamp"]:
+                raise ValueError("session_changed")
+        except (ValueError, OSError) as exc:
+            self._reject_session(current, exc)
+            raise
         subprocess.Popen(spec["argv"], cwd=root, env=adapters.child_environment(spec["env"]),
                          shell=False, close_fds=True, creationflags=subprocess.CREATE_NEW_CONSOLE)

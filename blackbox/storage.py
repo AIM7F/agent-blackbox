@@ -141,6 +141,20 @@ CREATE TABLE IF NOT EXISTS session_capture (
     project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
     partial INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS codex_bindings (
+    project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    account_digest TEXT NOT NULL,
+    user_digest TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    prefix_size INTEGER NOT NULL,
+    prefix_digest TEXT NOT NULL
+);
+-- Old libraries cannot establish the original owner from the current file.
+-- Retain saved events but require a confirmed re-selection before reading it.
+UPDATE projects SET session_native=0, session_error='session_changed'
+WHERE agent='codex' AND log_path IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM codex_bindings WHERE project=projects.id AND session_id=projects.session_id
+);
 CREATE INDEX IF NOT EXISTS by_project ON events(project,sequence DESC);
 CREATE INDEX IF NOT EXISTS by_project_kind ON events(project,kind,sequence DESC);
 PRAGMA user_version = 1;
@@ -227,6 +241,32 @@ class Registry:
                      (key, event["id"], kind, event["text"], event["at"], source))
         return event
 
+    def codex_prefix(self, key: str) -> tuple[str, int, str] | None:
+        rows = self.rows("SELECT session_id,prefix_size,prefix_digest FROM codex_bindings "
+                         "WHERE project=?", (key,))
+        if rows:
+            return rows[0]["session_id"], rows[0]["prefix_size"], rows[0]["prefix_digest"]
+        return None
+
+    @staticmethod
+    def _bind_codex(conn, key: str, result: dict):
+        # Scope includes all retained history, including events from unlinked
+        # sessions. The random project identifier keeps digests local to it.
+        scope = result["_scope"]
+        owner = tuple(
+            hashlib.sha256(dump([key, field, scope[field]]).encode()).hexdigest() if scope.get(field) else ""
+            for field in ("creator_account_id", "creator_user_id")
+        )
+        previous = conn.execute("SELECT account_digest,user_digest FROM codex_bindings "
+                                "WHERE project=?", (key,)).fetchone()
+        if previous and any(old and old != new for old, new in zip(previous, owner)):
+            raise ValueError("session_profile_mismatch")
+        conn.execute("INSERT INTO codex_bindings VALUES (?,?,?,?,?,?) ON CONFLICT(project) DO UPDATE SET "
+                     "account_digest=excluded.account_digest,user_digest=excluded.user_digest,"
+                     "session_id=excluded.session_id,prefix_size=excluded.prefix_size,"
+                     "prefix_digest=excluded.prefix_digest",
+                     (key, *owner, result["session_id"], *result["_prefix"]))
+
     def append_session(self, key: str, log: Path, stamp: str, result: dict):
         rows = []
         for event in result["events"]:
@@ -247,6 +287,8 @@ class Registry:
             digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()
             rows.append((key, fresh_id(), event["kind"], text, event.get("at") or utc(), source, digest))
         with self.transaction() as conn:
+            if result["agent"] == "codex":
+                self._bind_codex(conn, key, result)
             conn.executemany(
                 "INSERT INTO events(project,id,kind,text,at,source,dedupe) VALUES(?,?,?,?,?,?,?) "
                 "ON CONFLICT(project,dedupe) DO NOTHING", rows,

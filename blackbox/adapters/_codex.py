@@ -13,7 +13,6 @@ class CodexReader(Reader):
         super().__init__(*args)
         self.mirrors: Counter = Counter()
         self.completed: set[str] = set()
-        self.scope = {}
 
     def _message(self, line: int, kind: str, text: str, at: object, record: str) -> None:
         if kind == "request" and text.lstrip().startswith((
@@ -42,7 +41,15 @@ class CodexReader(Reader):
             self.identify(payload.get("id"))
             for key in ("creator_account_id", "creator_user_id"):
                 value = payload.get(key)
-                if value and self.scope.setdefault(key, value) != value:
+                if value is None or value == "":
+                    if key in self.scope:
+                        raise ValueError("session_profile_mismatch")
+                    continue
+                if not isinstance(value, str) or not value.strip() or len(value) > 512:
+                    raise ValueError("session_profile_mismatch")
+                # Metadata is for matching only. Never return raw account identifiers.
+                digest = sha256((key + "\0" + value).encode()).hexdigest()
+                if self.scope.setdefault(key, digest) != digest:
                     raise ValueError("session_profile_mismatch")
             for folder in payload.get("runtime_workspace_roots") or []:
                 self.match_root(folder, within=True)

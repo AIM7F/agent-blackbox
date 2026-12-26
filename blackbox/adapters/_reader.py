@@ -1,5 +1,6 @@
 """Validate an explicitly chosen local transcript before returning any event."""
 
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -85,7 +86,33 @@ def _check_file(log: Path, agent: str) -> os.stat_result:
     return info
 
 
-def _records(log: Path, events: Events) -> Iterator[tuple[int, dict]]:
+class _Prefix:
+    """Check the previously captured Codex bytes in the existing bounded read pass."""
+
+    def __init__(self, previous: tuple[str, int, str] | None):
+        self.previous = previous
+        self.size = 0
+        self.digest = sha256()
+        self.matches = False
+
+    def update(self, raw: bytes) -> None:
+        if self.previous and self.size < self.previous[1] <= self.size + len(raw):
+            # The previous file may have ended in the middle of a JSONL record.
+            boundary = self.previous[1] - self.size
+            self.digest.update(memoryview(raw)[:boundary])
+            self.matches = self.digest.hexdigest() == self.previous[2]
+            self.digest.update(memoryview(raw)[boundary:])
+        else:
+            self.digest.update(raw)
+        self.size += len(raw)
+
+    def finish(self, session_id: str) -> tuple[int, str]:
+        if self.previous and self.previous[0] == session_id and not self.matches:
+            raise ValueError("session_changed")
+        return self.size, self.digest.hexdigest()
+
+
+def _records(log: Path, events: Events, prefix: _Prefix | None = None) -> Iterator[tuple[int, dict]]:
     info = _check_file(log, events.agent)
     with log.open("rb") as stream:
         opened = os.fstat(stream.fileno())
@@ -111,6 +138,8 @@ def _records(log: Path, events: Events) -> Iterator[tuple[int, dict]]:
             line += 1
             if line > MAX_RECORDS or len(raw) > MAX_LINE_SIZE:
                 raise ValueError("session_too_large")
+            if prefix is not None:
+                prefix.update(raw)
             if not raw.strip():
                 continue
             try:
@@ -135,6 +164,7 @@ class Reader:
         self.error = ""
         self.answer = ""
         self.commands: dict[str, str] = {}
+        self.scope: dict[str, str] = {}
 
     def identify(self, session_id: object) -> None:
         current = session_uuid(session_id)
@@ -173,15 +203,16 @@ class Reader:
     def stream(self, line: int, row: dict) -> None:
         raise NotImplementedError
 
-    def transcript(self, log: Path, profile: Path | None) -> dict:
+    def transcript(self, log: Path, profile: Path | None, prefix: tuple[str, int, str] | None = None) -> dict:
         agent = self.events.agent
         relative = {"codex": "sessions", "claude": "projects", "gemini": ".gemini/tmp"}
         native_root = profile_home(agent, profile) / relative[agent]
         native_folder = _native_folder(agent, log)
         if native_folder and native_folder != native_root:
             raise ValueError("session_profile_mismatch")
+        history = _Prefix(prefix) if agent == "codex" else None
         try:
-            for line, row in _records(log, self.events):
+            for line, row in _records(log, self.events, history):
                 self.read(line, row)
             self.finish()
         except (json.JSONDecodeError, UnicodeError, TypeError, RecursionError, OverflowError) as error:
@@ -199,10 +230,14 @@ class Reader:
             }
             if not expected[agent]:
                 raise ValueError("session_filename_mismatch")
-        return {
+        result = {
             "agent": agent, "session_id": self.session_id, "verified": True,
             "native": bool(native_folder), "events": self.events.export(), "partial": self.events.partial,
         }
+        if history is not None:
+            result["_prefix"] = history.finish(self.session_id)
+            result["_scope"] = self.scope
+        return result
 
     def output(self, stdout: str) -> dict:
         if not isinstance(stdout, str) or len(stdout) > MAX_LOG_SIZE:

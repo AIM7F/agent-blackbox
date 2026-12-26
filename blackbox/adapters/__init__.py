@@ -22,12 +22,15 @@ _READERS = {
 }
 
 
-def read_session(agent: str, log: Path, root: Path, profile: Path | None = None) -> dict:
+def read_session(
+    agent: str, log: Path, root: Path, profile: Path | None = None, *,
+    prefix: tuple[str, int, str] | None = None,
+) -> dict:
     """Parse only this selected log. Native resume additionally requires matching profile storage."""
     check_agent(agent)
     if agent == "antigravity":
         raise ValueError("native_unavailable")
-    return _READERS[agent](agent, directory(root)).transcript(Path(log), profile)
+    return _READERS[agent](agent, directory(root)).transcript(Path(log), profile, prefix)
 
 
 def parse_output(agent: str, stdout: str, *, workspace: Path | None = None, model: str | None = None) -> dict:
