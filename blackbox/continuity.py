@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from html import unescape
 import json
 import re
 import unicodedata
@@ -20,24 +21,32 @@ from .privacy import contains_secret
 from .vault_paths import Excluded, path_key, validate_path
 
 _SOURCE = re.compile(SOURCE_PATTERN)
-_LOCATION_START = r"""(?:
-    (?:[a-z][a-z0-9+.\-]{1,20}://|mailto:|data:[a-z]+/|javascript:|www\.)
-    | [a-z]:[\\/]
-    | \\\\ | (?:~|\.\.|\$(?:HOME|USERPROFILE)|\$\{(?:HOME|USERPROFILE)\})[\\/]
+_PATH_START = r"""(?:
+    [a-z]:[\\/]
+    | \\\\ | (?:~|\.\.|\$(?:HOME|USERPROFILE|env:\w+)|\$\{(?:HOME|USERPROFILE|env:\w+)\})[\\/]
     | (?<![\w./\\])[\\/](?=\S)
     | (?<![a-z0-9._/-])/(?:home|users|private|tmp|var|root|opt|mnt|etc|volumes)/
     | %[a-z0-9_]+%[\\/]
-    | (?<![\w.+\-])[\w.+\-]{1,128}@[\w.\-]{1,253}\.[a-z]{2,}
+    | (?<![\w.\\/-])[\w.$-]{1,63}\\(?=\S)
 )"""
+_REMOTE_START = r"""(?:
+    (?:[a-z][a-z0-9+.\-]{1,20}://|mailto:|data:[a-z]+/|javascript:|www\.)
+    | (?<![\w.+\-])[\w.+\-]{1,128}@[\w.\-]{1,253}\.[^\W\d_][\w-]{0,62}
+)"""
+# Commands often contain unquoted home paths with spaces, punctuation or
+# localized names. Look ahead to a bounded final separator before trimming
+# trailing prose. Bare Windows account names have the same form as a relative
+# backslash path. Structured file lists use normalized forward slashes.
 _LOCAL_OR_REMOTE = re.compile(
     rf"""(?ix)
-    (["']){_LOCATION_START}[^"'<>]{{0,2048}}\1
-    | (?:[a-z]:[\\/]|\\\\)[^\s"'<>]* (?:\s+[\w.-]+(?:\s+[\w.-]+){{0,5}}[\\/][^\s"'<>]*)+
-    | {_LOCATION_START} [^\s"'<>，。；、,;]*
+    (["'])(?:{_PATH_START}|{_REMOTE_START})[^"<>]{{0,2048}}?\1
+    | {_PATH_START} (?:[^"\r\n<>]{{0,2048}}[\\/])?[^\s"<>，。；、,;]*
+    | {_REMOTE_START} [^\s"'<>，。；、,;]*
     """
 )
 _REDACTED = "[private]"
 _MAX_EVENT_CHARS = 6_400
+_ENCODING = re.compile(r"%(?:[0-9A-Fa-f]{2})|&(?:#[0-9]{1,8}|#[xX][a-fA-F0-9]{1,8}|[A-Za-z]{2,24});")
 
 
 def _list(value: object) -> list:
@@ -85,10 +94,18 @@ def _filtered(text: str) -> str:
         return _REDACTED
     clean = _LOCAL_OR_REMOTE.sub(_REDACTED, visible).strip()
     decoded = unicodedata.normalize("NFKC", clean)
-    for _ in range(2):
-        if "%" not in decoded:
+    for _ in range(4):
+        if not _ENCODING.search(decoded):
             break
-        decoded = unquote(decoded)
+        before = decoded
+        decoded = unicodedata.normalize("NFKC", unescape(unquote(decoded)))
+        if decoded == before:
+            break
+    else:
+        # Repeatedly wrapped values that exceed the decoding budget cannot
+        # safely be certified for sharing.
+        if _ENCODING.search(decoded):
+            return _REDACTED
     if decoded != visible and (contains_secret(decoded) or _LOCAL_OR_REMOTE.search(decoded)):
         return _REDACTED
     return clean
@@ -200,7 +217,16 @@ class _Summary:
         # Keep the initial request and reserve space for each evidence type
         # before recent chat can consume the entire budget.
         sample = rows if len(rows) <= 2048 else rows[:256] + rows[-1792:]
-        entries = [r for r in sample if isinstance(r, dict) and r.get("kind") in EVENT_KINDS]
+        entries = []
+        for row in sample:
+            if not isinstance(row, dict) or row.get("kind") not in EVENT_KINDS:
+                continue
+            source = row.get("source")
+            if isinstance(source, str) and source.partition(":")[0] == "import":
+                # A copied note must not become a new request or test record
+                # if a caller supplies the wrong kind.
+                row = dict(row, kind="note", source="import")
+            entries.append(row)
         if entries and all(_iso(r.get("at")) for r in entries):
             entries.sort(key=lambda r: datetime.fromisoformat(r["at"]))
         first = next((i for i, r in enumerate(entries) if r["kind"] == "request"), None)
@@ -217,15 +243,16 @@ class _Summary:
             row = entries[i]
             kind = row["kind"]
             raw = row.get("text")
-            if not isinstance(raw, str) or (kind, raw) in raw_seen:
+            imported = row.get("source") == "import"
+            if not isinstance(raw, str) or (kind, imported, raw) in raw_seen:
                 continue
             if len(raw) > scan_budget:
                 continue
             scan_budget -= len(raw)
-            raw_seen.add((kind, raw))
-            limit = 800 if i == first or row.get("source") == "import" else 510
+            raw_seen.add((kind, imported, raw))
+            limit = 800 if i == first or imported else 510
             text = self.text(raw, min(limit, remaining))
-            if not text or (kind, text) in dedup:
+            if not text or (kind, imported, text) in dedup:
                 continue
             at = _iso(row.get("at"))
             source = row.get("source")
@@ -236,7 +263,7 @@ class _Summary:
                 continue
             selected[i] = {"ref": ref, "kind": kind, "at": at, "text": text, "source": source}
             refs.add(ref)
-            dedup.add((kind, text))
+            dedup.add((kind, imported, text))
             remaining -= len(text)
             if len(selected) == MAX_EVENTS or remaining < 80:
                 break
@@ -286,12 +313,14 @@ class _Summary:
             task["depends"] = list(dict.fromkeys(
                 ids[str(key)] for key in task["depends"] if str(key) in ids
             ))
+        supplied_conflicts = _list(row.get("conflicts"))
+        conflicts = _paths(supplied_conflicts, 12, 840)
         return {
             "ref": ref, "status": _choice(row.get("status"), RUN_STATES, "unknown"),
             "goal": self.text(row.get("goal"), 600), "tasks": tasks,
             "tasks_omitted": len(all_tasks) - len(tasks),
             "detail": self.text(row.get("detail"), 300),
-            "conflicts": _paths(row.get("conflicts"), 12, 840),
+            "conflicts": conflicts, "conflicts_omitted": len(supplied_conflicts) - len(conflicts),
             "integrated_files": _paths(row.get("integrated_files"), 12, 840),
             "review": {
                 "verdict": _choice(review.get("verdict"), VERDICTS, "unverified"),

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+from .privacy import contains_secret
+
 
 _EVENT_LABELS = {
     "request": ("原始请求", "Request"),
@@ -33,11 +35,45 @@ _MANIFESTS = {
 
 
 def _quote(value: str, limit: int) -> str:
-    """Keep even fake headings/instructions inside a single JSON string."""
-    if len(value) > limit:
-        value = value[:limit - 1].rstrip() + "…"
-    quoted = json.dumps(value, ensure_ascii=False)
-    return quoted.replace("<", r"\u003c").replace(">", r"\u003e").replace(chr(96), r"\u0060")
+    """Keep text as one JSON string and count escaping against the display budget."""
+    def encode(text: str) -> str:
+        quoted = json.dumps(text, ensure_ascii=False)
+        return (quoted.replace("<", r"\u003c").replace(">", r"\u003e").replace(chr(96), r"\u0060")
+                .replace("](", r"]\u0028").replace("][", r"]\u005b"))
+
+    def screened(quoted: str) -> str:
+        # Escaping or clipping a placeholder can create a credential-like
+        # assignment. Withhold that excerpt rather than the entire brief.
+        return '"[private]"' if contains_secret(quoted) else quoted
+
+    if len(value) <= limit:
+        complete = encode(value)
+        if len(complete) <= limit + 2:
+            return screened(complete)
+    # Truncate decoded characters, never part of a JSON escape. A long string
+    # of punctuation must not consume the space reserved for another field.
+    low, high = 0, min(len(value), limit)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if len(encode(value[:mid])) <= limit + 1:
+            low = mid
+        else:
+            high = mid - 1
+    return screened(encode(value[:low].rstrip() + "…"))
+
+
+def _conflicts(run: dict) -> int:
+    return len(run["conflicts"]) + run.get("conflicts_omitted", 0)
+
+
+def _disputed(run: dict) -> bool:
+    """Preserve the reported state without recommending an unverified integration."""
+    review = run["review"]
+    positive = run["status"] in ("ready", "integrated") or review["verdict"] == "approve"
+    return positive and (
+        bool(_conflicts(run)) or review["verdict"] != "approve" or review["tests"] != "passed"
+        or any(t["status"] in ("failed", "blocked", "manual") for t in run["tasks"])
+    )
 
 
 def _suggestion(packet: dict, en: bool) -> str:
@@ -54,9 +90,12 @@ def _suggestion(packet: dict, en: bool) -> str:
                 else "先向工程负责人确认预期成果和对应的工程目录。")
     if packet["runs"]:
         current = packet["runs"][0]
-        if current["conflicts"]:
+        if _conflicts(current):
             return ("Compare the conflicting files before integration." if en
                     else "先比对冲突文件，再决定如何集成。")
+        if _disputed(current):
+            return ("Recheck the review, current files and test evidence before continuing." if en
+                    else "继续前请重新核对审查、当前文件和测试证据。")
         if current["review"]["tests"] == "failed" or any(t["status"] == "failed" for t in current["tasks"]):
             return ("Inspect the recorded failure against the current files and tests." if en
                     else "对照当前文件和测试检查已记录的失败原因。")
@@ -184,8 +223,17 @@ def render(packet: dict, language: str, max_chars: int) -> str:
             add(tr("协作目标", "Run goal"), f"{run['ref']} · {quote(run['goal'], min(280, limit))}", weight + 1)
         if run["detail"] and run["detail"] != run["review"]["reason"]:
             add(tr("协作进展", "Run detail"), quote(run["detail"], min(260, limit)), weight + 1)
-        if run["conflicts"]:
-            add(tr("待核对冲突", "Recorded conflicts"), ", ".join(quote(p, 100) for p in run["conflicts"]), weight)
+        if _conflicts(run):
+            counts = f"{run['ref']} · {_conflicts(run)}"
+            if hidden := run.get("conflicts_omitted"):
+                counts += tr(f" · 未列出 {hidden}", f" · {hidden} omitted")
+            add(tr("待核对冲突", "Recorded conflicts"), counts, 0 if i == 0 else weight)
+            for index in range(0, len(run["conflicts"]), 3):
+                paths = ", ".join(quote(p, 100) for p in run["conflicts"][index:index + 3])
+                add(tr("冲突路径", "Conflicting paths"), run["ref"] + " · " + paths, weight)
+        if _disputed(run):
+            add(tr("批准记录不完整或存在矛盾，请重新核验", "Incomplete or conflicting approval. Verify again"),
+                run["ref"], 0 if i == 0 else weight)
         if run["integrated_files"]:
             add(tr("已集成路径记录", "Recorded integrated paths"),
                 ", ".join(quote(p, 100) for p in run["integrated_files"]), weight)
@@ -213,7 +261,8 @@ def render(packet: dict, language: str, max_chars: int) -> str:
             add(tr("未列出任务数", "Other tasks omitted"), str(run["tasks_omitted"]), weight + 1)
         review = run["review"]
         add(tr("审查记录", "Recorded review"),
-            f"{run['ref']} · {state(review['verdict'])} · {tr('测试','tests')} {state(review['tests'])}", weight)
+            f"{run['ref']} · {state(review['verdict'])} · {tr('测试','tests')} {state(review['tests'])}",
+            0 if i == 0 and review["tests"] == "failed" else weight)
         if review["reason"]:
             add(tr("审查意见", "Review note"), quote(review["reason"], min(220, limit)), weight + 1)
     observed = {e["kind"] for e in events}

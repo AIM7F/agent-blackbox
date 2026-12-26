@@ -34,8 +34,8 @@ TASK_STATES = (
 )
 VERDICTS = ("pending", "approve", "changes_requested", "unverified")
 TEST_RESULTS = ("passed", "failed", "unverified")
-AGENTS = ("codex", "claude", "gemini")
-SOURCE_PATTERN = r"^(?:codex|claude|gemini|user|vault|git|system|manual|scheduler|import)(?::[1-9][0-9]{0,11})?$"
+AGENTS = ("codex", "claude", "gemini", "antigravity")
+SOURCE_PATTERN = r"^(?:import|antigravity|(?:codex|claude|gemini|user|vault|git|system|manual|scheduler)(?::[1-9][0-9]{0,11})?)$"
 
 
 def _record(**fields: dict) -> dict:
@@ -121,6 +121,9 @@ _run = _record(
     review=_review, conflicts=_array(_path, 12), integrated_files=_array(_path, 12),
     detail=_nullable(_text(300)),
 )
+# Writers include this count when private paths or the excerpt budget hide
+# conflicts. Earlier 1.0 records without the count cannot prove completeness.
+_run["properties"]["conflicts_omitted"] = _count
 _extensions = {
     "type": "object",
     "maxProperties": 12,
@@ -164,10 +167,10 @@ def _check(value: object, spec: dict) -> None:
             raise ValueError("Expected a record")
         if "properties" in spec:
             fields = spec["properties"]
-            if value.keys() != fields.keys():
+            if not value.keys() <= fields.keys() or not value.keys() >= set(spec["required"]):
                 raise ValueError("Missing or unexpected fields")
-            for key, child in fields.items():
-                _check(value[key], child)
+            for key, child in value.items():
+                _check(child, fields[key])
         else:
             if len(value) > spec["maxProperties"]:
                 raise ValueError("Too many extensions")
@@ -210,9 +213,12 @@ def validate_shape(packet: dict) -> None:
         snapshots.append(packet["snapshot"])
     elif snapshots:
         raise ValueError("Missing latest snapshot")
-    for items in [snapshots, packet["events"], packet["runs"], *(run["tasks"] for run in packet["runs"])]:
+    all_tasks = [task for run in packet["runs"] for task in run["tasks"]]
+    for items in (snapshots, packet["events"], packet["runs"], all_tasks):
         if len({item["ref"] for item in items}) != len(items):
             raise ValueError("Duplicate record reference")
+    if any(e["source"] == "import" and e["kind"] != "note" for e in packet["events"]):
+        raise ValueError("An imported note cannot supply direct evidence")
     for run in packet["runs"]:
         dependencies = {task["ref"]: set(task["depends"]) for task in run["tasks"]}
         if any(len(t["depends"]) != len(dependencies[t["ref"]]) for t in run["tasks"]):

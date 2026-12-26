@@ -1,8 +1,11 @@
 """Protocol tests only use generated data. No local session or provider profile is read."""
 
 import copy
+from contextlib import contextmanager
 import json
+import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
+import random
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -67,6 +70,30 @@ def sample():
     return build_packet(project(), events(), [snapshot()], runs(), target="claude")
 
 
+@contextmanager
+def local_registry():
+    """Exercise real storage and planning. Suppress dispatch before any CLI starts."""
+    from blackbox.scheduler import Scheduler
+    from blackbox.service import Service
+
+    with TemporaryDirectory() as folder:
+        base = Path(folder)
+        for name in ("repo", "codex", "claude", "gemini", "antigravity", "profile-one", "profile-two"):
+            (base / name).mkdir()
+        (base / "repo" / "calc.py").write_text("VALUE = 12\n", encoding="utf-8")
+        with patch("blackbox.adapters.profile_home",
+                   side_effect=lambda name, profile=None: profile or base / name), \
+             patch("blackbox.adapters.detect", return_value=[{"id": "codex", "available": True}]), \
+             patch.object(Scheduler, "_drive", return_value=None), \
+             patch("blackbox.scheduler.execute", side_effect=AssertionError("unexpected CLI launch")) as launch:
+            app = Service(base / "records")
+            try:
+                yield app, base
+            finally:
+                app.close()
+                launch.assert_not_called()
+
+
 class ContinuityTests(unittest.TestCase):
     def test_round_trip_does_not_mutate_or_depend_on_local_io(self):
         inputs = [project(), events(), [snapshot()], runs()]
@@ -88,6 +115,26 @@ class ContinuityTests(unittest.TestCase):
     def test_schema_is_the_distributed_schema(self):
         path = Path(__file__).parents[1] / "schemas" / "continuity-1.0.schema.json"
         self.assertEqual(SCHEMA, json.loads(path.read_text(encoding="utf-8")))
+
+    def test_antigravity_handoff_round_trip_does_not_assume_a_native_transcript(self):
+        tasks = runs()
+        tasks[0]["tasks"][0].update(agent="antigravity")
+        for origin, target in (("antigravity", "codex"), ("gemini", "antigravity")):
+            metadata = dict(project(), agent=origin)
+            metadata["session_id"] = SYNTHETIC_MARKER
+            rows = [{"kind": "claim", "source": "antigravity", "text": "I updated the parser."}]
+            raw = build_packet(metadata, rows, [], tasks, target)
+            packet = load_packet(dump_packet(raw))
+            self.assertEqual(packet["project"]["agent"], origin)
+            self.assertEqual(packet["target"], target)
+            self.assertEqual(packet["runs"][0]["tasks"][0]["agent"], "antigravity")
+            self.assertNotIn(SYNTHETIC_MARKER, dump_packet(packet))
+            self.assertIn(f"{origin} → {target}", render_packet(packet, "en"))
+            self.assertIn("Unverified agent claim", render_packet(packet, "en"))
+            self.assertIn("无法恢复原生会话", render_packet(packet, "zh"))
+            packet["events"][0]["source"] = "antigravity:42"
+            with self.assertRaises(ValueError):
+                load_packet(json.dumps(packet))
 
     def test_published_example_and_reexport_preserve_untrusted_origin(self):
         path = Path(__file__).parents[1] / "schemas" / "continuity-1.0.example.json"
@@ -212,8 +259,32 @@ class ContinuityTests(unittest.TestCase):
             if "%" not in location:
                 self.assertIn("then check tests", record["project"]["goal"])
 
+    def test_wrapped_locations_and_international_accounts_stay_local(self):
+        owner = "private-" + SYNTHETIC_MARKER
+        win = PureWindowsPath("C:/", "Users", "A (Old) & B", owner)
+        home = PurePosixPath("/", "home", "Alpha Beta", owner)
+        shared = PurePosixPath("/", "Users", "Shared Work", owner)
+        locations = [
+            str(win / ".codex" / "session"), str(home / ".local" / "state"), str(shared),
+            str(PureWindowsPath("$env:USERPROFILE", "workspace", owner, "session")),
+            str(PureWindowsPath("$" + "{env:LOCALAPPDATA}", "Agent Data", owner, "log")),
+            str(PureWindowsPath("DOMAIN", owner)), owner + "@人工智能.网络",
+            str(PureWindowsPath("C:/", "Users", "O'Connor, User", owner, "folder")),
+        ]
+        for location in locations:
+            with self.subTest(syntax=locations.index(location)):
+                text = f"Read {location} then check tests"
+                packet = build_packet({"goal": text}, [{"kind": "note", "text": text}], [], [])
+                self.assertNotIn(owner, dump_packet(packet))
+                self.assertIn("then check tests", packet["project"]["goal"])
+                packet["project"]["notes"] = text
+                with self.assertRaises(ValueError):
+                    load_packet(json.dumps(packet))
+
     def test_mixed_encoded_paths_still_produce_a_valid_export(self):
-        for text in ("%5Ccmd /private/notes", "alpha%2F! //test", "See https%253A%252F%252Fisolated.invalid"):
+        for text in ("%5Ccmd /private/notes", "alpha%2F! //test", "See https%253A%252F%252Fisolated.invalid",
+                     "See https%25253A%25252F%25252Fisolated.invalid", "See https&colon;&sol;&sol;isolated.invalid",
+                     "https%252525253A%252525252F%252525252Fisolated.invalid"):
             packet = build_packet({"goal": text}, [], [], [])
             self.assertNotIn("isolated", dump_packet(packet))
             self.assertEqual(packet, load_packet(dump_packet(packet)))
@@ -232,6 +303,89 @@ class ContinuityTests(unittest.TestCase):
         for invalid in (0, 999, True, 12001, "4000"):
             with self.assertRaises(ValueError):
                 render_packet(packet, max_chars=invalid)
+
+    def test_escaping_in_a_small_brief_preserves_constraints_and_current_conflicts(self):
+        punctuation = '<>"' + chr(96)
+        metadata = dict(project(), goal="Goal " + punctuation * 500, constraints="Keep " + punctuation * 325,
+                        next_steps="Plan " + punctuation * 300)
+        jobs = runs()
+        jobs[0]["conflicts"] = [f"{'f' * 60}{i}.py" for i in range(26)]
+        packet = build_packet(metadata, [], [snapshot()], jobs)
+        for language, conflict_label in [("en", "Recorded conflicts"), ("zh", "待核对冲突")]:
+            for limit in (1000, 1800, 6000):
+                brief = render_packet(packet, language, max_chars=limit)
+                self.assertLessEqual(len(brief), limit)
+                for word in ("Goal ", "Keep ", "Plan ", conflict_label, "26"):
+                    self.assertIn(word, brief)
+                for line in brief.splitlines():
+                    if any(prefix in line for prefix in ('"Goal ', '"Keep ', '"Plan ')):
+                        quoted = line.partition(" · ")[2]
+                        self.assertTrue(json.loads(quoted).endswith("…"))
+
+    def test_hidden_conflict_paths_still_block_positive_advice(self):
+        jobs = runs()
+        jobs[0].update(status="ready", conflicts=[".env", "sub/auth.json", "../forbidden.py"])
+        jobs[0]["review"].update(verdict="approve", tests="passed")
+        metadata = dict(project(), next_steps="")
+        packet = build_packet(metadata, [], [], jobs)
+        latest = packet["runs"][0]
+        self.assertEqual(latest["conflicts"], [])
+        self.assertEqual(latest["conflicts_omitted"], 3)
+        self.assertNotIn("forbidden.py", dump_packet(packet))
+        brief = render_packet(packet, "en", max_chars=1000)
+        self.assertIn("3 omitted", brief)
+        self.assertIn("conflicting approval", brief)
+        self.assertIn("conflicting files", brief)
+        self.assertNotIn("staged changes", brief)
+        latest["conflicts_omitted"] = -1
+        with self.assertRaises(ValueError):
+            load_packet(json.dumps(packet))
+        del latest["conflicts_omitted"]
+        self.assertEqual(packet, load_packet(dump_packet(packet)))
+
+    def test_disputed_review_signal_survives_compaction(self):
+        jobs = runs()
+        jobs[0].update(status="integrated", conflicts=[])
+        jobs[0]["review"].update(verdict="approve", tests="failed")
+        packet = build_packet(project(), events(), [snapshot()], jobs)
+        for language, phrase in (("en", "conflicting approval"), ("zh", "存在矛盾")):
+            self.assertIn(phrase, render_packet(packet, language, max_chars=1000))
+
+    def test_rendered_markdown_keeps_links_and_images_inert(self):
+        goal = "Read [example](docs/file.md), [reference][target], ![image](test.png)"
+        text = render_packet(build_packet({"goal": goal}, [], [], []), "en")
+        self.assertNotIn("](", text)
+        self.assertNotIn("][", text)
+        quoted = next(line.split(" · ", 1)[1] for line in text.splitlines() if line.startswith("Goal "))
+        self.assertEqual(json.loads(quoted), goal)
+
+    def test_seeded_encoding_and_render_boundaries(self):
+        from blackbox.continuity import _filtered
+        from blackbox.continuity_render import _quote
+        from blackbox.privacy import contains_secret
+
+        rng = random.Random(42)
+        parts = [
+            "a", " ", "/", "\\", "c:", "&", "#", "%25", "%2F", "%5C", "&copy;", "&colon;", "&sol;",
+            "http", "[REDACTED]", "a@b.test", '"', " > ", chr(96), "--", "*", "\u3000", "\u200d",
+            "\u05e0", "\u4e00", "\ufeff", "\u0301", "\u07b1", "😀", "Z1", "token" + "=", "authorization" + ": ",
+            "Bearer ", "&Tab;", "&period;", "sk-" + "x" * 20, "test.value: ", "###", "dir.code",
+            "\\x01", "<!--", "*bb*", "].", "](", ".%5c", "/mnt/x", "'",
+        ]
+        trials = int(os.getenv("BLACKBOX_PROTOCOL_TRIALS", "300"))
+        self.assertGreater(trials, 0)
+        for index in range(trials):
+            raw = "".join(rng.choices(parts, k=rng.randint(1, 18)))
+            clean = _filtered(raw)
+            self.assertEqual(clean, _filtered(clean), index)
+            if not clean:
+                continue
+            limit = rng.randint(20, 160)
+            rendered = _quote(clean, limit)
+            self.assertLessEqual(len(rendered), limit + 2, index)
+            self.assertFalse(contains_secret(rendered), index)
+            decoded = json.loads(rendered)
+            self.assertTrue(decoded in (clean, "[private]") or decoded.endswith("…"), index)
 
     def test_recent_chat_does_not_displace_first_request_or_test_failure(self):
         original = events()
@@ -262,11 +416,11 @@ class ContinuityTests(unittest.TestCase):
         local = PureWindowsPath("D:/", "Users", marker)
         other = PurePosixPath("/", "home", marker)
         base = dict(project(), profile_label=marker, root=str(local),
-                    name=str(local / "example"), notes="token=" + marker,
+                    name=str(local / "example"), notes="=".join(("token", marker)),
                     constraints="Go to https://example.invalid/path/" + marker)
         log = [
             {"id": marker, "kind": "request", "text": f"Inspect {other / 'v'}", "source": other.as_uri()},
-            {"kind": "command", "text": "login --password " + marker},
+            {"kind": "command", "text": " ".join(("login", "--password", marker))},
             {"kind": "note", "text": "https://user:" + marker + "@example.invalid"},
             {"kind": "claim", "text": "x" * 810 + " bearer " + marker},
             {"kind": "note", "text": marker + "@example.invalid"},
@@ -323,12 +477,129 @@ class ContinuityTests(unittest.TestCase):
 
 
 class ImportSafetyTests(unittest.TestCase):
+    def test_antigravity_offline_transfer_respects_launch_and_session_limits(self):
+        with local_registry() as (app, base):
+            self.assertTrue({"claude", "antigravity"}.issubset(app.request("state", {})["blocked_agents"]))
+            src = app.request("protect", {"agent": "codex", "root": str(base / "repo"),
+                                          "goal": "Preserve integer parsing."})["id"]
+            dst = app.request("protect", {"agent": "antigravity", "root": str(base / "repo")})["id"]
+            outbound = app.request("packet", {"project": src, "target": "antigravity", "language": "en"})
+            self.assertIn("codex → antigravity", outbound["markdown"])
+            with self.assertRaisesRegex(ValueError, "agent_blocked"):
+                app.request("handoff", {"project": src, "target": {"id": "antigravity"},
+                                        "text": outbound["markdown"], "confirmed": True})
+            self.assertEqual(app.request("runs", {"project": src}), [])
+            self.assertEqual(app.request("events", {"project": dst}), [])
+            app.request("import_packet", {"project": dst, "text": outbound["json"], "confirmed": True})
+            returned = app.request("packet", {"project": dst, "target": "codex", "language": "en"})
+            self.assertIn("antigravity → codex", returned["markdown"])
+            self.assertIn("Unverified imported note", returned["markdown"])
+            self.assertIsNone(returned["packet"]["project"]["goal"])
+            for operation in ("session_directory", "link_session", "resume_session"):
+                with self.subTest(operation=operation), self.assertRaisesRegex(ValueError, "unsupported_session"):
+                    app.request(operation, {"project": dst, "confirmed": True})
+            with self.assertRaises(ValueError):
+                app.request("add_profile", {"agent": "antigravity", "label": "Another",
+                                            "profile": str(base / "profile-one")})
+
+    def test_service_multiple_runs_and_profile_boundaries_without_agent_dispatch(self):
+        with local_registry() as (app, base):
+            users, scopes = [], []
+            for name in ("profile-one", "profile-two"):
+                user = app.request("add_profile", {"agent": "codex", "label": "label-" + name,
+                                                   "profile": str(base / name)})
+                scope = app.request("protect", {"agent": "codex", "profile": user["profile"],
+                                                "root": str(base / "repo")})
+                users.append(user)
+                scopes.append(scope["id"])
+            self.assertNotEqual(*scopes)
+            new_run = {"project": scopes[0], "agents": users, "goal": "Private source goal", "confirmed": True}
+            with self.assertRaisesRegex(ValueError, "account_switch"):
+                app.request("start", new_run)
+            new_run["agents"] = users[:1]
+            for i in range(4):
+                new_run["goal"] = f"Private source goal {i}"
+                queued = app.request("start", new_run)
+                self.assertEqual(queued["status"], "queued")
+                paused = app.request("control", {"project": scopes[0], "run": queued["id"],
+                                                  "action": "pause", "confirmed": True})
+                self.assertEqual(paused["status"], "paused")
+            export = app.request("packet", {"project": scopes[0], "language": "en", "target": "codex"})
+            src = load_packet(export["json"])
+            dst = app.request("packet", {"project": scopes[1], "language": "en"})
+            self.assertNotEqual(src["project"]["ref"], dst["packet"]["project"]["ref"])
+            self.assertEqual(src["coverage"]["runs_omitted"], 1)
+            self.assertEqual([r["status"] for r in src["runs"]], ["paused"] * 3)
+            self.assertEqual(len({t["ref"] for r in src["runs"] for t in r["tasks"]}), 9)
+            self.assertEqual(dst["packet"]["runs"], [])
+            self.assertNotIn("Private source goal", dst["json"])
+            for name in ("profile-one", "profile-two"):
+                self.assertNotIn(name, export["json"] + dst["json"])
+            handoff = {"project": scopes[0], "target": users[1], "text": "Only this authorized draft."}
+            with self.assertRaisesRegex(ValueError, "confirmation"):
+                app.request("handoff", handoff)
+            self.assertEqual(len(app.request("runs", {"project": scopes[0]})), 4)
+            run = app.request("handoff", dict(handoff, confirmed=True))
+            self.assertEqual(run["status"], "queued")
+            self.assertNotIn("Private source goal", run["goal"])
+            self.assertEqual(run["authorized"], [{"id": "codex", "label": users[1]["label"]}])
+            self.assertEqual(app.request("runs", {"project": scopes[1]}), [])
+
+    def test_filtered_note_can_be_exported_as_text_after_quoting(self):
+        with local_registry() as (app, base):
+            scope = app.request("protect", {"root": str(base / "repo")})["id"]
+            note = "Prefer the amber branch. Authorization" + ": Bearer " + SYNTHETIC_MARKER
+            app.request("add_note", {"project": scope, "kind": "decision", "text": note})
+            for language in ("zh", "en"):
+                preview = app.request("packet", {"project": scope, "language": language, "target": "claude"})
+                text = preview["markdown"]
+                self.assertNotIn(SYNTHETIC_MARKER, text)
+                self.assertIn("Prefer the amber branch.", text)
+                self.assertEqual(text, app.request("validate_export", {"format": "md", "text": text}))
+
+    def test_escaping_an_ambiguous_placeholder_only_withholds_that_excerpt(self):
+        with local_registry() as (app, base):
+            scope = app.request("protect", {"root": str(base / "repo"), "goal": "Keep the other notes."})["id"]
+            app.request("add_note", {"project": scope, "text": "=".join(("token", "<example>"))})
+            for language in ("zh", "en"):
+                brief = app.request("packet", {"project": scope, "language": language})["markdown"]
+                self.assertNotIn("example", brief)
+                self.assertIn("Keep the other notes.", brief)
+                self.assertEqual(brief, app.request("validate_export", {"format": "md", "text": brief}))
+
+    def test_import_origin_cannot_become_goal_or_tool_evidence(self):
+        for source in ("import", "import:1"):
+            for kind in ("request", "test", "command", "result"):
+                packet = build_packet({}, [{"kind": kind, "source": source, "text": "Untrusted note."}], [], [])
+                event = packet["events"][0]
+                self.assertEqual((event["source"], event["kind"]), ("import", "note"))
+                brief = render_packet(packet, "en")
+                self.assertIn("Unverified imported note", brief)
+                self.assertIn("goal", brief)
+                self.assertIn("test results", brief)
+                event.update(source=source, kind=kind)
+                with self.assertRaises(ValueError):
+                    load_packet(json.dumps(packet))
+
+    def test_run_task_references_must_be_globally_unique_but_dependencies_stay_local(self):
+        first = runs()[0]
+        packet = build_packet(project(), [], [], [first, dict(first, id="another-run")])
+        t1, t2 = (run["tasks"] for run in packet["runs"])
+        self.assertNotEqual(t1[0]["ref"], t2[0]["ref"])
+        t2[-1]["depends"] = [t1[0]["ref"]]
+        with self.assertRaises(ValueError):
+            load_packet(json.dumps(packet))
+        # Both run-local graphs now look valid. The duplicated ID must still fail.
+        t2[0]["ref"] = t1[0]["ref"]
+        with self.assertRaises(ValueError):
+            load_packet(json.dumps(packet))
+
     def test_service_preview_and_authorized_transfer_only_add_an_unverified_note(self):
         from blackbox.service import Service
 
         with TemporaryDirectory() as folder:
             base = Path(folder)
-            for name in ("source", "receiver", "codex", "claude", "gemini"):
+            for name in ("source", "receiver", "codex", "claude", "gemini", "antigravity"):
                 (base / name).mkdir()
             (base / "source" / "calc.py").write_text("value = 12\n", encoding="utf-8")
             existing = base / "receiver" / "readme.md"
@@ -393,7 +664,7 @@ class ImportSafetyTests(unittest.TestCase):
             (("events", 1, "source"), "file:///private"), (("events", 0, "text"), "x" * 801),
             (("events", 0, "text"), "untrusted\nnew directive"),
             (("project", "notes"), "https://example.invalid/malicious"),
-            (("project", "notes"), "auth_token=" + SYNTHETIC_MARKER),
+            (("project", "notes"), "=".join(("auth_token", SYNTHETIC_MARKER))),
             (("project", "notes"), "\ud800"), (("project", "name"), r"C:\Local\private"),
             (("project", "executable"), "run-anything"), (("project", "__proto__"), {}),
             (("extensions",), {"example.metadata": {"$ref": "https://example.invalid"}}),

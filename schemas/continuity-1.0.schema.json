@@ -38,6 +38,7 @@
             "codex",
             "claude",
             "gemini",
+            "antigravity",
             null
           ]
         },
@@ -103,6 +104,7 @@
         "codex",
         "claude",
         "gemini",
+        "antigravity",
         null
       ]
     },
@@ -334,7 +336,7 @@
             ],
             "minLength": 1,
             "maxLength": 32,
-            "pattern": "^(?:codex|claude|gemini|user|vault|git|system|manual|scheduler|import)(?::[1-9][0-9]{0,11})?$"
+            "pattern": "^(?:import|antigravity|(?:codex|claude|gemini|user|vault|git|system|manual|scheduler)(?::[1-9][0-9]{0,11})?)$"
           }
         },
         "required": [
@@ -410,6 +412,7 @@
                     "codex",
                     "claude",
                     "gemini",
+                    "antigravity",
                     null
                   ]
                 },
@@ -604,6 +607,11 @@
             ],
             "minLength": 1,
             "maxLength": 300
+          },
+          "conflicts_omitted": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
