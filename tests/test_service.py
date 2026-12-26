@@ -341,6 +341,50 @@ class ControllerTests(unittest.TestCase):
         self.rejected("history_review", "control", action="resume", confirmed=True, **args)
         self.drive.assert_called_once()
 
+    def test_missing_text_does_not_make_a_handoff_an_ordinary_empty_history_run(self):
+        key = self.protect()["id"]
+        brief = 'Agent Blackbox · Project continuity brief · 1.0\nGoal · "Update old_feature.py"'
+        started = self.call("handoff", project=key, confirmed=True, target={"id": "codex"}, text=brief)
+        args = {"project": key, "run": started["id"]}
+        self.call("control", action="pause", confirmed=True, **args)
+        queue = self.app.schedulers[key]
+        saved = queue._load(started["id"])
+        self.assertEqual(saved["plan"]["requirements"][0]["source"], "handoff_reference")
+        saved["_context"] = ""
+        for case in ("blank", "legacy", "source_only"):
+            if case == "legacy":
+                saved.pop("_history_approval")
+                saved.pop("_handoff")
+            if case == "source_only":
+                saved["plan"]["handoff"] = False
+            with self.subTest(case=case):
+                queue._save(saved)
+                self.assertTrue(queue.get(started["id"]).get("needs_history_review"))
+                self.rejected("history_plan_changed", "run_history_review", **args)
+                self.rejected("history_review", "control", action="resume", confirmed=True, **args)
+        self.call("control", action="stop", confirmed=True, **args)
+        self.drive.assert_called_once()
+
+    def test_lost_ordinary_approval_text_cannot_be_reapproved_as_blank(self):
+        key = self.protect()["id"]
+        started = self.call("start", project=key, confirmed=True, agents=[{"id": "codex"}],
+                            goal="Verify the calculator", history="Only show the sample project.")
+        args = {"project": key, "run": started["id"]}
+        self.call("control", action="pause", confirmed=True, **args)
+        queue = self.app.schedulers[key]
+        saved = queue._load(started["id"])
+        self.assertIn("_history_approval", saved)
+        saved["_context"] = ""
+        queue._save(saved)
+        self.reopen()
+        self.rejected("history_plan_changed", "run_history_review", **args)
+        self.rejected("history_review", "control", action="resume", confirmed=True, **args)
+        self.drive.assert_called_once()
+        fresh = self.call("start", project=key, confirmed=True, agents=[{"id": "codex"}],
+                          goal="Verify without any previous memory")
+        self.assertFalse(fresh.get("needs_history_review"))
+        self.assertEqual(self.drive.call_count, 2)
+
     def test_queued_work_blocks_incompatible_changes_but_always_allows_a_stop(self):
         key = self.protect()["id"]
         args = {"project": key, "confirmed": True}

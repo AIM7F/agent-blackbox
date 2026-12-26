@@ -4,6 +4,8 @@
 
 This is the first local review build. Public repository name, licensing, release scope and binary redistribution remain under review. There is no hosted download, automatic updater or signed installer.
 
+A saved task with a missing brief and retained history or handoff references stays on hold. It cannot republish those instructions by approving an empty field. Normal new collaborations can omit history.
+
 ### Project protection
 
 - Start file protection with a folder choice and a single confirmation. Pause it, quit from the tray or return to a project after restarting the application.

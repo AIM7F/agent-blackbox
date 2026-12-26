@@ -136,7 +136,13 @@ def _history_binding(run: dict) -> str:
 
 def _history_pending(run: dict) -> bool:
     # Older ordinary collaborations could attach a summary without explicit selection.
-    return bool(run.get("_context")) and run.get("_history_approval") != _history_binding(run)
+    if run.get("_context"):
+        return run.get("_history_approval") != _history_binding(run)
+    # An absent brief must not release text already copied into an older plan.
+    blueprint = run["plan"]
+    return bool("_history_approval" in run or run.get("_handoff") or blueprint.get("handoff")
+                or blueprint.get("memory_hints")
+                or any(r.get("source") == "handoff_reference" for r in blueprint.get("requirements", [])))
 
 
 def _fixed_provider(run: dict, agent: dict) -> bool:
@@ -332,6 +338,8 @@ class Scheduler:
             tasks = run["tasks"]
             if (run["id"] != run_id or not re.fullmatch("[a-f0-9]{32}", run_id)
                     or not isinstance(run["_context"], str) or len(run["_context"]) > 32_000
+                    or not isinstance(run["plan"].get("requirements", []), list)
+                    or any(not isinstance(r, dict) for r in run["plan"].get("requirements", []))
                     or [t["id"] for t in tasks] != list(_DAG)):
                 raise ValueError
             for task in tasks:
@@ -1148,6 +1156,8 @@ class Scheduler:
             if (not isinstance(text, str) or len(text) > 32_000 or "\0" in text
                     or contains_secret(text) or redact(text) != text):
                 raise ValueError("unsafe_text")
+            if not text.strip():
+                raise ValueError("history_plan_changed")
             # The plan itself is included in worker messages. Do not resend an obsolete
             # historical requirement when only its new summary was shown to the user.
             handoff = run.get("_handoff", run["goal"] in _LEGACY_HANDOFF_GOALS and run["plan"].get("handoff"))
