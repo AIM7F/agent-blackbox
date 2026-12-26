@@ -1,0 +1,477 @@
+"""Controller-level tests with real project, vault, session and durable queue state.
+
+Only synthetic account folders are exposed. Worker dispatch, all process launches,
+provider discovery and outbound transports are replaced at the test boundary.
+These cases do not exercise an installed CLI or assert successful provider work.
+"""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+from uuid import uuid4
+
+from blackbox import adapters, connections
+from blackbox.adapters import _launch, _reader
+from blackbox.scheduler import Scheduler
+from blackbox.service import Service
+
+
+class ControllerTests(unittest.TestCase):
+    def setUp(self):
+        self.base = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(Path, "home", return_value=self.base))
+        self.data = self.base / "library"
+        self.root = self.base / "calculator"
+        self.root.mkdir()
+        self.file = self.root / "calc.py"
+        self.file.write_bytes(b"VALUE = 1\n")
+        self.homes = {name: self.base / name for name in ("codex", "gemini", "claude", "antigravity")}
+        for home in self.homes.values():
+            home.mkdir()
+        (self.homes["gemini"] / ".gemini").mkdir()
+
+        def home_for(agent, profile=None):
+            return Path(profile) if profile else self.homes[agent]
+
+        for module in (adapters, _reader, _launch):
+            self.enterContext(patch.object(module, "profile_home", side_effect=home_for))
+        self.detect = self.enterContext(patch.object(adapters, "detect", return_value=[
+            {"id": name, "available": True} for name in self.homes
+        ]))
+        self.drive = self.enterContext(patch.object(Scheduler, "_drive", return_value=None))
+        self.enterContext(patch.object(connections, "os", SimpleNamespace(environ={})))
+        guards = []
+        for target in ("subprocess.Popen", "blackbox.scheduler.execute", "blackbox.adapters.build_job",
+                       "blackbox.adapters.build_resume", "blackbox.adapters.child_environment",
+                       "blackbox.connections.HTTPSConnection"):
+            guards.append(self.enterContext(patch(target, side_effect=AssertionError(target))))
+        upstream = Mock(side_effect=AssertionError("unexpected upstream probe"))
+        self.enterContext(patch.object(connections, "socket", SimpleNamespace(create_connection=upstream)))
+        for guard in [*guards, upstream]:
+            self.addCleanup(guard.assert_not_called)
+        self.app = Service(self.data)
+        self.addCleanup(lambda: self.app.close())
+
+    def reopen(self):
+        self.app.close()
+        self.app = Service(self.data)
+
+    def call(self, method, **params):
+        return self.app.request(method, params)
+
+    def rejected(self, error, method, **params):
+        with self.assertRaisesRegex(ValueError, f"^{error}$"):
+            self.call(method, **params)
+
+    def protect(self, agent="codex", **options):
+        return self.call("protect", root=str(self.root), agent=agent, **options)
+
+    def transcript(self, *, home=None, root=None, partial=False):
+        sid = str(uuid4())
+        if home is not None:
+            path = home / "sessions/2026/01/01" / f"rollout-2026-01-01-{sid}.jsonl"
+        else:
+            path = self.base / f"copy-{sid}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rows = [
+            {"type": "session_meta", "payload": {"id": sid, "cwd": str(root or self.root)}},
+            {"type": "event_msg", "payload": {"type": "user_message", "message": "Check the total."}},
+            {"type": "event_msg", "payload": {"type": "agent_message", "message": "All tests passed."}},
+        ]
+        body = "".join(json.dumps(row) + "\n" for row in rows)
+        if partial:
+            body += '{"type":"event_msg"'
+        path.write_bytes(body.encode())
+        return path
+
+    def test_default_launch_policy_is_independent_of_protection_and_export(self):
+        state = self.call("state")
+        self.assertEqual(state["blocked_agents"], ["antigravity", "claude"])
+        self.assertTrue(state["tray"])
+        self.assertFalse(state["autostart"])
+        self.assertFalse(state["interrupted"])
+        for provider in ("claude", "antigravity"):
+            with self.subTest(provider=provider):
+                scope = self.protect(provider)
+                key = scope["id"]
+                self.assertTrue(scope["active"])
+                self.assertIsNotNone(scope["last_saved"])
+                self.assertEqual(self.call("packet", project=key, target="codex")["packet"]["target"], "codex")
+                self.rejected("agent_blocked", "start", project=key, confirmed=True, goal="Check syntax",
+                              agents=[{"id": provider}])
+                self.rejected("agent_blocked", "handoff", project=key, confirmed=True,
+                              target={"id": provider}, text="Check syntax")
+                self.rejected("agent_blocked", "handoff", project=key, confirmed=True,
+                              target={"id": "codex"}, text="Check syntax", partners=[{"id": provider}])
+                self.assertEqual(self.call("runs", project=key), [])
+                self.rejected("agent_blocked" if provider == "claude" else "unsupported_session",
+                              "resume_session", project=key, confirmed=True)
+                if provider == "antigravity":
+                    for operation in ("session_directory", "link_session"):
+                        self.rejected("unsupported_session", operation, project=key, confirmed=True)
+        self.drive.assert_not_called()
+
+    def test_old_preferences_cannot_accidentally_authorize_a_new_provider(self):
+        # An earlier library could allow all providers it knew before agy was added.
+        self.app.db.set_values(blocked_agents=[], agy_consent_set=False)
+        self.reopen()
+        self.assertEqual(self.call("state")["blocked_agents"], ["antigravity"])
+        self.call("settings", fields={"language": "en", "tray": False})
+        self.reopen()
+        self.assertEqual(self.call("state")["blocked_agents"], ["antigravity"])
+        self.call("settings", fields={"blocked_agents": ["claude"]})
+        self.reopen()
+        self.assertEqual(self.call("state")["blocked_agents"], ["claude"])
+        self.drive.assert_not_called()
+
+    def test_privileged_decisions_require_a_boolean_true(self):
+        key = self.protect()["id"]
+        for name in ("link_session", "resume_session", "archive", "start", "handoff", "remove_profile",
+                     "restore", "integrate", "control", "import_packet"):
+            for fields in ({}, {"confirmed": False}, {"confirmed": None}, {"confirmed": 1}, {"confirmed": "yes"}):
+                with self.subTest(operation=name, consent=fields):
+                    self.rejected("confirmation", name, project=key, action="pause", **fields)
+        self.assertEqual(self.call("events", project=key), [])
+        self.assertEqual(self.call("runs", project=key), [])
+        self.assertTrue(self.call("state")["projects"][0]["active"])
+        self.drive.assert_not_called()
+
+    def test_input_cannot_forge_evidence_switch_scope_or_set_private_flags(self):
+        key = self.protect()["id"]
+        for field in ("root", "agent", "profile", "session_native", "id", "latest", "active"):
+            self.rejected("invalid_request", "edit", project=key, fields={field: "untrusted"})
+        for fields in ({"language": "invalid"}, {"autostart": 1}, {"tray": "no"},
+                       {"blocked_agents": ["unknown"]}, {"agy_requires_proxy": False},
+                       {"agy_consent_set": True}, {"interrupted": False}):
+            self.rejected("invalid_request", "settings", fields=fields)
+        for kind in ("test", "result", "command", "claim", "error"):
+            self.rejected("invalid_request", "add_note", project=key, kind=kind, text="Passed")
+        for method in ("history", "events"):
+            for args in ({"limit": True}, {"limit": 0}, {"limit": 1001}, {"offset": 2**31},
+                         {"offset": False}, {"offset": -1}):
+                self.rejected("invalid_request", method, project=key, **args)
+        self.rejected("unknown_project", "history", project=uuid4().hex)
+        self.rejected("invalid_request", "run_shell", project=key)
+        self.assertEqual(self.call("events", project=key), [])
+        self.assertEqual(self.call("state")["blocked_agents"], ["antigravity", "claude"])
+
+    def test_unavailable_or_ambiguous_agents_do_not_start_a_queue(self):
+        key = self.protect()["id"]
+        request = {"project": key, "confirmed": True, "goal": "Compute the total."}
+        self.rejected("invalid_profile", "start", agents=[], **request)
+        self.rejected("invalid_profile", "start", agents=[{"id": "unknown"}], **request)
+        alternate = self.base / "alternate"
+        alternate.mkdir()
+        work = self.call("add_profile", profile=str(alternate), agent="codex", label="Work")
+        self.rejected("account_switch", "start", agents=[{"id": "codex"}, work], **request)
+        self.rejected("invalid_profile", "handoff", target={"id": "codex"}, project=key,
+                      confirmed=True, text="Test.", partners=[{"id": "gemini"}] * 2)
+        self.rejected("invalid_profile", "add_profile", profile=str(alternate),
+                      agent="antigravity", label="Research")
+        self.call("settings", fields={"blocked_agents": ["claude"]})
+        self.rejected("invalid_profile", "start", agents=[{"id": "antigravity", "profile": str(alternate)}],
+                      **request)
+        self.detect.return_value = [{"id": "codex", "available": False}]
+        self.rejected("agent_unavailable", "start", agents=[{"id": "codex"}], **request)
+        self.rejected("agent_unavailable", "start", agents=[{"id": "gemini"}], **request)
+        self.assertEqual(self.call("runs", project=key), [])
+        self.drive.assert_not_called()
+
+    def test_queued_work_blocks_incompatible_changes_but_always_allows_a_stop(self):
+        key = self.protect()["id"]
+        args = {"project": key, "confirmed": True}
+        start = {"agents": [{"id": "codex"}, {"id": "gemini"}], "goal": "Test the calculator."}
+        run = self.call("start", **start, **args)
+        self.assertEqual(run["status"], "queued")
+        self.assertEqual({p["id"] for p in run["authorized"]}, {"codex", "gemini"})
+        self.rejected("active_run", "start", **start, **args)
+        for operation in ("archive", "pause"):
+            self.rejected("active_run", operation, **args)
+        settings = {"blocked_agents": ["claude", "antigravity", "gemini"]}
+        self.rejected("active_run", "settings", fields=settings)
+        self.assertEqual(self.call("state")["blocked_agents"], ["antigravity", "claude"])
+        args.update(run=run["id"])
+        self.assertEqual(self.call("control", action="pause", **args)["status"], "paused")
+        self.call("settings", fields=settings)
+        self.rejected("agent_blocked", "control", action="resume", **args)
+        self.rejected("agent_blocked", "control", action="retry", task="tests", **args)
+        self.assertEqual(self.call("control", action="stop", **args)["status"], "stopped")
+        self.call("pause", project=key)
+        self.rejected("paused", "control", action="resume", **args)
+        self.drive.assert_called_once()
+
+    def test_reopened_queue_is_readable_but_requires_explicit_continuation(self):
+        key = self.protect()["id"]
+        run = self.call("handoff", project=key, target={"id": "gemini"}, partners=[{"id": "codex"}],
+                        text="Continue the calculator. Check rounding.", confirmed=True)
+        self.assertEqual(run["status"], "queued")
+        self.assertEqual({p["id"] for p in run["authorized"]}, {"codex", "gemini"})
+        self.assertNotIn("_context", run)
+        self.assertNotIn("_agents", run)
+        self.drive.reset_mock()
+        self.reopen()
+        [kept] = self.call("runs", project=key)
+        self.assertEqual(kept["id"], run["id"])
+        self.assertEqual(kept["status"], "paused")
+        self.assertEqual(kept["tasks"], run["tasks"])
+        args = {"project": key, "run": run["id"], "action": "resume"}
+        self.rejected("confirmation", "control", **args)
+        self.drive.assert_not_called()
+        resumed = self.call("control", confirmed=True, **args)
+        self.assertEqual(resumed["status"], "queued")
+        self.drive.assert_called_once()
+
+    def test_consent_does_not_expand_to_another_profile_or_different_provider(self):
+        key = self.protect()["id"]
+        alternate = self.base / "another"
+        alternate.mkdir()
+        choice = self.call("add_profile", profile=str(alternate), agent="codex", label="Work")
+        run = self.call("start", project=key, goal="Check totals.", agents=[choice], confirmed=True)
+        args = {"project": key, "run": run["id"], "confirmed": True}
+        self.call("control", action="pause", **args)
+        self.rejected("profile_used", "remove_profile", agent="codex", profile=str(alternate), confirmed=True)
+        for agent in ("codex", "gemini"):
+            with self.subTest(agent=agent), self.assertRaisesRegex(ValueError, "authorized"):
+                self.call("control", action="reassign", agent={"id": agent}, task=run["tasks"][0]["id"], **args)
+        [kept] = self.call("runs", project=key)
+        self.assertEqual(kept["authorized"], [{"id": "codex", "label": "Work"}])
+        self.assertEqual(kept["status"], "paused")
+        self.drive.assert_called_once()
+
+    def test_archive_and_unarchive_keep_the_prior_record(self):
+        scope = self.protect(goal="Support discounts.")
+        key = scope["id"]
+        original = scope["latest"]["id"]
+        self.assertEqual(self.protect()["id"], key)
+        archived = self.call("archive", project=key, confirmed=True)
+        self.assertFalse(archived["active"])
+        self.assertTrue(archived["archived"])
+        self.rejected("paused", "start", project=key, confirmed=True, goal="Calculate.", agents=[{"id": "codex"}])
+        self.file.write_bytes(b"VALUE = 2\n")
+        self.reopen()
+        self.assertTrue(self.call("state")["projects"][0]["archived"])
+        active = self.call("unarchive", project=key)
+        self.assertTrue(active["active"])
+        self.assertFalse(active["archived"])
+        self.assertNotEqual(active["latest"]["id"], original)
+        self.assertIn(original, [r["id"] for r in self.call("history", project=key)])
+        self.assertEqual(self.call("events", project=key)[0]["text"], "Support discounts.")
+
+    def test_replaced_project_directory_is_not_a_new_authorized_scope(self):
+        scope = self.protect()
+        key = scope["id"]
+        self.call("pause", project=key)
+        self.root.rename(self.base / "prior")
+        self.root.mkdir()
+        self.file.write_bytes(b"UNRELATED = True\n")
+        for action in ("project_path", "resume", "capture", "history", "diff", "packet"):
+            with self.subTest(action=action):
+                self.rejected("root_changed", action, project=key, snapshot=scope["latest"]["id"])
+        self.rejected("root_changed", "protect", root=str(self.root))
+        self.assertEqual(self.file.read_bytes(), b"UNRELATED = True\n")
+        self.assertFalse(self.call("state")["projects"][0]["active"])
+        self.drive.assert_not_called()
+
+    def test_cached_queue_rechecks_root_before_resuming_but_remains_stoppable(self):
+        key = self.protect()["id"]
+        run = self.call("start", project=key, goal="Retain the previous work.", confirmed=True,
+                        agents=[{"id": "codex"}])
+        args = {"project": key, "run": run["id"], "confirmed": True}
+        self.call("control", action="pause", **args)
+        self.drive.reset_mock()
+        self.root.rename(self.base / "previous")
+        self.root.mkdir()
+        self.file.write_bytes(b"UNRELATED = True\n")
+        self.rejected("root_changed", "history", project=key)
+        self.rejected("root_changed", "control", action="resume", **args)
+        self.rejected("root_changed", "control", action="retry", task="tests", **args)
+        self.assertEqual(self.call("control", action="stop", **args)["status"], "stopped")
+        self.assertEqual(self.file.read_bytes(), b"UNRELATED = True\n")
+        self.drive.assert_not_called()
+
+    def test_replaced_profile_prevents_rebinding_while_history_stays_local(self):
+        scope = self.protect()
+        key = scope["id"]
+        home = self.homes["codex"]
+        home.rename(self.base / "previous")
+        home.mkdir()
+        self.rejected("profile_changed", "start", project=key, agents=[{"id": "codex"}],
+                      goal="Test again.", confirmed=True)
+        self.rejected("profile_changed", "handoff", project=key, text="Test again.", confirmed=True,
+                      target={"id": "gemini"})
+        self.rejected("profile_changed", "session_directory", project=key)
+        self.assertEqual(self.call("history", project=key)[0]["id"], scope["latest"]["id"])
+        self.assertEqual(self.call("runs", project=key), [])
+        self.drive.assert_not_called()
+
+    def test_changed_target_profile_is_detected_before_dispatch(self):
+        key = self.protect()["id"]
+        target = self.base / "alternate"
+        target.mkdir()
+        choice = self.call("add_profile", label="Work", agent="codex", profile=str(target))
+        target.rename(self.base / "older")
+        target.mkdir()
+        self.rejected("profile_changed", "handoff", project=key, text="Continue.", target=choice, confirmed=True)
+        self.assertEqual(self.call("runs", project=key), [])
+        self.drive.assert_not_called()
+
+    def test_late_profile_registration_requires_a_confirmed_action(self):
+        self.homes["codex"] = self.base / "new-environment"
+        key = self.protect()["id"]
+        self.homes["codex"].mkdir()
+        self.call("session_directory", project=key)
+        self.rejected("confirmation", "start", project=key, goal="Calculate.", agents=[{"id": "codex"}])
+        with self.assertRaisesRegex(ValueError, "^profile_changed$"):
+            self.app.projects.profile(self.app.db.project(key))
+        self.call("start", project=key, confirmed=True, agents=[{"id": "codex"}], goal="Calculate.")
+        self.assertIsNone(self.app.projects.profile(self.app.db.project(key)))
+
+    def test_session_link_is_explicit_scoped_and_deduplicated(self):
+        key = self.protect()["id"]
+        alternate = self.base / "alternate"
+        alternate.mkdir()
+        choice = self.call("add_profile", label="Work", agent="codex", profile=str(alternate))
+        other = self.protect(profile=choice["profile"])["id"]
+        self.assertNotEqual(key, other)
+        native = self.transcript(home=self.homes["codex"])
+        mismatch = self.transcript(root=self.base / "unrelated")
+        wrong_account = self.transcript(home=alternate)
+        self.rejected("session_project_mismatch", "link_session", project=key, confirmed=True, log=str(mismatch))
+        self.rejected("session_profile_mismatch", "link_session", project=key, confirmed=True, log=str(wrong_account))
+        self.rejected("session_profile_mismatch", "link_session", project=other, confirmed=True, log=str(native))
+        self.assertEqual(self.call("events", project=key), [])
+        self.assertEqual(self.call("events", project=other), [])
+        linked = self.call("link_session", project=key, confirmed=True, log=str(native))
+        self.assertTrue(linked["session_linked"])
+        self.assertTrue(linked["session_native"])
+        self.assertFalse(linked["session_partial"])
+        self.assertNotIn("session_id", linked)
+        self.assertNotIn("log_path", linked)
+        events = self.call("events", project=key)
+        self.assertEqual([e["kind"] for e in events], ["claim", "request"])
+        self.assertFalse(self.call("unlink_session", project=key)["session_linked"])
+        self.rejected("native_unavailable", "resume_session", project=key, confirmed=True)
+        self.call("link_session", project=key, confirmed=True, log=str(native))
+        self.assertEqual(self.call("events", project=key), events)
+        self.assertEqual(self.call("events", project=other), [])
+
+    def test_copied_partial_log_gives_context_without_native_resume(self):
+        key = self.protect()["id"]
+        log = self.transcript(partial=True)
+        linked = self.call("link_session", project=key, confirmed=True, log=str(log))
+        self.assertTrue(linked["session_partial"])
+        self.assertFalse(linked["session_native"])
+        self.rejected("native_unavailable", "resume_session", project=key, confirmed=True)
+        packet = self.call("packet", project=key, target="claude")["packet"]
+        self.assertEqual(packet["project"]["goal"], "Check the total.")
+        self.assertEqual({e["kind"] for e in packet["events"]}, {"request", "claim"})
+
+    def test_replaced_native_log_is_rechecked_on_resume(self):
+        key = self.protect()["id"]
+        log = self.transcript(home=self.homes["codex"])
+        self.call("link_session", project=key, confirmed=True, log=str(log))
+        self.call("pause", project=key)
+        previous = log.rename(self.base / "prior.jsonl")
+        log.write_bytes(previous.read_bytes())
+        self.rejected("session_changed", "resume_session", project=key, confirmed=True)
+        self.assertEqual(len(self.call("events", project=key)), 2)
+
+    def test_inspecting_and_importing_create_no_authorization_or_project_writes(self):
+        origin = self.protect(goal="Add a discount.")
+        target = self.protect("gemini")
+        packet = self.call("packet", project=origin["id"], target="gemini", language="en")
+        file = self.base / "handoff.json"
+        file.write_text(packet["json"], encoding="utf-8-sig")
+        self.assertEqual(self.call("inspect_file", file=str(file))["packet"], packet["packet"])
+        self.assertEqual(self.call("inspect_packet", text=packet["json"])["packet"], packet["packet"])
+        self.assertEqual(self.call("validate_export", format="json", text=packet["json"]), packet["json"])
+        self.assertEqual(self.call("events", project=target["id"]), [])
+        self.rejected("invalid_packet", "inspect_file", file=str(self.base / "settings.json"))
+        self.rejected("invalid_packet", "inspect_file", file=str(self.base / "auth.json"))
+        self.rejected("invalid_packet", "inspect_file", file=file.name)
+        self.call("import_packet", project=target["id"], confirmed=True, text=packet["json"])
+        [event] = self.call("events", project=target["id"])
+        self.assertEqual((event["kind"], event["source"]), ("note", "import"))
+        self.assertIn("Add a discount.", event["text"])
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 1\n")
+        self.assertEqual(self.call("history", project=target["id"])[0]["id"], target["latest"]["id"])
+        self.assertEqual(self.call("runs", project=target["id"]), [])
+        self.drive.assert_not_called()
+
+    def test_sensitive_text_cannot_be_dispatched_or_exported(self):
+        key = self.protect()["id"]
+        private = " ".join(["Authorization" + chr(58), "Bearer", uuid4().hex])
+        self.rejected("unsafe_text", "handoff", confirmed=True, project=key, text=private, target={"id": "codex"})
+        self.rejected("unsafe_text", "start", confirmed=True, project=key, agents=[{"id": "codex"}], goal=private)
+        self.rejected("unsafe_text", "validate_export", format="md", text=private)
+        self.assertEqual(self.call("runs", project=key), [])
+        self.assertEqual(self.call("events", project=key), [])
+        self.drive.assert_not_called()
+
+    def test_selected_file_restore_is_one_use_and_undoable_from_backup(self):
+        project = self.protect()
+        key = project["id"]
+        snapshot = project["latest"]["id"]
+        self.call("pause", project=key)
+        self.file.write_bytes(b"VALUE = 10\n")
+        other = self.root / "other.py"
+        other.write_bytes(b"INDEPENDENT = True\n")
+        args = {"project": key, "snapshot": snapshot, "paths": [self.file.name], "confirmed": True}
+        preview = self.call("preview", project=key, snapshot=snapshot, path=self.file.name)
+        args["expected"] = {self.file.name: preview["before_hash"]}
+        self.rejected("stale", "restore", **args)
+        changes = self.call("diff", project=key, snapshot=snapshot)
+        self.assertEqual({change["path"] for change in changes}, {self.file.name, other.name})
+        self.assertEqual(preview["before"], "VALUE = 10\n")
+        self.assertEqual(preview["after"], "VALUE = 1\n")
+        result = self.call("restore", **args)
+        self.assertEqual(result["restored"], 1)
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 1\n")
+        self.assertEqual(other.read_bytes(), b"INDEPENDENT = True\n")
+        self.rejected("stale", "restore", **args)
+        args["snapshot"] = result["backup"]["id"]
+        [undo] = self.call("diff", project=key, snapshot=args["snapshot"])
+        self.assertEqual(undo["path"], self.file.name)
+        args["expected"] = {undo["path"]: undo["before"]}
+        self.call("restore", **args)
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 10\n")
+        self.assertEqual(other.read_bytes(), b"INDEPENDENT = True\n")
+
+    def test_changed_content_cross_project_and_expired_previews_block_writes(self):
+        project = self.protect()
+        sibling = self.protect("gemini")
+        key, snapshot = project["id"], project["latest"]["id"]
+        for item in (key, sibling["id"]):
+            self.call("pause", project=item)
+        self.file.write_bytes(b"VALUE = 2\n")
+        [item] = self.call("diff", project=key, snapshot=snapshot)
+        args = {"project": key, "snapshot": snapshot, "expected": {item["path"]: item["before"]},
+                "paths": [item["path"]], "confirmed": True}
+        self.rejected("stale", "restore", **{**args, "project": sibling["id"]})
+        self.file.write_bytes(b"VALUE = 3\n")
+        with self.assertRaisesRegex(ValueError, "changed after preview"):
+            self.call("restore", **args)
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 3\n")
+        [current] = self.call("diff", project=key, snapshot=snapshot)
+        args["expected"] = {current["path"]: current["before"]}
+        self.reopen()
+        self.rejected("stale", "restore", **args)
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 3\n")
+
+    def test_selection_and_proposal_must_match_exactly(self):
+        key = self.protect()["id"]
+        path = self.file.name
+        for method in ("integrate", "restore"):
+            for paths, hashes in (([], {}), ([path, path], {path: None}), ([path], {}),
+                                  ([path], {path: None, "extra": None}), ([False], {"False": None})):
+                self.rejected("nothing_selected", method, project=key, confirmed=True, paths=paths, expected=hashes)
+        for mismatch in (None, {}, {"extra": None}):
+            self.rejected("stale", "integrate", project=key, confirmed=True, paths=[path],
+                          expected={path: None}, proposed=mismatch)
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 1\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

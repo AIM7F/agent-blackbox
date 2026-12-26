@@ -127,7 +127,8 @@ class Service:
             directory = self.projects.project_dir(key) / "collaboration"
             self.schedulers[key] = Scheduler(root, directory, self.projects.vault(row),
                                              launch_config=self._launch_config,
-                                             authorize=lambda agent, label: agent not in self.blocked,
+                                             authorize=lambda agent, label: (agent not in self.blocked
+                                                                             and self.projects.root(row) == root),
                                              on_event=lambda event: self._record_activity(key, event))
         return self.schedulers[key]
 
@@ -199,6 +200,7 @@ class Service:
 
     def _start(self, row, method, params):
         confirm(params)
+        self.projects.root(row)
         if not row["active"] or row["archived"]:
             raise ValueError("paused")
         if any(self._busy(r) for r in self._runs(row)):
@@ -236,6 +238,10 @@ class Service:
     def _control(self, row, params):
         action = params["action"]
         confirm(params)
+        # Allow stop/pause of an already-running job even if its source was
+        # disconnected. Never dispatch into a replacement at the same path.
+        if action not in {"stop", "pause"}:
+            self.projects.root(row)
         scheduler = self._scheduler(row)
         run = scheduler.get(params["run"])
         if action not in {"stop", "pause"}:
@@ -389,6 +395,8 @@ class Service:
             return self._start(row, method, params)
         if method == "control":
             return self._control(row, params)
+        if method in {"proposals", "proposal_preview", "integrate"}:
+            self.projects.root(row)
         if method == "proposals":
             return self._scheduler(row).preview(params["run"])
         if method == "proposal_preview":
