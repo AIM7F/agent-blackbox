@@ -1,7 +1,7 @@
 'use strict'
 
 // Opt-in Windows x64 acceptance for a newly extracted, independently verified ZIP.
-// node acceptance/portable_desktop.cjs --root "<D-drive folder>\Agent Blackbox" --sha256 <exe SHA-256> --tree-sha256 <tree SHA-256> [--soak-seconds 5400]
+// node acceptance/portable_desktop.cjs --root "<D-drive folder>\Agent Blackbox" --sha256 <exe SHA-256> --tree-sha256 <tree SHA-256> [--soak-seconds 5400 | --first-use]
 // The caller verifies the archive and its manifest before extraction. This check
 // verifies every app file before launches and after quitting. It writes only synthetic
 // projects, isolated test state and the portable app's own new UserData.
@@ -318,10 +318,17 @@ async function soak({ seconds, instance, read, projectId, project, data, initial
 
 async function exercise() {
   const { values } = parseArgs({
-    options: { root: { type: 'string' }, sha256: { type: 'string' }, 'tree-sha256': { type: 'string' }, 'soak-seconds': { type: 'string' } },
+    options: { root: { type: 'string' }, sha256: { type: 'string' }, 'tree-sha256': { type: 'string' }, 'soak-seconds': { type: 'string' },
+      'first-use': { type: 'boolean' } },
     allowPositionals: false, strict: true,
   })
   const requested = values['soak-seconds']
+  const firstUse = Boolean(values['first-use'])
+  requireCheck(!firstUse || requested === undefined, 'choose_one_exercise')
+  if (firstUse) {
+    report.format = 'agent-blackbox.first-use.v1'
+    report.substitutions = ['native folder selection', 'native Markdown selection']
+  }
   const seconds = requested === undefined ? 0 : Number(requested)
   requireCheck(requested === undefined || (/^[1-9]\d{1,3}$/.test(requested) && seconds >= 60 && seconds <= 7200),
     'soak_seconds_must_be_60_to_7200')
@@ -365,16 +372,23 @@ async function exercise() {
   const env = privateEnvironment(scratch, osEnv)
   const { _electron: electron } = require('playwright')
   const { expect } = require('@playwright/test')
-  const project = path.join(scratch, 'Example project')
-  fs.mkdirSync(project)
+  const trial = firstUse ? require('./first_use.cjs') : null
+  const fixture = trial?.firstUseSetup(scratch)
+  const project = firstUse ? fixture.project : path.join(scratch, 'Example project')
+  if (firstUse) {
+    requireCheck(inside(scratch, project), 'unexpected_project_location')
+    localDirectory(project)
+  } else fs.mkdirSync(project)
   const source = path.join(project, 'title.py')
   const other = path.join(project, 'notes.md')
   const initial = 'TITLE = "Original title"\n'
   const edited = 'TITLE = "Unwanted revision"\n'
   const kept = 'Keep this separate change.\n'
-  fs.writeFileSync(source, initial, { flag: 'wx' })
-  fs.writeFileSync(other, 'Project notes.\n', { flag: 'wx' })
-  fs.writeFileSync(path.join(project, '.env'), 'EXAMPLE=omit_me\n', { flag: 'wx' })
+  if (!firstUse) {
+    fs.writeFileSync(source, initial, { flag: 'wx' })
+    fs.writeFileSync(other, 'Project notes.\n', { flag: 'wx' })
+    fs.writeFileSync(path.join(project, '.env'), 'EXAMPLE=omit_me\n', { flag: 'wx' })
+  }
 
   let projectId, initialId, modifiedId, savedFiles, lastProbe
   const poll = fn => expect.poll(fn, { timeout: 25000, intervals: [200, 400, 800] })
@@ -431,7 +445,17 @@ async function exercise() {
       requireCheck(snapshot.blocked_agents.includes('claude') && snapshot.blocked_agents.includes('antigravity') &&
         snapshot.agents.length >= 4 && snapshot.agents.every(agent => !agent.available), 'nonempty_agent_environment')
 
-      if (!reopen) {
+      if (firstUse) {
+        requireCheck(snapshot.projects.length === (reopen ? 1 : 0), 'unexpected_first_use_scope')
+        const outcome = await trial.firstUseSession({
+          fixture, reopen, instance, page, id, click, read, state, snapshot, expect, requireCheck, mark, poll, report,
+        })
+        requireCheck(outcome?.projectId && outcome.initialId, 'missing_first_use_record')
+        if (reopen) requireCheck(outcome.projectId === projectId && outcome.initialId === initialId,
+          'different_first_use_record')
+        projectId = outcome.projectId
+        initialId = outcome.initialId
+      } else if (!reopen) {
         requireCheck(snapshot.projects.length === 0, 'nonempty_library')
         await expect(id('choose-project')).toBeVisible()
         await click('nav-settings')
