@@ -10,8 +10,8 @@ import time
 from typing import Iterator
 
 from .vault_paths import (
-    Excluded, TEMP_PREFIX, check_regular, decode_source, digest, identity, is_link,
-    read_regular, validate_path,
+    Excluded, TEMP_PREFIX, check_portable_tree, check_regular, decode_source, digest,
+    identity, is_link, read_regular, validate_path,
 )
 
 
@@ -99,7 +99,9 @@ class ProjectFiles:
     def target(self, relative: str) -> Path:
         self.verify()
         path = self.root
-        for part in validate_path(relative).split("/")[:-1]:
+        validate_path(relative)
+        check_portable_tree(self.root, relative)
+        for part in relative.split("/")[:-1]:
             path = path / part
             try:
                 if directory_identity(path)[0] != self.identity[0]:

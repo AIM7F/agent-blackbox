@@ -1,6 +1,7 @@
 """End-to-end storage and restore tests use disposable folders and real SQLite files."""
 
 from concurrent.futures import ThreadPoolExecutor
+import errno
 import hashlib
 import os
 from pathlib import Path
@@ -10,11 +11,12 @@ import subprocess
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zlib
 
-from blackbox.vault import Vault, validate_path
+from blackbox.vault import Vault, _SPACE_FLOOR, _SPACE_MARGIN, validate_path
 from blackbox.vault_io import ProjectFiles
 from blackbox.vault_paths import MAX_FILE_BYTES, TEMP_PREFIX
 
@@ -154,6 +156,10 @@ class ProjectTest(unittest.TestCase):
         self.write(".env.local", marker)
         self.write(".codex/auth.json", marker)
         self.write(".aws/config", marker)
+        self.write(".gemini/antigravity-cli/settings.json", marker)
+        self.write("copy/.antigravity/notes.json", marker)
+        self.write(".antigravity-cli/backups/request.md", marker)
+        self.write(".antigravity-server/agent.md", marker)
         self.write("notes.md", b'password="' + marker + b'"')
         self.write("utf16.md", ("password=" + marker.decode()).encode("utf-16"))
         self.write("opaque", b"\0" + marker)
@@ -189,6 +195,173 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(preview["after_hash"], sha(data))
         self.restore(initial)
         self.assertEqual(path.read_bytes(), data)
+
+    def test_copied_agent_logs_excluded_before_file_open(self):
+        names = (
+            "old/.claude.json", "profiles/history.jsonl", "session_index.jsonl",
+            "saved/rollout-2026-01-01-123.jsonl", "sessions/2026/01/02/unrecognized.jsonl",
+            "profiles/projects/example/11111111-1111-1111-1111-111111111111.jsonl",
+            "subagents/agent-ccf123.jsonl", "tmp/project/chats/copied.json",
+            "tmp/project/logs.json", "gemini-session-copy.json", "TRANSCRIPT.JSONL",
+            "agy-session-copy.json", "antigravity.jsonl",
+        )
+        for name in names:
+            self.write(name, b"not user-selected")
+        with patch("blackbox.vault.read_regular", side_effect=AssertionError("opened a private log")):
+            record = self.vault.capture()
+        self.assertEqual(record["files"], 0)
+        self.assertEqual(record["skipped_reasons"]["sensitive_path"], len(names))
+        for name in names:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.vault.apply_changes({name: b"replacement"}, {name: sha(b"not user-selected")})
+
+    def test_portable_history_and_browser_cache_are_private(self):
+        marker = self.write("copy/UserData/.agent-blackbox-owner", b"synthetic owner")
+        for child in ("Browser", "Library", "Logs", "Scratch", "CrashDumps"):
+            self.write(f"copy/UserData/{child}/nested/private.txt", b"copied portable profile")
+        with patch("blackbox.vault.read_regular", side_effect=AssertionError("opened portable data")):
+            snap = self.vault.capture()
+        self.assertEqual(self.vault.manifest(snap["id"]), {})
+        self.assertEqual(snap["skipped_reasons"]["sensitive_path"], 1)
+        self.assertEqual(self.vault.directories(snap["id"]), ["copy"])
+        with self.assertRaisesRegex(ValueError, "private_folder"):
+            Vault(marker.parent / "Browser/nested", self.base / "another-vault")
+        self.assertFalse((self.base / "another-vault").exists())
+        path = "copy/UserData/Library/new.txt"
+        with self.assertRaises(ValueError):
+            self.vault.apply_changes({path: b"not approved"}, {path: None})
+        self.assertFalse((self.root / path).exists())
+
+    def test_unmarked_userdata_is_ordinary_source_until_marked(self):
+        path = "src/UserData/Browser/model.ts"
+        self.write(path, b"export const version = 1")
+        snap = self.vault.capture()
+        self.assertEqual(set(self.vault.manifest(snap["id"])), {path})
+        self.write("src/UserData/.agent-blackbox-owner", b"synthetic owner")
+        self.write(path, b"now part of an application profile")
+        self.assertEqual(self.vault.diff(snap["id"]), [])
+        with self.assertRaises(ValueError):
+            self.vault.preview(snap["id"], path)
+        hidden = self.vault.capture()
+        self.assertEqual(self.vault.manifest(hidden["id"]), {})
+
+    def test_agent_record_signatures_keep_ordinary_project_data(self):
+        allowed = {
+            "datasets/events.jsonl": b'{"type":"user","name":"example"}\n{"type":"count","item":1}\n',
+            "sessions/feature.json": b'{"active":true,"message":"ok","role":"user"}',
+            "messages.json": b'{"messages":{"saved":"Saved successfully"}}',
+            "rollout-plan.json": b'{"payload":{"stage":"staging"}}',
+            "chats/schema.json": b'{"properties":{"role":{"type":"string"},"content":{"type":"string"}}}',
+        }
+        for name, content in allowed.items():
+            self.write(name, content)
+        marker = "unsolicited-dialogue-fixture"
+        records = (
+            '{"type":"session_meta","payload":{"cwd":"X","id":"$"}}',
+            '{"type":"event_msg","payload":{"type":"user_message","message":"$"}}\n{"type":"partial',
+            '{"type":"response_item","payload":{"type":"message","content":"$"}}',
+            '{"type":"thread.started","thread_id":"$"}',
+            '{"type":"item.completed","item":{"type":"agent_message","text":"$"}}',
+            '{"type":"user","cwd":"X","message":{"role":"user","content":"$"}}',
+            '{"display":"$","pastedContents":{},"timestamp":1234}',
+            '{"$set":{"sessionId":"$","projectHash":"local"}}',
+            '{"type":"gemini","content":[{"text":"$"}],"toolCalls":[]}',
+            '{"messages":[{"role":"assistant","content":"$"}]}',
+            '{"event":"agent","conversation_id":"local","content":"$"}',
+            r'{"\u0074ype":"event_msg","payload":{"message":"$"}}',
+        )
+        for index, body in enumerate(records):
+            extension = ("json", "jsonl", "txt")[index % 3]
+            text = body.replace("$", marker)
+            raw = text.encode(("utf-8", "utf-16", "utf-32")[index % 3])
+            self.write(f"{marker}-{index}.{extension}", raw)
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                self.vault.apply_changes({"proposal.jsonl": raw}, {"proposal.jsonl": None})
+        snap = self.vault.capture()
+        self.assertEqual(self.vault.manifest(snap["id"]), {n: sha(b) for n, b in allowed.items()})
+        self.assertEqual(snap["skipped_reasons"]["sensitive_content"], len(records))
+        self.assertIsNone(self.vault.capture())
+        db = self.db()
+        for (compressed,) in db.execute("SELECT compressed FROM blocks"):
+            self.assertNotIn(marker.encode(), zlib.decompress(compressed))
+        self.assertNotIn(marker, "\n".join(db.iterdump()))
+        # A file that becomes a transcript cannot be previewed or overwritten.
+        edited = self.write("messages.json", records[2].encode())
+        self.assertEqual(self.vault.diff(snap["id"]), [])
+        with self.assertRaises(ValueError):
+            self.vault.preview(snap["id"], "messages.json")
+        with self.assertRaises(ValueError):
+            self.vault.restore(snap["id"], ["messages.json"], {"messages.json": sha(edited.read_bytes())})
+        self.assertEqual(edited.read_bytes(), records[2].encode())
+
+    def test_low_storage_preserves_history_and_read_access(self):
+        original = self.write("task.py", b"before")
+        first = self.vault.capture()
+        original.write_bytes(b"after")
+        with patch("blackbox.vault.shutil.disk_usage", return_value=SimpleNamespace(free=0)):
+            with self.assertRaises(OSError) as error:
+                self.vault.capture()
+            self.assertEqual(error.exception.errno, errno.ENOSPC)
+            # Reads work on a reopened vault. Creating a new database waits.
+            second = Vault(self.root, self.store)
+            self.assertEqual(second.history(), [first])
+            self.assertEqual(second.diff(first["id"])[0]["before"], sha(b"after"))
+            self.assertEqual(second.preview(first["id"], "task.py")["after"], "before")
+            with self.assertRaises(OSError):
+                Vault(self.root, self.base / "no space")
+            self.assertFalse((self.base / "no space/vault.sqlite3").exists())
+        self.assertEqual(self.vault.capture()["changes"], 1)
+
+    def test_data_or_restore_volume_below_budget_changes_nothing(self):
+        original = self.write("task.py", b"before")
+        first = self.vault.capture()
+        original.write_bytes(b"after")
+        for limited in (self.store, self.root):
+            def disk(path):
+                return SimpleNamespace(free=100 if Path(path) == limited else 10**10)
+            with self.subTest(limited=limited.name), patch("blackbox.vault.shutil.disk_usage", disk):
+                with self.assertRaises(OSError) as error:
+                    self.restore(first)
+                self.assertEqual(error.exception.errno, errno.ENOSPC)
+                with self.assertRaises(OSError):
+                    self.vault.apply_changes({"result.py": b"new"}, {"result.py": None})
+            self.assertEqual(original.read_bytes(), b"after")
+            self.assertFalse((self.root / "result.py").exists())
+            self.assertFalse(self.vault.status()["pending_recovery"])
+            self.assertEqual(self.vault.history(), [first])
+
+    def test_capture_reserves_space_for_database_and_wal(self):
+        first = self.vault.capture()
+        self.write("a", b"short")
+        self.write("b", b"another file")
+        # Enough for one tiny block but insufficient once the second is priced.
+        free = _SPACE_FLOOR + _SPACE_MARGIN + 3000
+        with patch("blackbox.vault.shutil.disk_usage", return_value=SimpleNamespace(free=free)):
+            with self.assertRaises(OSError) as error:
+                self.vault.capture()
+            self.assertEqual(error.exception.errno, errno.ENOSPC)
+        self.assertEqual(self.vault.history(), [first])
+        self.assertEqual(self.db().execute("SELECT count(*) FROM blocks").fetchone()[0], 0)
+        self.assertEqual(self.vault.capture()["files"], 2)
+
+    def test_space_loss_after_write_rolls_back_even_below_reserve(self):
+        file = self.write("result", b"old")
+        self.vault.capture()
+        available = SimpleNamespace(free=10**10)
+        write = ProjectFiles.write
+
+        def run_out(*args, **kwargs):
+            write(*args, **kwargs)
+            available.free = 0
+
+        with patch("blackbox.vault.shutil.disk_usage", return_value=available), \
+                patch.object(ProjectFiles, "write", run_out):
+            with self.assertRaises(OSError) as error:
+                self.vault.apply_changes({"result": b"new"}, {"result": sha(b"old")})
+            self.assertEqual(error.exception.errno, errno.ENOSPC)
+        self.assertEqual(file.read_bytes(), b"old")
+        self.assertFalse(self.vault.status()["pending_recovery"])
+        self.assertEqual(self.vault.history()[0]["reason"], "before-merge")
 
     def test_scan_limit_failure_does_not_save_partial_state(self):
         self.write("simple.txt", b"before")
@@ -418,7 +591,8 @@ vault.apply_changes({'a': b'new', 'b': b'new'}, {'a': sys.argv[3], 'b': sys.argv
 
     def test_ungraceful_exit_recovers_on_reopen(self):
         self._crash_after_write()
-        recovered = Vault(self.root, self.store)
+        with patch("blackbox.vault.shutil.disk_usage", return_value=SimpleNamespace(free=0)):
+            recovered = Vault(self.root, self.store)
         self.assertFalse(recovered.status()["pending_recovery"])
         self.assertEqual((self.root / "a").read_bytes(), b"original")
         self.assertFalse(list(self.root.glob(TEMP_PREFIX + "*")))
@@ -453,6 +627,10 @@ vault.apply_changes({'a': b'new', 'b': b'new'}, {'a': sys.argv[3], 'b': sys.argv
         self.assertTrue(clean["git"]["available"])
         self.assertEqual(clean["git"]["head"], head)
         self.assertFalse(clean["git"]["dirty"])
+        self.write("unselected-copy.jsonl", b'{"type":"session_meta","payload":{"id":"not selected"}}')
+        hidden = self.vault.capture()
+        self.assertFalse(hidden["git"]["dirty"])
+        self.assertNotIn("unselected-copy", str(hidden["git"]))
         self.write("task.py", b"print(3)\n")
         modified = self.vault.capture()
         self.assertIn({"status": " M", "path": "task.py"}, modified["git"]["changes"])

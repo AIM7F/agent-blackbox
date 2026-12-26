@@ -14,6 +14,8 @@ The vault preserves exact source bytes, including line endings and a byte-order 
 | 256 MiB of source and 50,000 visited entries per scan | Exceeding a project limit aborts the capture. The preceding snapshot remains valid. |
 | Dependency, build and private directories | Common caches, `node_modules`, `.git`, provider settings, credential stores and similar folders are excluded before reading their contents. |
 | Credential detections | Known sensitive paths are excluded. A text file with a recognized embedded secret is skipped in full to avoid restoring modified or incomplete bytes. |
+| Agent transcripts inside a project | Known session paths and provider folders such as `.gemini` and `.antigravity` are skipped before opening. Recognizable Codex, Claude Code, Gemini and Antigravity message records are excluded from snapshots and collaboration even when copied or renamed. Ordinary JSON and JSONL remain eligible. |
+| Portable application history | A UserData folder with the portable edition's owner marker is excluded in full, including browser caches, logs, scratch files and history. Selecting one of its subfolders directly is also blocked. Unmarked source folders called UserData remain eligible. |
 | Binary files, archives, unknown text encodings and log files | These files fall outside source history. Explicitly linked agent records use a separate permission and parser. |
 | Links | Symlinks, Windows junctions and other reparse points, multi-link files and devices are excluded. |
 | Restore previews | Each side shows up to 131,072 characters. The preview flags clipping. The vault verifies and restores the full eligible bytes. |
@@ -34,7 +36,7 @@ src/experimental/*
 
 A name without a slash matches that name at any depth. A leading slash or a path with slashes is relative to the root. Matching ignores case. The `*` wildcard can span slashes in a path pattern. A matching directory excludes its entire subtree. `#` begins a comment line. Negation is unsupported. Invalid or unreadable rules stop the scan rather than risk collecting private files. The file is limited to 64 KiB and 256 rules. Git ignore files control Git, independently of these exclusions.
 
-New exclusions affect future captures and writes. Earlier snapshots are retained locally. If a path fell outside the chosen snapshot's coverage, a later comparison treats its earlier contents as unknown and omits automatic deletion.
+New exclusions affect future captures and writes. Earlier snapshots are retained locally. If a path fell outside the chosen snapshot's coverage, a later comparison treats its earlier contents as unknown and omits automatic deletion. Transcript detection is heuristic. Exclude custom logs and unusual formats explicitly. An authorized session goes through a separate reader, which can extract selected events without admitting the raw log to source history.
 
 ## Review and recovery
 
@@ -47,6 +49,12 @@ The application verifies current hashes again before applying a change. If anoth
 If the app stops during a confirmed write, opening the vault replays the committed undo record. Files still equal to the planned replacement return to the backed-up version. Files already equal to their backup need no action. A different edit, a link, or a changed exclusion policy can leave the operation pending. Blackbox preserves the backup and blocks further writes to that vault. Save any later edits independently, compare with the safety snapshot and resolve the affected versions. Reopening the application retries recovery.
 
 File history covers source content. Native sessions, unsaved editor buffers, owner information, ACLs, alternate data streams and discarded build products require separate recovery. Keep independent backups for disk loss or corruption.
+
+### Low disk space
+
+New captures and confirmed writes aim to leave 512 MiB free on each volume they modify, plus a 4 MiB margin and the estimated cost of the operation. A capture checks the library volume. A restore or merge also checks the project volume before touching files. Estimates account for SQLite journaling and staging a file before replacement. No placeholder file is created. A competing application can still consume space between checks.
+
+If saving pauses, check the free space on the library and project drives, then retry the save or resume protection. The reserve does not prevent reading existing snapshots or trying to undo an interrupted operation. Actual disk exhaustion can still prevent recovery. Preserve the library and free space before reopening it. No history is automatically discarded.
 
 ## Implementation and limits
 

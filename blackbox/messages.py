@@ -1,12 +1,18 @@
 """Only known, actionable text crosses the service boundary. No raw provider exceptions."""
 from __future__ import annotations
 
+import errno
 import sqlite3
 
 
 MESSAGES = {
+    "storage_low": ("历史记录所在磁盘可用空间不足 1 GiB，可能无法保存新版本。请先释放空间。", "The history drive has less than 1 GiB free. Free up space before the next save."),
+    "storage_full": ("空间不足，已暂停写入。请释放空间或选择其他磁盘，已有记录仍会保留。", "Free up space or use another drive. Writes have paused and saved history is retained."),
+    "route_unavailable": ("未能核对指定连接，本次没有启动代理。请检查连接后再试。", "The required connection could not be verified. This agent was not started."),
+    "unsupported_session": ("此代理暂不支持关联或恢复原生会话。可使用工程摘要继续工作。", "Use a project brief with this agent. Native transcript linking and resume are not available."),
     "agent_blocked": ("此代理的启动权限已关闭。仍可使用本地记录和导出。", "This agent is disabled. Local history and export remain available."),
     "invalid_directory": ("请选择可用的本机文件夹。", "Choose an existing folder on this computer."),
+    "private_folder": ("这里可能存放账号、密钥或内部记录。请改选工程源文件夹。", "This folder may contain credentials or private logs. Select the source project instead."),
     "linked_folder": ("请直接选择原始文件夹，避开链接和挂载点。", "Select the original folder, outside links and junctions."),
     "broad_folder": ("请选择具体的工程文件夹。磁盘根目录和个人目录范围过大。", "Choose the project folder itself, below your home or drive root."),
     "overlap": ("工程、账号目录和保护库需要分开存放。请选择其他文件夹。", "Choose a folder separate from the archive and account directories."),
@@ -49,6 +55,9 @@ def message(key: str, language: str) -> str:
 
 
 def code_for(error: Exception, method="") -> str:
+    if (getattr(error, "errno", None) == errno.ENOSPC
+            or getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL):
+        return "storage_full"
     detail = str(error)
     if detail in MESSAGES:
         return detail

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import os
 from pathlib import Path
 import re
@@ -78,7 +79,8 @@ def git_stamp(root: Path) -> dict:
         return {"available": False, "reason": "unsupported_repository"}
 
 
-def git_status(root: Path, data: Path, rules: IgnoreRules, facts: dict) -> dict:
+def git_status(root: Path, data: Path, rules: IgnoreRules, facts: dict,
+               blocked: Callable[[str], bool]) -> dict:
     """Use a disposable Git directory so an untrusted checkout cannot run commands.
 
     Reference the real index read-only. Git status may differ from a user's CLI
@@ -128,6 +130,8 @@ def git_status(root: Path, data: Path, rules: IgnoreRules, facts: dict) -> dict:
             try:
                 path = rules.check(line[3:].decode("utf-8").rstrip("/"))
             except (UnicodeError, Excluded):
+                continue
+            if blocked(path):
                 continue
             total += 1
             if len(changes) < 40:

@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import errno
 import json
 import os
 from pathlib import Path
@@ -27,15 +28,20 @@ from .vault_git import git_stamp, git_status
 from .vault_io import ProjectFiles, directory_identity, writer_lock
 from .vault_paths import (
     MAX_ENTRIES, MAX_FILE_BYTES, MAX_PROJECT_BYTES, TEMP_PREFIX, Excluded,
-    IgnoreRules, check_regular, decode_source, digest, is_link, path_key,
+    IgnoreRules, check_project_root, check_regular, decode_source, digest, is_link, path_key,
     read_regular, stamp, validate_content, validate_path,
 )
 
 
-__all__ = ["Vault", "validate_path", "validate_content"]
+__all__ = ["Vault", "validate_path", "validate_content", "available_space"]
 
 _HASH = re.compile(r"[a-f0-9]{64}")
 _PREVIEW_CHARS = 128 * 1024
+# Change this namespace whenever admission rules change. Old cache entries must
+# not let an unchanged file skip a new privacy check. Omitted names stay hashed.
+_CACHE_POLICY = b"source-policy-4\0"
+_SPACE_FLOOR = 512 * 1024 * 1024
+_SPACE_MARGIN = 4 * 1024 * 1024
 _ROOTS: WeakValueDictionary = WeakValueDictionary()
 _ROOTS_LOCK = threading.Lock()
 _SCHEMA = """
@@ -69,6 +75,36 @@ CREATE TABLE IF NOT EXISTS recovery (
 
 def _pack(value: object) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
+
+
+def available_space(directory: Path, required: int = 0) -> int:
+    """Keep headroom on the actual target volume. No reservation is written to disk."""
+    remaining = shutil.disk_usage(directory).free - _SPACE_FLOOR - _SPACE_MARGIN
+    if remaining < required:
+        raise OSError(errno.ENOSPC, "storage_full")
+    return remaining
+
+
+class _CaptureBudget:
+    """Conservative WAL plus checkpoint estimate, with periodic live free-space checks."""
+
+    def __init__(self, directory: Path):
+        self.directory = directory
+        self.available = available_space(directory)
+        self.estimate = 0
+        self.next_check = _SPACE_MARGIN
+
+    def reserve(self, size: int) -> None:
+        self.estimate += size
+        if self.estimate * 2 > self.available:
+            raise OSError(errno.ENOSPC, "storage_full")
+        if self.estimate >= self.next_check:
+            self.verify()
+            self.next_check = self.estimate + _SPACE_MARGIN
+
+    def verify(self) -> None:
+        # Pending pages may have reached the WAL. Leave room for the checkpoint.
+        available_space(self.directory, self.estimate)
 
 
 def _utc() -> str:
@@ -198,9 +234,9 @@ def _candidates(root: Path, rules: IgnoreRules, result: _Scan) -> Iterator[tuple
 
 
 def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
-          *, save: bool, force: bool) -> _Scan:
+          *, budget: _CaptureBudget | None, force: bool) -> _Scan:
     cache = {}
-    if save:
+    if budget:
         cache = {p: (s, key, mode, skip, at) for p, s, key, mode, skip, at in db.execute(
             "SELECT path,stamp,digest,mode,exclusion,verified_at FROM cache")}
     now = int(time.time())
@@ -210,14 +246,14 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
 
     def consume() -> None:
         nonlocal queued_bytes
-        relative, prior, size, job = pending.popleft()
+        relative, cache_key, prior, size, job = pending.popleft()
         queued_bytes -= size
         try:
             raw, info = job.result()
         except Excluded as exc:
             result.skip(relative, exc.reason)
-            if save:
-                db.execute("DELETE FROM cache WHERE path=?", (relative,))
+            if budget:
+                db.execute("DELETE FROM cache WHERE path=?", (cache_key,))
             return
         mode = info.st_mode & 0o777
         key, exclusion = digest(raw), None
@@ -230,17 +266,21 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
             result.skip(relative, exclusion)
         else:
             result.add(relative, key, mode, info.st_size)
-        if save:
+        if budget:
+            budget.reserve(768)  # scan cache and index entry
             if key and not db.execute("SELECT 1 FROM blocks WHERE digest=?", (key,)).fetchone():
-                db.execute("INSERT INTO blocks VALUES(?,?,?)", (key, len(raw), zlib.compress(raw, 3)))
+                block = zlib.compress(raw, 3)
+                budget.reserve(len(block) + 512)
+                db.execute("INSERT INTO blocks VALUES(?,?,?)", (key, len(raw), block))
             db.execute("INSERT OR REPLACE INTO cache VALUES(?,?,?,?,?,?)",
-                       (relative, stamp(info), key, mode, exclusion, now))
+                       (cache_key, stamp(info), key, mode, exclusion, now))
 
     # Cold Windows opens can block for milliseconds. Keep a small amount of I/O
     # in flight while one owner validates content and writes the transaction.
     with ThreadPoolExecutor(max_workers=6, thread_name_prefix="source-read") as pool:
         for relative, path, info in _candidates(root, rules, result):
-            prior = cache.pop(relative, None)
+            cache_key = digest(_CACHE_POLICY + relative.encode())
+            prior = cache.pop(cache_key, None)
             # NTFS creation time can survive an in-place edit. Stagger byte
             # rechecks even when size and modification time were preserved.
             ttl = 120 + zlib.crc32(relative.encode()) % 120
@@ -253,11 +293,12 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
                 continue
             while pending and (len(pending) >= 12 or queued_bytes + info.st_size > 8 * 1024 * 1024):
                 consume()
-            pending.append((relative, prior, info.st_size, pool.submit(read_regular, path)))
+            pending.append((relative, cache_key, prior, info.st_size, pool.submit(read_regular, path)))
             queued_bytes += info.st_size
         while pending:
             consume()
-    if save:
+    if budget:
+        budget.reserve(256 * len(cache))
         db.executemany("DELETE FROM cache WHERE path=?", ((p,) for p in cache))
     if IgnoreRules(root).fingerprint != rules.fingerprint:
         raise ValueError("The project exclusion rules changed. Retry the operation.")
@@ -271,6 +312,7 @@ class Vault:
         root, data = Path(root).absolute(), Path(data).absolute()
         directory_identity(root)
         self.root = root.resolve(strict=True)
+        check_project_root(self.root)
         self.data = data.resolve()
         if self.root.is_relative_to(self.data) or self.data.is_relative_to(self.root):
             raise ValueError("Keep Blackbox storage separate from the protected project.")
@@ -284,6 +326,8 @@ class Vault:
         with _ROOTS_LOCK:
             self._root_lock = _ROOTS.setdefault(self._files.identity, threading.RLock())
         self._database = self.data / "vault.sqlite3"
+        if not self._database.exists():
+            available_space(self.data)
         with self._open(write=True, setup=True) as db:
             self._recover(db)
 
@@ -336,8 +380,9 @@ class Vault:
             return self._capture(db, reason, force)
 
     def _capture(self, db: sqlite3.Connection, reason: str, force: bool) -> dict | None:
+        budget = _CaptureBudget(self.data)
         rules = IgnoreRules(self.root)
-        current = _scan(self.root, db, rules, save=True, force=force)
+        current = _scan(self.root, db, rules, budget=budget, force=force)
         self._files.verify()
         previous = _versions(db)
         changed = sorted(path for path in current.files.keys() | previous.keys()
@@ -350,24 +395,31 @@ class Vault:
         structure = digest((dirs + omissions).encode())
         signature = _pack([git, structure, rules.fingerprint, current.skipped])
         if not force and not changed and _metadata(db, "scan") == signature:
+            if budget.estimate:
+                budget.verify()
             return None
         metadata = {
             "id": uuid.uuid4().hex, "at": _utc(), "reason": redact(reason)[:80],
             "files": len(current.files), "changes": len(changed), "paths": changed[:40],
             "paths_omitted": max(len(changed) - 40, 0), "bytes": current.size,
             "directories": len(current.directories), "skipped": sum(current.skipped.values()),
-            "skipped_reasons": dict(current.skipped), "git": git_status(self.root, self.data, rules, git),
+            "skipped_reasons": dict(current.skipped),
+            "git": git_status(self.root, self.data, rules, git, current.blocked),
         }
+        detail = _pack(metadata)
+        budget.reserve(len(detail.encode()) + sum(768 + len(p.encode()) * 2 for p in changed))
         seq = db.execute("INSERT INTO snapshots(id,detail) VALUES(?,?)",
-                         (metadata["id"], _pack(metadata))).lastrowid
+                         (metadata["id"], detail)).lastrowid
         latest = db.execute("SELECT fingerprint FROM coverage ORDER BY start DESC LIMIT 1").fetchone()
         if not latest or latest[0] != structure:
+            budget.reserve(len(dirs.encode()) + len(omissions))
             db.execute("INSERT INTO coverage VALUES(?,?,?,?)", (seq, structure, dirs, omissions))
         db.executemany("UPDATE versions SET end=? WHERE path=? AND end IS NULL",
                        ((seq, path) for path in changed if path in previous))
         db.executemany("INSERT INTO versions(path,start,digest,mode) VALUES(?,?,?,?)",
                        ((path, seq, *current.files[path]) for path in changed if path in current.files))
         db.execute("INSERT OR REPLACE INTO metadata VALUES('scan',?)", (signature,))
+        budget.verify()
         return metadata
 
     def history(self, limit: int = 100, offset: int = 0) -> list[dict]:
@@ -418,7 +470,7 @@ class Vault:
             target = _versions(db, snapshot_id)
             _, omitted = _coverage(db, snapshot_id)
             rules = IgnoreRules(self.root)
-            current = _scan(self.root, db, rules, save=False, force=True)
+            current = _scan(self.root, db, rules, budget=None, force=True)
             result = []
             for path in sorted(current.files.keys() | target.keys()):
                 if path not in current.files and (rules.excludes(path) or current.blocked(path)):
@@ -528,8 +580,13 @@ class Vault:
             })
         if not operations:
             raise ValueError("No changes remain to apply.")
-        if shutil.disk_usage(self.root).free < write_size + 1024 * 1024:
-            raise OSError("Free disk space is too low to apply this change safely.")
+        # One previous file may need sibling staging during rollback. A merge
+        # also needs space to record the new proposal on the library volume.
+        target_space = write_size + MAX_FILE_BYTES
+        library_space = 2 * sum(map(len, new_content.values()))
+        shared = self._files.identity[0] == self._data_identity[0]
+        available_space(self.root, target_space)
+        available_space(self.data, library_space + (target_space if shared else 0))
         with db:
             backup = self._capture(db, "before-" + reason, True)
             originals = _versions(db)
@@ -540,15 +597,27 @@ class Vault:
                     _content(db, op["before"])  # Verify old, possibly deduplicated bytes.
             log = {"backup": backup["id"], "items": operations, "ignore": rules.fingerprint,
                    "created_dirs": sorted(missing_dirs, key=lambda d: (d.count("/"), d), reverse=True)}
-            db.execute("INSERT INTO recovery VALUES(1,?)", (_pack(log),))
+            journal = _pack(log)
+            available_space(self.data, 2 * len(journal.encode()) + library_space + (target_space if shared else 0))
+            db.execute("INSERT INTO recovery VALUES(1,?)", (journal,))
 
         try:
-            for op in operations:
+            # The safety snapshot may have consumed some of the target volume.
+            # Recheck before publishing. Recovery never waits for the reserve.
+            available_space(self.data, library_space + (target_space if shared else 0))
+            checked = 0
+            for index, op in enumerate(operations):
                 key = op["after"]
                 raw = None if key is None else (new_content[key] if key in new_content else _content(db, key))
+                if index % 128 == 0 or checked >= _SPACE_MARGIN:
+                    available_space(self.root, target_space)
+                    checked = 0
                 if IgnoreRules(self.root).fingerprint != rules.fingerprint:
                     raise ValueError("Exclusions changed during the file operation.")
                 self._files.write(op["path"], raw, op["before"], op["new_mode"], op["nonce"])
+                if raw is not None:
+                    target_space -= len(raw)
+                    checked += len(raw)
             with db:
                 after = self._capture(db, reason, True)
                 verified = _versions(db)

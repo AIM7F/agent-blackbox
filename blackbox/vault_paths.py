@@ -24,8 +24,9 @@ TEMP_PREFIX = ".agent-blackbox-write-"
 # own staging files, even if a project ignore file requests their inclusion.
 _EXCLUDED = frozenset({
     ".git", ".hg", ".svn", ".bzr", ".idea", ".vscode", ".vs", ".history",
-    ".agent-blackbox", ".blackbox", ".blackboxignore", ".codex", ".claude",
-    ".gemini", ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker",
+    ".agent-blackbox", ".agent-blackbox-owner", ".blackbox", ".blackboxignore", ".codex", ".claude",
+    ".gemini", ".antigravity", ".antigravity-cli", ".antigravity-server",
+    ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker",
     ".terraform", "node_modules", "bower_components", ".pnpm-store", ".npm",
     ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".tox",
     ".ruff_cache", ".gradle", ".next", ".nuxt", ".cache", ".turbo",
@@ -47,6 +48,80 @@ _WINDOWS_RESERVED = re.compile(
 _UNSAFE_CHARACTERS = re.compile(r'[\\:*?"<>|\x00-\x1f\x7f\ud800-\udfff]')
 _SHORT_ALIAS = re.compile(r"^[^.]{1,6}~[0-9]+(?:\.|$)", re.IGNORECASE)
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f]")
+
+# A project can contain a copied profile or transcript outside the provider's
+# usual hidden folder. Only the separate, explicitly selected log reader may
+# import conversation records. Ordinary JSON and JSONL remain eligible.
+_PRIVATE_LOG_NAMES = frozenset({
+    ".claude.json", "google_accounts.json", "history.jsonl", "session_index.jsonl",
+    "sessions-index.json", "transcript.jsonl", "transcript.json", "session.jsonl",
+    "codex.jsonl", "claude.jsonl", "gemini.jsonl", "antigravity.jsonl", "agy.jsonl",
+})
+_SESSION_NAME = re.compile(
+    r"rollout-[^/]+\.jsonl$|(?:session-\d{4}-\d\d-\d\d[^/]*|"
+    r"(?:codex|claude(?:-code)?|gemini(?:-cli)?|antigravity|agy)[-_.](?:sessions?|transcripts?|history|chat)"
+    r"(?:[-_.][^/]*)?)\.jsonl?$"
+)
+_SESSION_PATH = re.compile(
+    r"(?:^|/)(?:projects/[^/]+/[a-f0-9-]{36}\.jsonl|"
+    r"subagents/agent-[a-z0-9-]+\.jsonl|"
+    r"(?:archived_sessions|sessions/\d{4}/\d\d/\d\d)/[^/]+\.jsonl|"
+    r"tmp/[^/]+/(?:chats/[^/]+\.jsonl?|logs\.json))$"
+)
+_JSON_ASCII = re.compile(r"\\u00([0-7][0-9a-fA-F])")
+_RECORD_FIELDS = re.compile(
+    r'"(type|role|event)"\s*:\s*"([A-Za-z._]{1,40})"|'
+    r'"(payload|thread_id|item|sessionId|projectHash|messages|message|content|toolCalls|conversation_id|'
+    r'displayContent|pastedContents|display|timestamp|cwd|parentUuid|isSidechain)"\s*:'
+)
+
+
+def _agent_log_path(relative: str) -> bool:
+    if not relative.casefold().endswith((".jsonl", ".json")):
+        return False
+    path = unicodedata.normalize("NFKC", relative).casefold()
+    name = path.rsplit("/", 1)[-1]
+    return bool(name in _PRIVATE_LOG_NAMES or _SESSION_NAME.fullmatch(name) or _SESSION_PATH.search(path))
+
+
+def _agent_records(text: str) -> bool:
+    """Look for known field combinations without deserializing untrusted JSON.
+
+    JSONL may have a torn last record. Match intact signatures anywhere in the
+    file, including escaped keys, without expanding large arrays into objects.
+    """
+    if not text.lstrip().startswith(("{", "[")):
+        return False
+    if "\\u00" in text:
+        text = _JSON_ASCII.sub(lambda m: chr(int(m[1], 16)), text)
+    fields, types, roles = set(), set(), set()
+    for item in _RECORD_FIELDS.finditer(text):
+        if item[1] == "type":
+            if item[2] in {"session_meta", "turn_context", "event_msg", "response_item",
+                           "thread.started", "item.started", "item.completed",
+                           "message", "assistant", "user", "gemini"}:
+                types.add(item[2])
+        elif item[1] == "role":
+            if item[2] in {"assistant", "user"}:
+                roles.add(item[2])
+        elif item[1] == "event":
+            if item[2] in {"init", "agent", "result"}:
+                fields.add("provider_event")
+        else:
+            fields.add(item[3])
+    return bool(
+        ("payload" in fields and types & {"session_meta", "turn_context", "event_msg", "response_item"})
+        or ("thread_id" in fields and "thread.started" in types)
+        or ("item" in fields and types & {"item.started", "item.completed"})
+        or {"projectHash", "sessionId"} <= fields
+        or {"conversation_id", "provider_event"} <= fields
+        or {"display", "pastedContents", "timestamp"} <= fields
+        or ("gemini" in types and fields & {"content", "toolCalls", "displayContent"})
+        or (types & {"assistant", "user"} and "message" in fields
+            and fields & {"content", "cwd", "sessionId", "isSidechain", "parentUuid"})
+        or (roles and "content" in fields and
+            ("messages" in fields or "message" in types or len(roles) == 2))
+    )
 
 
 class Excluded(ValueError):
@@ -75,7 +150,7 @@ def validate_path(relative: str) -> str:
             raise Excluded("unsafe_path")
         if part.casefold() in _EXCLUDED or part.casefold().startswith(TEMP_PREFIX):
             raise Excluded("excluded")
-    if any(is_sensitive_path(part) for part in parts) or contains_secret(relative):
+    if _agent_log_path(relative) or any(is_sensitive_path(part) for part in parts) or contains_secret(relative):
         raise Excluded("sensitive_path")
     if Path(parts[-1]).suffix.casefold() in _OPAQUE:
         raise Excluded("opaque")
@@ -98,7 +173,7 @@ def decode_source(data: bytes) -> str:
         raise Excluded("unknown_encoding") from None
     if _CONTROL.search(text):
         raise Excluded("opaque")
-    if contains_secret(text):
+    if _agent_records(text) or contains_secret(text):
         raise Excluded("sensitive_content")
     return text
 
@@ -118,6 +193,46 @@ def is_link(st: os.stat_result) -> bool:
     """Every Windows reparse point is out of scope, not just symbolic links."""
     return (stat.S_ISLNK(st.st_mode)
             or bool(getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT))
+
+
+def _portable_data(directory: Path) -> bool:
+    """Check marker presence only. Never open the owner proof or any cache files."""
+    if directory.name.casefold() != "userdata":
+        return False
+    try:
+        (directory / ".agent-blackbox-owner").lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True  # inaccessible or ambiguous marker
+    return True
+
+
+def check_project_root(root: Path) -> None:
+    """The selected root itself may be inside another portable copy's browser cache."""
+    if any(_portable_data(p) for p in (root, *root.parents)):
+        raise ValueError("private_folder")
+
+
+def check_portable_tree(root: Path, relative: str) -> None:
+    """Check only UserData ancestors, refusing to probe through a linked parent."""
+    if "userdata" not in relative.casefold():
+        return
+    parts = relative.split("/")
+    last = max((i for i, name in enumerate(parts) if name.casefold() == "userdata"), default=-1)
+    directory = root
+    for part in parts[:last + 1]:
+        directory /= part
+        try:
+            info = directory.lstat()
+        except FileNotFoundError:
+            return
+        if is_link(info):
+            raise Excluded("link_or_special")
+        if not stat.S_ISDIR(info.st_mode):
+            return
+        if _portable_data(directory):
+            raise Excluded("sensitive_path")
 
 
 def check_regular(st: os.stat_result) -> None:
@@ -159,6 +274,8 @@ class IgnoreRules:
     """Root-level .blackboxignore, additive only. A broken policy aborts the scan."""
 
     def __init__(self, root: Path):
+        check_project_root(root)
+        self.root = root
         try:
             raw, _ = read_regular(root / ".blackboxignore", MAX_IGNORE_BYTES)
         except FileNotFoundError:
@@ -195,4 +312,5 @@ class IgnoreRules:
         validate_path(relative)
         if self.excludes(relative):
             raise Excluded("ignored")
+        check_portable_tree(self.root, relative)
         return relative
