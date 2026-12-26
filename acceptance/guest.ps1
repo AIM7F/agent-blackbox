@@ -99,6 +99,11 @@ try {
     if ($SessionZero) { $files += 'guest_records.py' }
     $units = $null -ne $meta.PSObject.Properties['unit.zip']
     if ($units) { $files += @('guest_tests.py','unit.zip') }
+    $relaunch = $null -ne $meta.PSObject.Properties['guest_relaunch.py']
+    if ($relaunch) {
+        if (!$SessionZero -or $units) { throw 'Invalid application trial' }
+        $files += 'guest_relaunch.py'
+    }
     foreach ($name in $files) {
         $file = Join-Path $root $name
         Copy-Item -LiteralPath (Join-Path $inputDir $name) -Destination $file
@@ -172,6 +177,17 @@ try {
         $reopenArgs = '-I -B -u C:\BlackboxExercise\guest_records.py --runtime "' + $runtime + '" --report C:\ABXResult\reopen.json'
         $report.details.reopen_exit = Invoke-TestProcess $runtime $reopenArgs 60
         Assert-Guest 'reopened_records' ($report.details.reopen_exit -eq 0 -and (Test-Path -LiteralPath "$outputDir\reopen.json" -PathType Leaf))
+        if ($relaunch) {
+            Write-GuestStage 'application-restart'
+            $report.details.application_trial = $true
+            Assert-Guest 'application_isolated' ($SessionZero -and (Test-GuestOffline) -and
+                $report.checks['offline_core'] -and $report.checks['history_retained'] -and
+                @(Get-Process -Name 'Agent Blackbox' -ErrorAction SilentlyContinue).Count -eq 0)
+            $relaunchArgs = '-I -B -u C:\BlackboxExercise\guest_relaunch.py --runtime "' + $runtime + '" --report C:\ABXResult\relaunch.json'
+            $report.details.relaunch_exit = Invoke-TestProcess $runtime $relaunchArgs 205
+            Assert-Guest 'application_restart' ($report.details.relaunch_exit -eq 0 -and
+                (Test-Path -LiteralPath "$outputDir\relaunch.json" -PathType Leaf))
+        }
     } else {
         Write-GuestStage 'portable-extract'
         Expand-Archive -LiteralPath "$root\portable.zip" -DestinationPath $root -ErrorAction Stop

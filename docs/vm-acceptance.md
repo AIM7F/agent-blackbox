@@ -103,6 +103,19 @@ Get-FileHash -Algorithm SHA256 -LiteralPath 'E:\Agent-Blackbox-0.1.0-x64-Setup.e
 
 需要重复自动化验收时，只在该虚拟机的本地磁盘使用独立、离线准备的 Python 3.13 和匹配版本的验收目录。详见[验收工具说明](acceptance.md)。二进制验收应指定安装目录内的嵌入式解释器。默认不运行任何真实账号的代理任务。
 
+### 单独验证安装版意外退出
+
+这项测试只能由控制器在新建、禁网的 Windows Sandbox 内执行。只使用会话 0，不同时加单测参数。每次使用新的实验目录。
+
+```powershell
+python -I -B acceptance/windows_sandbox.py --offline-sandbox --session-zero --application-restart --work 'D:\BlackboxQA\restart-001' --timeout 635
+python -I -B acceptance/verify_relaunch.py --package-report 'D:\BlackboxQA\package.json' 'D:\BlackboxQA\restart-001\report.json'
+```
+
+输入包报告由同一构建的 `acceptance/check_package.py --portable` 生成。先核验安装、卸载、重装和两个已知版本。访客检查系统身份、虚拟机、网络适配器、默认路由、启动标记和安装版摘要。只有自己新开的第一份应用已实际保存第三个版本时，才允许通过创建时持有的句柄结束这个进程。重开后核对异常标记、原有决定、第四版自动保存、四版解压内容和数据库完整性。第二份应用随该访客销毁。不按名称结束任何宿主或访客进程。
+
+The optional application restart trial uses an isolated, offline Session 0 guest. It interrupts one child by its original process handle after a confirmed background save. It checks app state and saved bytes after relaunch. This does not test the interactive desktop, operating system restart or loss of power.
+
 ## 4. 证据、退出和恢复
 
 逐项记录安装包 SHA-256、版本、访客系统版本、虚拟机隔离方式、前后启动时间、操作时间、观察结果、失败原因和报告文件摘要。每一项只能选择“通过”“失败”或“未验证”。公开前移除设备名、用户名、绝对路径、账号信息和任何真实工程内容。保留原始证据于受控实验环境。

@@ -24,7 +24,7 @@ RELEASE = HERE.parent / "release"
 WSB = Path(os.getenv("LOCALAPPDATA", "")) / "Microsoft/WindowsApps/wsb.exe"
 STAGES = frozenset(("preflight", "integrity", "install", "offline-service", "unit-suite", "seed-history",
                     "installed-ui", "uninstall", "reinstall", "reopen-history", "portable-extract",
-                    "portable-ui", "finished"))
+                    "portable-ui", "application-restart", "finished"))
 CORE_CHECKS = frozenset(("fresh_fixture", "empty_library", "fresh_library_launch_policy", "protect_and_capture",
                          "bad_edit_preview", "selective_restore", "pre_restore_backup", "local_handoff_import",
                          "automatic_capture", "interrupt_owned_service", "restart_and_recover",
@@ -135,7 +135,7 @@ def unit_helper():
     return module
 
 
-def stage(work, nonce, include_units=False, include_git=False):
+def stage(work, nonce, include_units=False, include_git=False, restart=False):
     if not work.is_absolute() or work.drive.startswith("\\") or ".." in work.parts:
         raise ValueError("Use a new local folder.")
     for parent in work.parents:
@@ -154,6 +154,8 @@ def stage(work, nonce, include_units=False, include_git=False):
         **{name: HERE / name for name in ("guest.ps1", "guest_ui.ps1", "guest_offline.py", "guest_records.py",
                                          "guest_payload.py")},
     }
+    if restart:
+        names["guest_relaunch.py"] = HERE / "guest_relaunch.py"
     evidence = {}
     for name, source in names.items():
         expected = digest(source)
@@ -249,6 +251,8 @@ def unit_summary(units, expected):
 
 def collect_subreports(proof, outgoing, nonce):
     """Keep the offline service and unit evidence even if a later UI phase times out."""
+    if "guest_relaunch.py" in proof.get("artifacts", {}):
+        proof["relaunch"] = read_receipt(outgoing / "relaunch.json", nonce)
     core = read_receipt(outgoing / "offline.json", nonce)
     proof["offline_service"] = core
     proof["core_result"] = "INCOMPLETE"
@@ -278,14 +282,16 @@ def overall_result(proof, lifecycle_ok):
 
 
 def exercise(work, seconds, session_zero=False, include_units=False, active_desktop=False,
-             include_git=False):
+             include_git=False, restart=False):
+    if restart and (not session_zero or include_units):
+        raise ValueError("Application restart is a separate, Session 0 only trial.")
     if include_git and not (session_zero and include_units):
         raise ValueError("The optional Git fixture requires --unit and --session-zero.")
     if session_zero and active_desktop:
         raise ValueError("Choose a single guest identity.")
     nonce = uuid.uuid4().hex
     guest_id = str(uuid.uuid4())
-    incoming, outgoing, hashes = stage(work, nonce, include_units, include_git)
+    incoming, outgoing, hashes = stage(work, nonce, include_units, include_git, restart)
     config = configuration(incoming, outgoing, nonce)
     if session_zero or active_desktop:
         xml = ET.fromstring(config)
@@ -360,6 +366,8 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
                     and isinstance(checks, dict) and checks.get("offline_at_start") is True
                     and checks.get("offline_at_end") is True and checks.get("offline_core") is True
                     and (not include_units or checks.get("unit_suite") is True)
+                    and (not restart or (checks.get("application_restart") is True
+                                         and (proof.get("relaunch") or {}).get("result") == "PASS"))
                     and all(v is True for v in checks.values()) and history_ok and payload_ok
                 ))
                 break
@@ -421,11 +429,16 @@ if __name__ == "__main__":
     parser.add_argument("--unit", action="store_true", help="Verify indexed unit fixtures inside the guest too.")
     parser.add_argument("--unit-git", action="store_true",
                         help="Stage only the pinned Git for Windows fixture for --unit --session-zero.")
+    parser.add_argument("--application-restart", action="store_true",
+                        help="In a fresh offline Session 0 guest interrupt one newly launched application and reopen.")
     args = parser.parse_args()
+    if args.application_restart and (not args.session_zero or args.unit):
+        parser.error("--application-restart must be used with --session-zero without --unit")
     if args.unit_git and not (args.session_zero and args.unit):
         parser.error("--unit-git requires --session-zero and --unit")
     if os.name != "nt" or not WSB.is_file():
         parser.error("Requires an existing Windows Sandbox installation and wsb CLI.")
     if shutil.disk_usage(os.environ["SystemRoot"]).free < 4 * 1024**3:
         parser.error("Insufficient host system drive headroom for a Windows Sandbox.")
-    raise SystemExit(exercise(args.work, args.timeout, args.session_zero, args.unit, args.existing_login, args.unit_git))
+    raise SystemExit(exercise(args.work, args.timeout, args.session_zero, args.unit, args.existing_login,
+                              args.unit_git, args.application_restart))
