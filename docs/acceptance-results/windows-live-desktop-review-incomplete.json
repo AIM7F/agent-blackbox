@@ -1,0 +1,140 @@
+{
+  "format": "agent-blackbox.live-desktop.v1",
+  "status": "INCOMPLETE",
+  "stage": "live_workers",
+  "checks": [
+    "process_image_and_creation_self_check",
+    "complete_matching_portable_package",
+    "guarded_antigravity_preflight",
+    "packaged_application_and_fresh_private_scope",
+    "experimental_provider_enabled_in_settings",
+    "project_protected_through_user_gestures",
+    "agent_selection_and_role_swap"
+  ],
+  "observations": [
+    {
+      "at": "2026-12-26T19:31:42.091Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "running"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "running"
+        ],
+        [
+          "review",
+          "codex",
+          0,
+          "queued"
+        ]
+      ]
+    },
+    {
+      "at": "2026-12-26T19:32:04.564Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "done"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "running"
+        ],
+        [
+          "review",
+          "codex",
+          0,
+          "queued"
+        ]
+      ]
+    },
+    {
+      "at": "2026-12-26T19:32:34.501Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "done"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "collecting"
+        ],
+        [
+          "review",
+          "codex",
+          0,
+          "queued"
+        ]
+      ]
+    },
+    {
+      "at": "2026-12-26T19:32:35.272Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "done"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "done"
+        ],
+        [
+          "review",
+          "codex",
+          1,
+          "running"
+        ]
+      ]
+    },
+    {
+      "at": "2026-12-26T19:33:25.216Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "done"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "done"
+        ],
+        [
+          "review",
+          "codex",
+          1,
+          "done"
+        ]
+      ]
+    }
+  ],
+  "clean_exit": true,
+  "integrated": false,
+  "substitutions": [
+    "native folder selection"
+  ],
+  "phase": "inspection",
+  "binary_sha256": "22a36d09bebe00ed75412e441000490f12eed63c44b7112ad995601f9953c3c8",
+  "tree_digest": "65db5626f836d383477d29cb9271b2364e2ae30d0eb1dba39f9c0eb51f31a793",
+  "reason": "review_not_ready"
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "agent-blackbox.mixed-verification.v1",
+  "result": "PASS",
+  "checks": {
+    "separate_preintegration_receipt": true,
+    "integration_complete": true,
+    "recovered_metadata_and_decision": true,
+    "route_preflight_recorded": true,
+    "tasks_completed": true,
+    "separate_processes_and_overlapping_workers": true,
+    "file_ownership": true,
+    "review_and_tests": true,
+    "recorded_review_files": true,
+    "recorded_conflict_count": true,
+    "original_preserved_until_approval": true,
+    "approval_bound_to_project_run_brief_and_files": true,
+    "approved_content_integrated": true,
+    "compile_unit_runtime_and_boundaries": true
+  },
+  "scope": "Consistency of saved project metadata and process receipts. No proof of network path, native session recovery, prior model authorship or human reviewer identity.",
+  "inspection_sha256": "b3fbc2ff19a374996333aaa4f1ccb0cbafb88dde10cfad0e98243381381b5b05",
+  "integration_sha256": "914df985dbeb80703b2970be86781ab37854e557f19b9016fc49054dc25aa4af"
+}

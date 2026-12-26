@@ -1,0 +1,143 @@
+{
+  "schema": "agent-blackbox.acceptance.v1",
+  "started_utc": "2026-12-26T16:47:39+00:00",
+  "mode": "source-process",
+  "host": {
+    "os": "Windows",
+    "release": "11",
+    "version": "10.0.26300",
+    "machine": "AMD64",
+    "harness_python": "3.13.15"
+  },
+  "source_sha256": "59ff586d87a7d2ddc35d6decd743658b7847048d788041bfe8d8bce5c872ba4d",
+  "network_scope": "CPython socket audit guard in the service process only, verified with a loopback probe",
+  "limits": [
+    "Generated projects and transcript fixtures. No real agent runs or account logins.",
+    "Restart means relaunching the service against its existing data, not rebooting Windows.",
+    "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+    "Sentinels cover known examples and do not establish universal secret detection."
+  ],
+  "stderr_lines": 0,
+  "cases": [
+    {
+      "case": "initial_capture_git_and_exclusions",
+      "result": "PASS",
+      "seconds": 0.692
+    },
+    {
+      "case": "library_lock_and_frame_recovery",
+      "result": "PASS",
+      "seconds": 0.266
+    },
+    {
+      "case": "concurrent_projects_pause_and_resume",
+      "result": "PASS",
+      "seconds": 11.057
+    },
+    {
+      "case": "preview_selective_restore_and_undo",
+      "result": "PASS",
+      "seconds": 0.341
+    },
+    {
+      "case": "review_required_in_the_current_process",
+      "result": "PASS",
+      "seconds": 0.263
+    },
+    {
+      "case": "argument_and_local_path_boundaries",
+      "result": "PASS",
+      "seconds": 0.383
+    },
+    {
+      "case": "directory_identity_after_replacement",
+      "result": "PASS",
+      "seconds": 0.063
+    },
+    {
+      "case": "same_folder_profile_isolation",
+      "result": "PASS",
+      "seconds": 0.282
+    },
+    {
+      "case": "archive_preferences_and_launch_consent",
+      "result": "PASS",
+      "seconds": 0.017
+    },
+    {
+      "case": "authorized_synthetic_session",
+      "result": "PASS",
+      "seconds": 3.79
+    },
+    {
+      "case": "synthetic_claude_and_gemini_sessions",
+      "result": "PASS",
+      "seconds": 0.588
+    },
+    {
+      "case": "portable_handoff_import_consent",
+      "result": "PASS",
+      "seconds": 0.098
+    },
+    {
+      "case": "reject_replaced_account_directory",
+      "result": "PASS",
+      "seconds": 0.011
+    },
+    {
+      "case": "forced_service_exit_and_restart",
+      "result": "PASS",
+      "seconds": 1.334
+    },
+    {
+      "case": "unexpected_desktop_pipe_loss",
+      "result": "PASS",
+      "seconds": 0.452
+    },
+    {
+      "case": "windows_resume_arguments_intercepted_before_launch",
+      "result": "PASS",
+      "seconds": 1.012
+    },
+    {
+      "case": "transient_source_access_failure",
+      "result": "PASS",
+      "seconds": 8.946
+    },
+    {
+      "case": "file_locked_mid_restore",
+      "result": "PASS",
+      "seconds": 0.118
+    },
+    {
+      "case": "forced_exit_between_file_replacements",
+      "result": "PASS",
+      "seconds": 0.477
+    },
+    {
+      "case": "interrupted_restore_preserves_newer_user_edit",
+      "result": "PASS",
+      "seconds": 0.488
+    },
+    {
+      "case": "shutdown_integrity_and_secret_scan",
+      "result": "PASS",
+      "seconds": 0.118
+    }
+  ],
+  "frozen_source": true,
+  "first_protection_seconds": 0.103,
+  "git_fixture": "empty Git repository, no commits",
+  "both_autosaved_seconds": 2.029,
+  "invalid_packet_variants_rejected": 15,
+  "crash_storage_files": 18,
+  "storage_scan": {
+    "files": 22,
+    "databases": 11,
+    "rows": 212,
+    "decompressed_blocks": 26
+  },
+  "finished_utc": "2026-12-26T16:48:10+00:00",
+  "sources_unchanged_on_disk": false,
+  "result": "PASS"
+}

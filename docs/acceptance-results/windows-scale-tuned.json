@@ -1,0 +1,86 @@
+{
+  "schema": "agent-blackbox.acceptance.v1",
+  "started_utc": "2026-12-26T16:32:04+00:00",
+  "mode": "source-process",
+  "host": {
+    "os": "Windows",
+    "release": "11",
+    "version": "10.0.26300",
+    "machine": "AMD64",
+    "harness_python": "3.13.15"
+  },
+  "source_sha256": "c0dee8ef85639d19892bd026a096a2e91ad238d38d318462b1edd83f580fba74",
+  "network_scope": "CPython socket audit guard in the service process only, verified with a loopback probe",
+  "limits": [
+    "Generated projects and transcript fixtures. No real agent runs or account logins.",
+    "Restart means relaunching the service against its existing data, not rebooting Windows.",
+    "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+    "Sentinels cover known examples and do not establish universal secret detection."
+  ],
+  "stderr_lines": 0,
+  "cases": [
+    {
+      "case": "resource_observation",
+      "result": "PASS",
+      "seconds": 99.434
+    },
+    {
+      "case": "shutdown_integrity_and_secret_scan",
+      "result": "PASS",
+      "seconds": 0.285
+    }
+  ],
+  "frozen_source": true,
+  "soak": {
+    "initial_files": 5001,
+    "requested_seconds": 90,
+    "phases": [
+      {
+        "workload": "idle",
+        "elapsed_seconds": 30.001,
+        "samples": 17,
+        "autosaves_observed": 0,
+        "slowest_observation_seconds": null,
+        "initial_data_bytes": 3298032,
+        "peak_sampled_data_bytes": 3334920,
+        "final_data_bytes": 3306272,
+        "cpu_seconds": 0.5625,
+        "percent_one_core": 1.875,
+        "initial_rss_bytes": 30486528,
+        "peak_sampled_rss_bytes": 32948224,
+        "final_rss_bytes": 31612928,
+        "process_peak_rss_to_date_bytes": 33677312,
+        "initial_private_commit_bytes": 19791872,
+        "final_private_commit_bytes": 21016576
+      },
+      {
+        "workload": "periodic writes",
+        "elapsed_seconds": 60.001,
+        "samples": 29,
+        "autosaves_observed": 4,
+        "slowest_observation_seconds": 2.019,
+        "initial_data_bytes": 3306272,
+        "peak_sampled_data_bytes": 3330944,
+        "final_data_bytes": 3330944,
+        "cpu_seconds": 0.8594,
+        "percent_one_core": 1.432,
+        "initial_rss_bytes": 31621120,
+        "peak_sampled_rss_bytes": 31879168,
+        "final_rss_bytes": 31809536,
+        "process_peak_rss_to_date_bytes": 33972224,
+        "initial_private_commit_bytes": 21020672,
+        "final_private_commit_bytes": 20549632
+      }
+    ]
+  },
+  "first_protection_seconds": 7.958,
+  "storage_scan": {
+    "files": 4,
+    "databases": 2,
+    "rows": 15023,
+    "decompressed_blocks": 5005
+  },
+  "finished_utc": "2026-12-26T16:33:45+00:00",
+  "sources_unchanged_on_disk": true,
+  "result": "PASS"
+}

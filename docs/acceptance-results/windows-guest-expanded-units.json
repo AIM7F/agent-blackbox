@@ -1,0 +1,41 @@
+{
+  "schema": "agent-blackbox.guest-headless-verification.v1",
+  "mode": "service-only",
+  "result": "PARTIAL",
+  "original_guest_result": "FAIL",
+  "service_result": "PASS",
+  "strict_gui_result": "FAIL",
+  "checks": {
+    "dedicated_folders": true,
+    "offline_configuration": true,
+    "guest_disposed": true,
+    "artifact_digests": true,
+    "same_run_marker": true,
+    "same_guest_identity": true,
+    "time_order": true,
+    "installed_runtime_checked": true,
+    "service_completed": true,
+    "service_checks_present_and_passed": true,
+    "sqlite_and_content_blocks_inspected": true,
+    "guest_local_system_custom_install": true,
+    "offline_before_service": true,
+    "offline_observed_after_service": true
+  },
+  "post_service_network_observation": "guest_final",
+  "scope": "Guest LocalSystem, Session 0, explicit destination. No ordinary user, default path, interactive desktop, portable UI, first-use, reboot, power loss or live agent claim.",
+  "core": {
+    "required_checks": 13,
+    "databases": 3,
+    "inflated_blocks": 7
+  },
+  "unit_counts": {
+    "planned": 237,
+    "tests_run": 237,
+    "successful": 233,
+    "failure_count": 0,
+    "error_count": 3,
+    "skip_count": 1
+  },
+  "unit_result": "FAIL",
+  "evidence_sha256": "ec5a9db35c0d4c83c692d1ee053b08a735d38d77f31cbc46b1e9600a3a2a1d5c"
+}

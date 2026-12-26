@@ -1,0 +1,27 @@
+{
+  "started_utc": "2026-12-26T18:34:11+00:00",
+  "finished_utc": "2026-12-26T18:34:12+00:00",
+  "scope": "Windows 11 x64, ordinary user, source tests only, no provider launched",
+  "targets": [
+    "tests.test_portable",
+    "tests.test_vault.ProjectTest.test_git_evidence_staged_worktree_no_config_execution",
+    "tests.test_mixed_lead"
+  ],
+  "success": [
+    "tests.test_portable.PortablePolicyTests.test_python_private_directory_and_inherited_marker",
+    "tests.test_portable.PortablePolicyTests.test_reparse_and_offline_entries_rejected_before_content",
+    "tests.test_portable.PortablePolicyTests.test_wrong_owner_public_and_unknown_access_are_rejected",
+    "tests.test_portable.PortableStorageTests.test_matching_marker_cannot_override_a_public_acl",
+    "tests.test_portable.PortableStorageTests.test_no_adoption_of_an_unmarked_private_folder",
+    "tests.test_portable.PortableStorageTests.test_private_layout_is_reusable_without_changing_acls",
+    "tests.test_portable.PortableStorageTests.test_reject_wrong_account_and_hardlinked_marker",
+    "tests.test_vault.ProjectTest.test_git_evidence_staged_worktree_no_config_execution",
+    "tests.test_mixed_lead.LeadPolicyTests.test_approval_cannot_change_scenarios",
+    "tests.test_mixed_lead.LeadPolicyTests.test_both_names_must_be_loaded",
+    "tests.test_mixed_lead.LeadPolicyTests.test_exact_lead_content",
+    "tests.test_mixed_lead.LeadPolicyTests.test_failed_route_preflight_cannot_dispatch_lead",
+    "tests.test_mixed_lead.LeadPolicyTests.test_only_scoped_codex_request_excerpt_is_forwarded"
+  ],
+  "skipped": 0,
+  "result": "PASS"
+}

@@ -1,0 +1,116 @@
+{
+  "format": "agent-blackbox.live-desktop.v1",
+  "status": "INCOMPLETE",
+  "stage": "live_workers",
+  "checks": [
+    "complete_matching_portable_package",
+    "guarded_antigravity_preflight",
+    "packaged_application_and_fresh_private_scope",
+    "experimental_provider_enabled_in_settings",
+    "project_protected_through_user_gestures",
+    "agent_selection_and_role_swap"
+  ],
+  "observations": [
+    {
+      "at": "2026-12-26T19:04:12.840Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "running"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "running"
+        ],
+        [
+          "review",
+          "codex",
+          0,
+          "queued"
+        ]
+      ]
+    },
+    {
+      "at": "2026-12-26T19:04:42.929Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "done"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "running"
+        ],
+        [
+          "review",
+          "codex",
+          0,
+          "queued"
+        ]
+      ]
+    },
+    {
+      "at": "2026-12-26T19:05:04.116Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "done"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "done"
+        ],
+        [
+          "review",
+          "codex",
+          1,
+          "running"
+        ]
+      ]
+    },
+    {
+      "at": "2026-12-26T19:06:01.776Z",
+      "tasks": [
+        [
+          "implementation",
+          "antigravity",
+          1,
+          "done"
+        ],
+        [
+          "tests",
+          "codex",
+          1,
+          "done"
+        ],
+        [
+          "review",
+          "codex",
+          1,
+          "done"
+        ]
+      ]
+    }
+  ],
+  "clean_exit": true,
+  "integrated": false,
+  "substitutions": [
+    "native folder selection"
+  ],
+  "phase": "inspection",
+  "binary_sha256": "bb2aa441011afc1a4ba0318e6c5c9fef1460167fe96cb3356256cd03900319ff",
+  "tree_digest": "708c99c32278d24ee2c8255d4c532ac6a219f5867f3c5f380ef2b9f0b1f1d2f3",
+  "reason": "distinct_overlapping_workers_not_observed"
+}

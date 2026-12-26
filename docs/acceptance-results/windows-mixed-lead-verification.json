@@ -1,0 +1,29 @@
+{
+  "schema": "agent-blackbox.mixed-verification.v1",
+  "result": "PASS",
+  "checks": {
+    "separate_preintegration_receipt": true,
+    "integration_complete": true,
+    "recovered_metadata_and_decision": true,
+    "route_preflight_recorded": true,
+    "tasks_completed": true,
+    "separate_processes_and_overlapping_workers": true,
+    "file_ownership": true,
+    "review_and_tests": true,
+    "recorded_review_files": true,
+    "recorded_conflict_count": true,
+    "original_preserved_until_approval": true,
+    "approval_bound_to_project_run_brief_and_files": true,
+    "approved_content_integrated": true,
+    "compile_unit_runtime_and_boundaries": true,
+    "separate_native_lead": true,
+    "lead_finished_before_recipients": true,
+    "lead_preserved": true,
+    "lead_brief_recovered": true,
+    "decision_added_after_lead": true,
+    "lead_and_decision_confirmed_after_integration": true
+  },
+  "scope": "Consistency of recorded lead, recipient and integration receipts. No proof of network path, native session recovery, account identity or human reviewer identity.",
+  "inspection_sha256": "d3e1b1f16cf3c8cfc94a80cbbc9430d7dfa21534cf0bbf76ea0537621419113d",
+  "integration_sha256": "11d22f400ad216339d0f7cb85aff8b2fc6b06ccd465db61274b6d19c4f362952"
+}

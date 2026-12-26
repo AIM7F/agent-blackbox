@@ -62,20 +62,70 @@ selected rules. The temporary browser fixture is separate from the repository
 tests. These checks do not certify WCAG compliance, screen-reader behavior,
 native zoom shortcuts, real account access or human onboarding time.
 
-## Portable storage checks to run
+## Packaged and development desktop results
 
-The following criteria were added after these scans. They have not yet been
-verified in a running build. Use synthetic state in an isolated renderer.
-Do not fill a disk to trigger an alert.
+Both Windows desktop checks used synthetic projects and the real local storage
+engine. Neither run requested a provider launch or changed system startup.
 
-1. Supply `portable: true` with a sample history path and no storage warning.
-   Settings and Recovery should show the history location and explain that
-   private `UserData` must be kept intact through upgrades and excluded from
-   shared copies. The sign-in switch should be off and disabled. The tray
-   control should remain available.
-2. Supply a localized `storage_warning` string. Confirm the notice appears
-   near the top of both pages, including Recovery with no project selected.
-   Clearing the warning must preserve the history location.
-3. With `portable: false`, confirm the ordinary sign-in switch is available
-   and the portable-only advice is absent. Do not change system startup for
-   this check.
+| Run | Observed result |
+| --- | --- |
+| [Portable Windows application](acceptance-results/windows-portable-desktop.json) | All 13 checks passed under a non-elevated account. The app opened a fresh library in `UserData`, showed manual startup and kept tray controls available. It captured two edits automatically, quit cleanly, reopened the same records, preserved edits on cancellation, restored only the selected file and saved the displaced bytes. After the fixture project moved, a cancelled rescue left the destination unchanged and a confirmed rescue produced a new copy. Both exits were clean. Only the native folder choice was supplied by the test. |
+| [Development Electron application](acceptance-results/windows-electron-desktop.json) | All 13 checks passed. The first save took 3.072 seconds with three primary actions including folder selection. The run covered pause and resume, selective restore, new-copy confirmation and replay rejection, local exports, separate project records, archive, tray and reopen. It substituted native chooser selections and clipboard output. |
+
+The portable results apply to the executable digest in the linked record.
+These runs do not establish installer behavior or human onboarding time.
+
+### Optional packaged desktop soak
+
+Use the [portable desktop runner](../acceptance/portable_desktop.cjs) from a
+standard Windows account after independently checking the archive and manifest.
+Supply `--root` with a **new** extraction on local NTFS drive D outside the
+checkout, `--sha256` with the expected application executable digest, and
+`--soak-seconds 5400` for a 90-minute run. The optional interval accepts
+60–7,200 whole seconds. Keep the machine awake. The test retains its isolated
+data and projects for inspection.
+
+Once the two original files are saved, the test closes its own window to the tray, verifies that it remains open in the background, and changes a separate source
+file every 30 seconds. It polls every 500 ms until the saved version contains
+the new text, with a 25-second deadline. After bringing its test window back without activation it reopens the library,
+selectively restores one file and rescues the original version to a new folder.
+
+Every 15 seconds the runner samples `app.getAppMetrics()` and sums processes
+by type. CPU uses Electron's reported percentages, excluding the initial
+zero. Working sets are in KiB and may double-count shared pages. GPU process
+memory measures host RAM. Python and the test runner are excluded. Disk
+figures count logical bytes under `UserData`, with `Library` also reported as
+a subset. Timings include polling and preview reads. Inspect the JSON result
+for the measured duration, missed deadlines, sample counts and distributions.
+
+## Repeatable renderer checks
+
+After `npm run ui`, run `node acceptance/ui_states.cjs` with a local Playwright
+Chromium installation or Google Chrome. The [renderer check](../acceptance/ui_states.cjs)
+loads the built Vite files into a temporary browser profile with an offline
+context. Only local build assets are served. Unexpected requests fail the check.
+All app responses, file previews, profiles, settings and run statuses are synthetic.
+The [Windows renderer report](acceptance-results/windows-renderer-states.json)
+records 23 passing groups and zero unexpected requests.
+
+| Area | Observed behavior |
+| --- | --- |
+| Portable storage | Settings and Recovery showed the history path and the private `UserData` notice. Sign-in startup was disabled. The tray switch stayed usable. |
+| Low storage | A supplied English warning appeared near the top of Settings and Recovery without a project. Clearing it kept the path visible. A Chinese warning appeared on both pages with a project open. |
+| Installed settings | The sign-in switch was available. A denied change left it off with a readable message. Retrying and switching it off again sent the requested preferences. |
+| Profiles and agents | An unavailable configuration preserved the typed name. Removing a profile required confirmation. Losing a selected environment disabled launch and preserved the request without silently selecting another account. Disabled agents still allowed local export. |
+| Role preview | With Codex and Antigravity selected, swapping development and testing twice restored the suggested roles. Codex remained the reviewer. Losing a participant disabled launch. Clearing the selection left no participants. |
+| Collaboration drafts | Navigation to agent settings and back preserved the request and selected roles. Granting Antigravity permission did not add it to a pending team. Drafts stayed separate by project and were cleared on archive, window reload or successful launch. Failed launches preserved the input. |
+| Lost permissions and unsaved state | A missing reassignment target blocked confirmation. A pending queue save disabled actions that could duplicate an operation. |
+| Interrupted runs | Pause, stop and resume required confirmation. Escape returned focus without sending the action. A disabled participant and paused protection each prevented resume. Task controls addressed the selected task and eligible recipient. |
+| Review and merge | Unverified tests and conflicting proposals blocked integration. The retry action targeted the reviewer alone. Cancelling an eligible merge sent no write request. |
+| Run history | With 23 entries and the oldest run active, the first view selected that run. Newer and older pages were accessible. The active run remained reachable from the first page, and the control to create another run stayed hidden. |
+| Original folder missing | A version with no saved files could not be copied. An older version preview listed the destination, file and directory counts, bytes, skipped items and undisplayed paths. Cancelling the folder picker, choosing Cancel or pressing Escape sent no save request. |
+| Copy confirmation | A rejected preview required a fresh selection. A confirmed copy used only the selected project, version and new consent proof. The read-only result field allowed selection of the destination returned by the service. No folder was opened automatically. |
+
+The checks exercise layouts at 930 × 608 and 620 × 404 CSS pixels with a
+device scale factor of 1.5. The smaller viewport approximates enlarged UI.
+They do not press native zoom shortcuts, exhaust a disk, change Windows startup,
+execute jobs, recover real files or read actual account profiles. The
+Antigravity notice follows the saved guard setting in this fixture. This UI
+check does not probe a proxy or verify a provider login.

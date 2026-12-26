@@ -1,0 +1,119 @@
+# 独立验收记录 / Independent acceptance record
+
+2026-12-26 · Windows 11 x64 · CPython 3.13.15
+
+**以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
+
+## Windows 候选包的最终复核
+
+[核对安装包和便携版的完整摘要](acceptance-results/windows-package-verification.json)。本节区分交付构建、开发版桌面与合成测试。其他历史运行见后文。程序、来源和目录在每次实验前核对，测试仅使用专门生成的工程。没有启动 Claude Code 或 Gemini CLI。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| [桌面协作第一阶段](acceptance-results/windows-live-desktop-inspection.json) | 使用安装在本机的 Google Antigravity CLI 开发时长转换程序，Codex CLI 同时写测试，随后由单独的 Codex 进程审查。记录了三个不同进程的镜像身份和创建时间核对结果，同时观测到两位执行者。通过 11 个独立测试方法。界面展示两份完整文件差异，原工程此时仍只有说明文件。 |
+| [关闭再打开并确认合并](acceptance-results/windows-live-desktop-integrated.json) | 核对两个文件与第一次审阅的摘要一致，用正常确认界面合并。复查合并前安全版本、合并后版本、说明文件和两份实际写入的内容。没有重新请求模型。 |
+| [独立验证合并结果](acceptance-results/windows-desktop-merge-verification.json) | 第三方 CLI 退出后，脱离 Blackbox 重新校验授权摘要和合并字节。两份源码编译成功，11 项单元测试重新通过。额外检查 14 个正常输入、10 个非法输入及命令行精确输出。原文件摘要不变。 |
+| [打包后的本地记录服务](acceptance-results/windows-packaged.json) | 21 项检查通过，包括原目录可用与原目录被替换后的另存。两个场景各逐个核对了 43 个文件与两个目录，均跳过两份敏感资料。扫描 13 个数据库、4,481 行以及 109 个解压块，未发现测试用凭据。没有给宿主机注入断网或崩溃。 |
+| [非提升进程的免安装桌面](acceptance-results/windows-portable-desktop.json) | 13 项通过。成功保护、监测、两次正常退出、重开、取消恢复、仅恢复所选文件、核对备份及工程移走后另存。只替代了系统目录选择。 |
+| [离线安装、卸载与重装](acceptance-results/windows-guest-final.json) | 独立验证器的 21 项检查通过。网络禁用的全新 Windows Sandbox，LocalSystem 身份、会话 0、指定安装目录。卸载后重装的两个快照和项目决定完整。未验证安装版窗口和真实重启。 |
+| [独立普通权限复测](acceptance-results/windows-ordinary-user.json) | 非提升的中完整性 UAC 筛选令牌。便携存储和身份 7 项、Git 工作树与暂存区 1 项均通过。只在新建的临时目录中操作。检查了对应的 12 次 Git 命令和清理结果。不能据此更改系统账户下的失败结论。 |
+| [开发桌面](acceptance-results/windows-electron-desktop.json) 与 [界面状态](acceptance-results/windows-renderer-states.json) | 实际开发版 Electron 13 项通过，三次主要操作后约 3.072 秒完成首次保存。另有模拟服务的浏览器界面测试 23 组通过，没有意外外部请求。均未测真人安装时间。 |
+
+### 两次未完成的桌面验收
+
+1. [第一次](acceptance-results/windows-live-desktop-incomplete.json)任务队列显示三方完成，但独立工具未能证明三个进程身份和作者同时在线。具体原因未确认。未合并。新核验方法同时持有 Windows 进程句柄并核对映像文件和创建时间，保留拒绝条件。
+2. [第二次](acceptance-results/windows-live-desktop-review-incomplete.json)实际审查输出中有 10 个通过的方法，审查仍被判为未核验，未合并。用同一测试文件重放读取步骤时，Python 词法分析产生 26,758 个字符，超过单条记录的 16,384 字符上限。原逻辑因此丢弃整轮测试证据。修复后只排除被截短、已成功且能明确识别的文件查看操作。事件被移除、测试结果自身不完整、未知截断或命令失败仍不能放行。未将历史记录追改成通过。
+3. 后续在完整的新工程上重新生成、审查和合并。见[可重复的桌面验收步骤](live-desktop.md)。系统文件选择由测试提供。审查的 `listed` 标记代表命令输出中的测试模块与实际变化对应，无法单凭它确定工具内部工作目录。合并后单独在新副本执行，使用的文件都与人工核对的摘要相同。
+
+### 分阶段的沙箱异常
+
+[220 项测试的一轮](acceptance-results/windows-guest-units.json)有 216 项通过。[加入队列及审查回归用例后的一轮](acceptance-results/windows-guest-expanded-units.json)有 233 项通过，共 237 项。两轮都在便携版需要实际普通账户权限的三个用例上收到 `ValueError`，另有一项因客体没有 Git 跳过。两次整套测试都失败。离线安装验证和普通用户验证分开列出。
+
+[交付构建的完整沙箱单元测试](acceptance-results/windows-guest-release-units.json)运行 240 项，236 项通过，断言失败 0 项，3 项异常、1 项跳过。三个异常来自 `tests.test_portable.PortableStorageTests`，被 `blackbox/portable.py` 第 127 行的私有目录权限检查拒绝。访客没有 Git。没有收集账户 SID 或实际安全描述符，不能据此断定具体权限条目。未放宽普通账户保护。先前独立普通进程验证的 12 个相关源码文件与此版本一致。尚无同一环境 240 项全部通过的证据。
+
+## 开发过程中的单独记录
+
+| 证据 | 范围与结果 |
+| --- | --- |
+| [Windows 进程与恢复](acceptance-results/windows-interruptions.json) | 开发版本的 21 项检查通过。含私有管道意外关闭、同库重复启动、异常帧、临时读写失败、服务强制结束与重启、写入中断、用户后续编辑保护及恢复前备份。该轮扫描了 11 个数据库、212 行记录和 26 个解压内容块。 |
+| [100 次恢复中断](acceptance-results/windows-stress-100.json) | 每次比较 26 条相关路径。68 次得到完整的恢复前状态，32 次得到完整的恢复后状态。未观察到混合文件集、临时文件遗留或已确认记录丢失。中断请求时机与操作系统实际调度不同，另有独立用例确定性地在两次替换之间中断。 |
+| [后续本地复检](acceptance-results/windows-local-01.json) | 16 项常规检查通过。关闭故障注入。拒绝 8 类私有根目录、15 类异常交接数据、已更换的默认及自定义账号目录、来自其他账号目录的会话。9 个数据库、178 行记录和 21 个解压内容块通过检查。 |
+| [四适配器本地复检](acceptance-results/windows-local-02.json) | 17 项常规检查通过。关闭故障注入。私有根目录覆盖增至 12 类。新增 Antigravity 工程登记、交接格式和默认禁用状态检查。未启动外部代理，也未测试其网络出口、登录或原生恢复。 |
+| [长会话与交接复检](acceptance-results/windows-local-03.json) | 18 项常规检查通过。关闭故障注入。输入 4,101 条合成会话事件并另记一项人工决定。程序标明记录不完整，本地保留 4,001 条。断开会话文件关联并重启服务后，交接包选取 32 条，仍包含最初的要求、早期人工决定和最新进展。核对了省略数量。 |
+| [普通需求与隐私复检](acceptance-results/windows-local-04.json) | 19 项常规检查通过。关闭故障注入。增加区分普通英语形容词和 HTTP Basic 凭据的检查。正常的计算器开发要求出现在两种语言的导出中，随机编码的认证标记没有出现在验收输出、数据库或解压内容中。检查 11 个数据库、4,203 行和 23 个解压内容块。 |
+| [同版本源码复检](acceptance-results/windows-local-05.json) | 源码摘要 `1de454f6ba0c…` 与本次测试时解包目录内的 Python 模块一致。19 项常规检查再次通过。运行的是冻结的源码副本，安装及打包后的实际操作需另行验收。 |
+| [多进程实测证据复核](acceptance-results/windows-live-verification.json) | 对另行授权的真实 Codex CLI 记录执行 26 项一致性检查，全部满足。保留一条历史 PID 重用警告，详见下文。 |
+| [跨提供商协作复核](acceptance-results/windows-mixed-verification.json) | 14 项检查通过。核对了合并前后的两份独立记录、进程重叠、文件分工、审查覆盖、授权摘要，以及合并后的构建、测试和运行结果。 |
+| [真实 Codex 先行任务与跨提供商接续](acceptance-results/windows-mixed-lead-verification.json) | 20 项复核通过。Codex 先写入一个时间单位模块，服务重新打开后交由 Antigravity 实现功能，另一个 Codex 进程写测试。两项任务重叠 19.559 秒。独立审查覆盖两个文件。新增决定在接收方测试和运行结果中都得到验证。 |
+| [离线沙箱部分结果](acceptance-results/windows-guest-partial.json) | **整轮失败，核心服务通过。** 访客系统账户在指定目录完成安装，核心检查 13 项通过。单元测试运行 190 项，186 项通过、3 项异常、1 项跳过。未取得交互窗口证据。 |
+| [独立的无界面重装测试](acceptance-results/windows-guest-headless.json) | **无界面流程通过。** 新的离线访客使用系统账户和指定目录完成安装、写入、卸载、重装及重新打开记录。复核了 20 个访客检查项及 13 个服务检查项。重装前后各有 2 个版本，工程、最早快照和决定的组合摘要一致。未尝试桌面交互。 |
+| [性能记录](performance.md) | 两次 90 分钟运行均完成。5,001 文件的活跃场景中，336 次修改均核对了快照内容，平均占用一个逻辑处理器的 4.317%，工作集峰值 34.30 MiB，最慢一次观察到保存需 5.480 秒。末段延迟上升。数据只覆盖开发版记录服务。 |
+
+## 真实协作与交接
+
+实测使用 Codex CLI 0.177.3。先行进程生成了只含时间单位常量的模块。随后写入的独立工程决定包含本次运行专属的标记。服务重启后，通过交接简报将任务转给新的编程代理。实现与测试在不同工作目录中并行执行。测试进程被中断后，通过新进程接续，另一任务继续执行。
+
+首次审查时，系统将已退出测试进程的 PID 分配给了审查进程。记录中可见测试进程先结束，稍后才出现该审查进程。首次审查没有足够的通过凭据，系统未据此合并。第二次审查使用全新的 PID，具备对应的父进程和独立工作目录检查记录，覆盖两个变更文件。确认合并前原工程保持不变。合并后，语法编译、单元测试、命令行结果和边界检查均有成功记录。先行模块的摘要未变，新增标记出现在接收方的测试源文件和程序输出中。
+
+此处复核的是运行器产生的时间序列、状态、摘要和布尔检查结果。独立复核工具不读取用户会话、凭据或私人工程，也不会重新运行提供商。原始运行证据的 SHA-256 在复核报告中。上述交接属于 **同一提供商的多个独立进程**。
+
+## 跨提供商协作
+
+另一次验收从关联 Codex 的本地工程资料开始。重启记录服务后，交接简报把一项只存在于工程记忆中的随机决定交给接收方。Antigravity CLI 1.6.4 实现功能，Codex CLI 0.177.3 编写测试。两项任务各自在单独的工作目录完成一个文件，报告的运行区间重叠 37.000 秒。第三个进程使用 Codex 只读审查两个文件，未修改文件。审查没有发现合并冲突。
+
+前两次尝试分别缺少交付文件和遇到无人值守模式下的命令授权要求，均未合并。明确编辑工具、工作目录和权限条件后，第三次运行进入人工审查。核准的摘要绑定工程、协作任务、交接简报及两个文件。合并后摘要一致，编译、单元测试、命令行输出及边界输入验证通过。执行人员另行观察到 5 项单元测试通过，摘要只记录单元测试这一组的结果。
+
+本轮实现任务没有可复核的工具事件。实现结果由文件摘要、审查和实际运行验证。该轮可证明保存的工程资料能交接给不同提供商组成的协作组。它不能证明资料最初由 Codex 模型生成，也没有恢复原生会话。独立核验只发布检查项目与两份原始记录的摘要。
+
+### 由真实 Codex 进程先行开发
+
+另一次独立运行要求核对先行进程。一个独立的 Codex CLI 进程用约 18.415 秒写入两个时间单位常量。经授权关联该任务的本地会话后，新增一项不在原文件中的决定。服务关闭并重新打开后，从交接简报恢复已有工作和新决定。
+
+新进程中，Antigravity 实现格式化功能，Codex 编写测试。两个任务的时间区间重叠 19.559 秒。两者结束后，第三个接收进程使用 Codex 只读审查两份改动，未写入文件。未发现合并冲突。核准摘要同时绑定工程、协作任务、简报、先行模块和两个待合并文件。合并后原模块摘要不变，接收方代码导入了该模块，测试和运行结果包含新增决定。
+
+独立核验要求 `--require-lead`，检查了进程身份、时间顺序、文件摘要、恢复记录、审查及四组构建与运行结果。执行人员另行报告 7 个单元用例通过，其中一个仅在内存中把每分钟秒数设为 7、每小时分钟数设为 5，输入 95 得到 `02:03:04`，证明接收方实际使用两项常量。两份摘要记录并不逐项列出这 7 个用例。
+
+这项结果覆盖使用本地工程状态接续另一个提供商的工作。它没有把原始对话或登录状态迁移到接收方，也没有验证原生会话恢复。没有用这一结果推断 Claude Code、Gemini CLI 或其他组合已经通过真实接续验收。
+
+## Windows Sandbox 离线核心验证
+
+在 Windows 访客系统构建 26100 的会话 0 中，使用系统账户和独立指定的安装目录。安装程序退出码为零，安装后的应用程序和运行时摘要匹配。访客起始检查未发现活动网卡或默认路由。随后运行的单元测试阶段也记录了前后两次离线检查。该轮没有完整流程的最终离线检查。
+
+产品内置运行时成功保护合成工程、恢复误改文件并保留未选文件，核对了自动备份，向第二工程导入交接资料。强制结束本次测试创建的记录服务后，重新打开同一资料库，已确认的快照、决定和备份仍在，监控能继续保存新修改。复检了 3 个数据库和 7 个解压内容块。
+
+3 个便携版目录权限用例在 `blackbox/portable.py` 的权限检查处抛出 `ValueError`。没有断言失败。访客系统没有 Git，跳过 1 项 Git 证据测试。访客窗口自动化未找到可操作的安装版窗口，流程在卸载前的关闭检查处停止。这一轮不能证明普通账户下的便携版体验、卸载、重装或桌面可用性。独立核验保留了整轮失败状态，资料库恢复的局部结论单独列示。
+
+### 单独复测卸载和重装
+
+随后另建一次性沙箱，在同一系统构建的会话 0 中进行无界面测试。测试前后离线检查通过。产品运行时在本次安装的资料库中保存两版源文件和一项工程决定。卸载后资料库文件摘要保持不变。重新安装后，通过产品服务读取到同一工程，核对了首版和当前版原文及原来的决定。独立核验对比两份同轮证明中的组合摘要与版本数，并检查了时间次序、正常退出和沙箱销毁。21 项复核通过。
+
+这次没有请求单元测试，也没有尝试交互窗口。默认桌面验收条件仍不满足。另行在普通 Windows 用户环境复测时，执行人员报告 7 个便携版用例及 1 个 Git 用例通过。它们属于不同的运行环境，未将上轮沙箱中的异常或跳过改写为成功。
+
+## 未验证边界
+
+- 解析 Codex、Claude Code、Gemini CLI 格式使用的是合成会话。原生恢复的 Windows 参数检查止于进程创建之前，不能证明任一真实账号已登录或原生恢复成功。
+- 读写故障和异常退出覆盖测试子进程。沙箱从启动时就禁用网络，没有在运行中切换宿主机网络。操作系统重启、突然掉电、登录启动、普通账户默认安装位置仍需另行[虚拟机验收](vm-acceptance.md)。
+- 过滤测试覆盖特定凭据及隐私标记。启用前应检查工程保存范围，分享前应预览导出。无法由有限样本推导出绝无秘密泄漏。
+- 自动化记录可核对三次操作的基础保护流程。五分钟内由真人独立完成安装和保护、所有按钮在不同设备上的行为，仍需实际用户测试。
+
+## English summary
+
+The delivered Windows portable edition ran an actual two-provider task from the product UI. Antigravity implemented the feature while Codex wrote the tests. A separate Codex reviewer ran 11 methods. After inspection, the application was reopened, the approved files merged and both versions checked. A separate tool compiled those bytes, reran the 11 methods, checked 24 additional inputs and verified exact CLI output. The inventory digest in the package report matches both phases. Each earlier incomplete attempt is retained.
+
+The embedded service passed 21 non-disruptive checks. The non-elevated portable desktop passed 13 checks. An isolated, network-disabled LocalSystem guest passed the separate headless installation and history-reopen exercise. In the expanded guest unit run 236 of 240 tests passed. Three portable storage cases errored and one Git case was skipped. Seven portable cases and the Git case passed in an independent, non-elevated process on Windows. This does not turn the full guest run into a pass. No actual Windows reboot, ordinary default-path installation or live Claude Code or Gemini CLI test was performed.
+
+The reports above cover separate development builds. A 21-case interruption run passed, followed by 100 complete tree comparisons after process termination. Sixty-eight recovered the prior state and 32 retained the new state. Later non-disruptive runs covered account and export boundaries, including Antigravity project and export controls. In the 18-case run a 4,101-event fixture plus one manual decision produced 4,001 retained events and 32 exported events. The handoff preserved the original request, the earlier decision and the latest update after detachment and service restart. Cases overlap across runs. No Antigravity process started in these checks.
+
+The 19-case run added a regression for HTTP Basic credential masking. The ordinary request “Build a basic calculator.” survived English and Chinese export. The generated encoded credential was absent from the checked responses, database content and decompressed blocks.
+
+The same-provider Codex exercise supplied evidence of a lead, a service restart, separate implementation and test workers, a restarted test worker, and a separate final reviewer. A prior unverified review reused an exited worker's process number and did not authorize integration. A new process passed the independent parent and workspace check for the final review. The evidence shows conflict-free integration, compilation, test and runtime checks, and a post-lead decision reaching both tests and runtime. The independent reader checks report consistency only.
+
+The mixed-provider run began with saved Codex-associated project metadata. Antigravity CLI 1.6.4 implemented one file while Codex CLI 0.177.3 wrote tests in another workspace. Their task intervals overlapped by 37 seconds. A separate read-only Codex reviewer checked both files. Two earlier attempts stopped without integration. The third supplied separate pre- and post-approval records. Approved file hashes, decision transfer and all four execution checks matched. The implementation process reported no machine-verifiable tool events. This run establishes mixed-provider work from stored project context. It does not establish who originally authored that context.
+
+A separate live-lead exercise passed all 20 checks. A Codex process first wrote a time-unit module. After a new decision and service restart, Antigravity implemented the feature while a second Codex process wrote tests. Their work overlapped for 19.559 seconds. A separate read-only Codex reviewer checked both changes. The original module survived unchanged, the new code imported it, and the new decision reached tests and runtime. The operator separately reported seven passing unit cases, including one using 7 seconds per minute and 5 minutes per hour in memory. Input 95 returned `02:03:04`. The receipts record grouped execution results. This is evidence of cross-provider continuation using project context. It does not establish native session recovery or other provider combinations.
+
+An offline Sandbox run as guest LocalSystem in Session 0 completed installation to a custom destination and passed all 13 local service checks. A subsequent unit phase observed offline conditions again. Of 190 tests, 186 passed, three portable storage permission tests raised exceptions and one Git-dependent test was skipped. The UI probe could not confirm an interactive window. The overall guest run failed before uninstall. The narrower report preserves this failure and gives no desktop credit.
+
+In a separate fresh offline Sandbox, LocalSystem completed an explicitly headless installation, uninstall and reinstall to a custom destination. Two versions and a project decision survived. The service checked both versions' contents. The independent reader verified 21 conditions including matching history receipts, before and after offline observations and disposal. This run requested no UI or unit checks. The operator separately reported seven portable storage cases and the Git case passing in an ordinary Windows user environment. Those observations do not revise the first guest's results.
+
+Ordinary-user installation, actual account identity, machine restart behavior, exhaustive GUI behavior and five-minute usability require separate evidence. See the [test procedure](acceptance.md) for scope and commands.

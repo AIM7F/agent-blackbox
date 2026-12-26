@@ -1,0 +1,51 @@
+{
+  "schema": "agent-blackbox.acceptance.v1",
+  "started_utc": "2026-12-26T16:46:55+00:00",
+  "mode": "source-process",
+  "host": {
+    "os": "Windows",
+    "release": "11",
+    "version": "10.0.26300",
+    "machine": "AMD64",
+    "harness_python": "3.13.15"
+  },
+  "source_sha256": "f4c14439144e25173b86510636da6e4607ce89271fc50dbe61f347927e2b2383",
+  "network_scope": "CPython socket audit guard in the service process only, verified with a loopback probe",
+  "limits": [
+    "Generated projects and transcript fixtures. No real agent runs or account logins.",
+    "Restart means relaunching the service against its existing data, not rebooting Windows.",
+    "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+    "Sentinels cover known examples and do not establish universal secret detection."
+  ],
+  "stderr_lines": 0,
+  "cases": [
+    {
+      "case": "repeated_restore_crashes",
+      "result": "PASS",
+      "seconds": 46.773
+    },
+    {
+      "case": "shutdown_integrity_and_secret_scan",
+      "result": "PASS",
+      "seconds": 0.146
+    }
+  ],
+  "frozen_source": true,
+  "stress": {
+    "cycles_requested": 100,
+    "cycles_checked": 100,
+    "before_state_observed": 68,
+    "after_state_observed": 32,
+    "eligible_files": 25,
+    "seed": 43627
+  },
+  "storage_scan": {
+    "files": 4,
+    "databases": 2,
+    "rows": 6174,
+    "decompressed_blocks": 2525
+  },
+  "finished_utc": "2026-12-26T16:47:42+00:00",
+  "sources_unchanged_on_disk": false,
+  "result": "PASS"
+}

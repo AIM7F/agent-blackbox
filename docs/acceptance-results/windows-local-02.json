@@ -1,0 +1,124 @@
+{
+  "schema": "agent-blackbox.acceptance.v1",
+  "started_utc": "2026-12-26T17:18:09+00:00",
+  "mode": "source-process",
+  "no_faults": true,
+  "host": {
+    "os": "Windows",
+    "release": "11",
+    "version": "10.0.26300",
+    "machine": "AMD64",
+    "harness_python": "3.13.15"
+  },
+  "source_sha256": "b8f1a3b4ed9938e719472ba0de2e3206bf1a6e38e63e3ab702974b38e85c220e",
+  "network_scope": "CPython service child audit guard only, calibration skipped",
+  "limits": [
+    "Generated projects and transcript fixtures. No real agent runs or account logins.",
+    "Restart means relaunching the service against its existing data, not rebooting Windows.",
+    "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+    "Sentinels cover known examples and do not establish universal secret detection."
+  ],
+  "stderr_lines": 0,
+  "cases": [
+    {
+      "case": "initial_capture_git_and_exclusions",
+      "result": "PASS",
+      "seconds": 0.652
+    },
+    {
+      "case": "private_directory_selection",
+      "result": "PASS",
+      "seconds": 0.015
+    },
+    {
+      "case": "concurrent_projects_pause_and_resume",
+      "result": "PASS",
+      "seconds": 9.871
+    },
+    {
+      "case": "preview_selective_restore_and_undo",
+      "result": "PASS",
+      "seconds": 0.321
+    },
+    {
+      "case": "review_required_in_the_current_process",
+      "result": "PASS",
+      "seconds": 0.287
+    },
+    {
+      "case": "argument_and_local_path_boundaries",
+      "result": "PASS",
+      "seconds": 0.369
+    },
+    {
+      "case": "directory_identity_after_replacement",
+      "result": "PASS",
+      "seconds": 0.058
+    },
+    {
+      "case": "same_folder_profile_isolation",
+      "result": "PASS",
+      "seconds": 0.144
+    },
+    {
+      "case": "archive_preferences_and_launch_consent",
+      "result": "PASS",
+      "seconds": 0.016
+    },
+    {
+      "case": "authorized_synthetic_session",
+      "result": "PASS",
+      "seconds": 3.796
+    },
+    {
+      "case": "synthetic_claude_and_gemini_sessions",
+      "result": "PASS",
+      "seconds": 0.324
+    },
+    {
+      "case": "experimental_project_and_export_only",
+      "result": "PASS",
+      "seconds": 0.049
+    },
+    {
+      "case": "portable_handoff_import_consent",
+      "result": "PASS",
+      "seconds": 0.064
+    },
+    {
+      "case": "private_location_export_filter",
+      "result": "PASS",
+      "seconds": 0.033
+    },
+    {
+      "case": "reject_replaced_account_directory",
+      "result": "PASS",
+      "seconds": 0.009
+    },
+    {
+      "case": "reject_replaced_default_configuration",
+      "result": "PASS",
+      "seconds": 0.052
+    },
+    {
+      "case": "shutdown_integrity_and_secret_scan",
+      "result": "PASS",
+      "seconds": 0.085
+    }
+  ],
+  "frozen_source": true,
+  "first_protection_seconds": 0.1,
+  "git_fixture": "empty Git repository, no commits",
+  "excluded_roots": 12,
+  "both_autosaved_seconds": 0.822,
+  "invalid_packet_variants_rejected": 15,
+  "storage_scan": {
+    "files": 20,
+    "databases": 10,
+    "rows": 188,
+    "decompressed_blocks": 22
+  },
+  "finished_utc": "2026-12-26T17:18:25+00:00",
+  "sources_unchanged_on_disk": true,
+  "result": "PASS"
+}

@@ -1,0 +1,27 @@
+{
+  "format": "agent-blackbox.portable-desktop.v1",
+  "status": "PASS",
+  "stage": "complete",
+  "checks": [
+    "fresh_extraction_and_binary",
+    "first_portable_paths",
+    "welcome_private_library_manual_startup",
+    "first_save_and_exclusion",
+    "watched_both_edits",
+    "first_clean_quit_and_stored_databases",
+    "reopen_portable_paths",
+    "reopened_same_project_and_versions",
+    "cancel_preserved_files",
+    "selected_restore_and_backup_bytes",
+    "moved_project_preview_and_cancel",
+    "rescued_original_version_with_no_overwrite",
+    "reopen_clean_quit_and_stored_databases"
+  ],
+  "quit_count": 2,
+  "substitutions": [
+    "native folder selection"
+  ],
+  "provider_launch_requested": false,
+  "binary_sha256": "22a36d09bebe00ed75412e441000490f12eed63c44b7112ad995601f9953c3c8",
+  "elapsed_ms": 15785
+}

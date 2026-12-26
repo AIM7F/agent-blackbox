@@ -1,0 +1,37 @@
+{
+  "result": "PASS",
+  "checks": {
+    "finished": true,
+    "cli_identified": true,
+    "distinct_workers_observed_together": true,
+    "workspace_check_recorded": true,
+    "all_tasks_completed": true,
+    "files_owned_by_separate_workers": true,
+    "review_process_after_workers": true,
+    "final_reviewer_parent_and_workspace_verified": true,
+    "no_unresolved_process_identity_overlap": true,
+    "review_includes_all_files_and_tests": true,
+    "project_intact_before_confirmation": true,
+    "conflict_free_integration": true,
+    "integrated_hashes_present": true,
+    "compile": true,
+    "unit": true,
+    "command_line": true,
+    "boundary_values": true,
+    "owned_test_worker_interrupted": true,
+    "new_test_attempt_with_new_pid": true,
+    "other_worker_continued_or_completed": true,
+    "separate_codex_lead": true,
+    "lead_finished_before_handoff": true,
+    "lead_session_recorded": true,
+    "lead_output_preserved_and_reused": true,
+    "brief_recovered_after_service_restart": true,
+    "new_decision_present_in_runtime_and_tests": true
+  },
+  "observations": 9,
+  "warnings": [
+    "A worker PID also appeared in a review attempt. The final reviewer must be new, independently checked, and separate in time."
+  ],
+  "scope": "Consistency of recorded Windows Codex evidence only. No process launch or authentication.",
+  "evidence_sha256": "a03a99b9382657d3b498d71557c2ef3784e7554124f74405b14c296afaff2f5f"
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "agent-blackbox.desktop-merge-verification.v1",
+  "result": "PASS",
+  "utc": "2026-12-26T19:39:44+00:00",
+  "stage": "complete",
+  "review_digest": "1c8223a2cfea3775444d5730b65ce18d6cc7c932307c0b36dbf5c266b7b8094c",
+  "distinct_processes": 3,
+  "observed_parallel": true,
+  "test_receipt": {
+    "runner": "unittest",
+    "executed": 11,
+    "binding": "listed",
+    "matched_files": [
+      "tests/test_duration_tool.py"
+    ],
+    "attempt": 1
+  },
+  "application_sha256": "22a36d09bebe00ed75412e441000490f12eed63c44b7112ad995601f9953c3c8",
+  "files": {
+    "duration_tool.py": "9c7bc002c3f4f74934f0ce7d8d5963f1d6499a85efe594b2a45ec381da5fed8e",
+    "tests/test_duration_tool.py": "e91a9246698f741cf85ccc2e06cfd63a5561c617b6b8931dd044e06aa2bacec0"
+  },
+  "compiled": true,
+  "rerun_tests": 11,
+  "cli_exact_output": true,
+  "independent_cases": 24,
+  "unchanged": true
+}

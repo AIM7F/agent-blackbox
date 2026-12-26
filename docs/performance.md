@@ -1,0 +1,69 @@
+# Windows recording performance
+
+In the [90-minute active run](acceptance-results/windows-soak-active-90.json), the recording service saved **336 of 336 edits** to a 5,001-file fixture. Each stored version matched the bytes written. The service averaged 4.317% of one logical processor and reached a 34.30 MiB peak working set. One save took 5.480 seconds to observe. These results cover one development revision of the recording service and exclude Electron and agent processes.
+
+On 2026-12-26 a 5,001-file fixture took **10.530 seconds** from the protection request to the first confirmed snapshot on a build with four agent adapters. An earlier single-reader build took 49.178 seconds. The first tested bounded-reader build took 7.958 seconds. These are individual development runs on one shared host. They do not predict first-save times for another repository.
+
+## Test host and method
+
+| Item | Observed configuration |
+| --- | --- |
+| System | Windows 11 x64, build 10.0.26300 |
+| CPU | Intel Core i5-13400F, 10 cores and 16 logical processors |
+| Memory | 31.81 GiB reported physical memory |
+| Storage | Local fixed NTFS volume |
+| Runtime | CPython 3.13.15, service in its own process, process-local network probe enabled |
+| Load | Shared development machine with other test and build work. No exclusive CPU reservation, cache flush or antivirus exclusion. |
+
+The [independent runner](acceptance.md) creates a temporary source tree on the local volume. It writes 50 modules per directory and one changing file. All modules have different first lines and 100 identical short comment lines. The 5,001-file initial tree contains 5,063,900 bytes. The smaller 1,001-file tree contains 1,011,900 bytes. Neither fixture has a Git repository or linked transcript. The repeated text compresses well and understates storage requirements for less repetitive projects.
+
+First protection starts after fixture creation and service startup. CPU deltas and periodic memory samples begin after the first successful snapshot. The Windows high-water mark covers the service's entire lifetime, including startup. The runner reads [GetProcessTimes](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesstimes) and [process memory counters](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex) from the service child. CPU percentages use one logical processor as 100%. Working-set measurements are in MiB. Sampled storage totals include application databases and journals. They exclude source files, allocated filesystem overhead and the application package.
+
+Process and storage samples normally occur every two seconds. Waiting for an autosave extends the sampling interval. Snapshot discovery polls the service every 0.5 seconds, so the observed delay includes polling time. The measurements exclude the desktop shell, Git, independent agents and the test harness. They cannot establish total desktop resource use.
+
+## Initial scan investigation
+
+The [first run](acceptance-results/windows-scale-first-timeout.json) exceeded the test client's 30-second response deadline. The next diagnostic allowed up to 240 seconds for this benchmark's initial protection call only. The service completed the scan before that deadline. A subsequent service build introduced bounded parallel file reads. Each completed short run observed 30 seconds idle and 60 seconds of periodic edits after the first snapshot.
+
+| Run | First save | Idle CPU | Editing CPU | Working-set high-water mark | New snapshots | Slowest observed save | Final data |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Earlier reader](acceptance-results/windows-scale-baseline.json) | 49.178 s | 1.771% | 2.187% | 32.64 MiB | 4 | 2.017 s | 3.25 MiB |
+| [Bounded reader](acceptance-results/windows-scale-tuned.json) | 7.958 s | 1.875% | 1.432% | 32.40 MiB | 4 | 2.019 s | 3.18 MiB |
+| [Later four-adapter build](acceptance-results/windows-scale-four-agents.json) | 10.530 s | 1.875% | 1.719% | 35.53 MiB | 4 | 2.028 s | 3.59 MiB |
+
+All 5,005 content blocks in each completed short run inflated successfully and both databases passed integrity and foreign-key checks. The first two completed runs counted snapshots. The last run also compared each new snapshot to what the runner wrote. The earlier reader ran while the checkout changed. The other two runs used frozen copies of their measured Python source. No model was launched in any of these workloads.
+
+## Ninety-minute observations
+
+The [1,001-file run](acceptance-results/windows-soak-90.json) used an earlier service revision. A single process ran throughout while the development checkout changed. The service used 26.9375 CPU seconds over 5,400 measured seconds, equivalent to 0.499% of one logical processor. Peak **sampled** working set reached 27.55 MiB and final data occupied 1.98 MiB. Two databases passed integrity and foreign-key checks, with 1,228 content blocks successfully decompressed.
+
+| Fixture and interval | Samples | CPU seconds | CPU | Saves observed | Longest observed delay |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,001 files, first 30 min idle | 902 | 4.6875 | 0.260% | 0 | N/A |
+| 1,001 files, next 60 min editing | 1,585 | 22.2500 | 0.618% | 227 | 3.052 s |
+
+This earlier runner checked that edits produced new snapshots. It did not compare each saved file to the exact edit. Its report identifies the starting source tree and records the checkout change. The service was not relaunched during the measurement.
+
+The [5,001-file run](acceptance-results/windows-soak-active-90.json) used a frozen source copy with the bounded reader. The program checked the copy's digest on completion. Changes to the development checkout did not enter the running copy. Initial protection took 5.685 seconds, followed by 5,400.003 seconds of periodic writes. Each interval contained 112 edits. Every checked snapshot returned the expected content, and the final snapshot ID of each interval still matched its last verified save.
+
+| Elapsed | Samples | CPU seconds | CPU | Median delay | 95th percentile | Longest delay | Final working set | Final data |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0–30 min | 786 | 71.0625 | 3.948% | 2.028 s | 2.385 s | 2.619 s | 31.66 MiB | 3.98 MiB |
+| 30–60 min | 779 | 82.2500 | 4.569% | 2.122 s | 2.569 s | 4.082 s | 29.59 MiB | 4.42 MiB |
+| 60–90 min | 771 | 79.8281 | 4.435% | 2.083 s | 4.236 s | 5.480 s | 29.41 MiB | 4.91 MiB |
+
+Total CPU time was 233.1406 seconds. Private committed memory started at 18.28 MiB, reached 22.00 MiB at the second interval boundary and ended at 21.50 MiB. Data grew from 3.15 MiB to 4.91 MiB. After clean shutdown, two databases passed integrity and foreign-key checks. The independent scan inspected 16,019 rows and inflated 5,337 content blocks. The service wrote no diagnostic lines to standard error.
+
+The last interval had a higher 95th percentile delay. Other builds and tests were running, and the two 90-minute runs overlapped. The measurements cannot separate host load from service behavior. They do not establish a latency guarantee or exclude slower growth in a much longer run. The two fixtures also differ in size and service revision, so the idle and active CPU figures cannot isolate the effect of periodic edits alone.
+
+## Reproduce
+
+Use a fresh report name for each run and a local temporary directory with enough free space. Run the commands from the repository root.
+
+```powershell
+python acceptance/run.py --no-faults --soak-seconds 90 --files 5000 --report acceptance/results/scale.json
+python acceptance/run.py --no-faults --soak-seconds 5400 --files 1000 --report acceptance/results/idle-and-active.json
+python acceptance/run.py --no-faults --soak-seconds 5400 --active-throughout --files 5000 --report acceptance/results/active.json
+```
+
+The current checkout reproduces the workloads with its current service and harness. Each report identifies the source revision by digest. A full-day session, a multi-gigabyte repository and a machine reboot remain separate tests.
