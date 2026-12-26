@@ -1,0 +1,30 @@
+{
+  "format": "agent-blackbox.renderer-recovery.v1",
+  "status": "PASS",
+  "started": "2026-12-26T20:02:19.980Z",
+  "fixture": "synthetic IPC",
+  "checks": [
+    "keyboard-setup-without-agents",
+    "session-link-consent-and-partial-record",
+    "native-resume-denial-and-unlink-consent",
+    "handoff-draft-consent-and-explicit-reviewer",
+    "inert-import-preview-and-cancellation",
+    "browse-paged-files-and-preview-tabs",
+    "stale-compare-refresh-and-hidden-selection",
+    "language-round-trip-keeps-reviewed-copy",
+    "discard-regenerates-in-current-language",
+    "switch-project-and-recipient-without-draft-crossover",
+    "lost-recipient-closes-consent-without-substitution",
+    "blank-draft-never-restores-or-sends-default-summary",
+    "lost-reviewer-invalidates-previous-consent",
+    "storage-startup-retry-interruption-and-agent-rescan",
+    "timeline-pagination-and-no-change-capture"
+  ],
+  "unexpectedRequests": 0,
+  "ui_sha256": {
+    "index.html": "de0d3b2d593e7ccb7e51d8845182cbc6e8041aa5192661a2dc00f8da03dbd099",
+    "assets/index-DJbM13xB.js": "9824ac9c3b8dcc98710504d02f86d55d98ef9c7bf15bab6a410a4597f8557f60",
+    "assets/index-4BSoXHxw.css": "2b5453de10a91bf978d6b6434716eb97e0690d9c07377865c5972367b5ac3150"
+  },
+  "browser": "159.0.8154.113"
+}

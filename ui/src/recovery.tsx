@@ -181,20 +181,28 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
     ?? state.profiles.find(p => !p.profile && agentAvailable(state, p.id))
     ?? state.profiles.find(p => p.id !== project.agent && !p.profile && !state.blocked_agents.includes(p.id))
     ?? projectProfile(project)
-  const [picked, setPicked] = useState(() => profileKey(firstOther))
-  const target: Profile = state.profiles.find(p => profileKey(p) === picked) ?? firstOther
-  const canStart = agentAvailable(state, target.id) && project.active && !project.error
+  // Keep the recipient the user chose even when that profile goes offline.
+  // An automatic fallback here could disclose an edited brief to another account.
+  const [picked, setPicked] = useState<Profile>(firstOther)
+  const current = state.profiles.find(p => profileKey(p) === profileKey(picked))
+  const target = current ?? picked
+  const canStart = !!current && agentAvailable(state, target.id) && project.active && !project.error
   const reviewer = target.id !== 'codex' && agentAvailable(state, 'codex')
     ? state.profiles.find(p => p.id === 'codex' && p.profile === (project.agent === 'codex' ? project.profile : null))
     : undefined
   const targetId = handoff ? target.id : null
   const edited = Boolean(packet && draft !== packet.markdown)
   const ready = Boolean(packet && draft.trim() && !fault && !op.busy)
-  const draftLanguage = useRef(language)
+  const consentValid = !!sending && canStart && profileKey(sending.profile) === profileKey(target)
+    && sending.partners.every(p => reviewer && profileKey(p) === profileKey(reviewer))
   useEffect(() => {
-    // The language switch is available while editing. Never erase an unsaved copy.
-    if (edited && draftLanguage.current !== language) return
-    draftLanguage.current = language
+    if (sending && !consentValid && !op.busy) setSending(undefined)
+    if (includeReview && !reviewer) setIncludeReview(false)
+  }, [sending, consentValid, op.busy, includeReview, reviewer])
+  useEffect(() => {
+    // This panel is keyed by project and mode. A language round-trip or a
+    // background refresh must never reinsert content removed from a draft.
+    if (edited) return
     const ticket = ++latest.current
     setFault('')
     setPacket(undefined)
@@ -220,7 +228,7 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
     if (incoming) setImporting(incoming)
   })
   const send = () => op.run(async () => {
-    if (!sending) return
+    if (!sending || !consentValid) return
     const run = await api.handoff(project.id, sending.profile, language, sending.text, sending.partners)
     await refresh()
     setSending(undefined)
@@ -238,12 +246,23 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
       <label className="field">
         {t('交接给', 'Hand off to')}
         <Select id="handoff-target" label={t('交接目标', 'Recipient')} value={profileKey(target)}
-          onChange={value => { setIncludeReview(false); setPicked(value) }} disabled={op.busy || edited}>
+          onChange={value => {
+            const next = state.profiles.find(p => profileKey(p) === value)
+            if (next) { setIncludeReview(false); setPicked(next) }
+          }} disabled={op.busy || edited}>
+          {!current && <option value={profileKey(picked)} disabled>
+            {profileName(picked)}{t(' · 已不可用', ' · Unavailable')}
+          </option>}
           {state.profiles.map(p => <option key={profileKey(p)} value={profileKey(p)}>
             {profileName(p)}{p.id === 'antigravity' && t(' · 实验性', ' · Experimental')}{agentAvailable(state, p.id) ? '' : t(' · 仅导出', ' · Export only')}
           </option>)}
         </Select>
       </label>
+    </div>}
+    {handoff && !current && <div data-testid="handoff-unavailable">
+      <Alert>{edited
+        ? t('原接收者已不可用。请先保存副本，再撤销编辑并重新选择接收者。', 'The recipient is unavailable. Save a copy, then discard edits to choose another recipient.')
+        : t('原接收者已不可用。请重新选择接收者。', 'The recipient is unavailable. Choose another recipient.')}</Alert>
     </div>}
     {handoff && canStart && reviewer && <label className="check-line">
       <input type="checkbox" checked={includeReview} disabled={op.busy} data-testid="handoff-codex-review"
@@ -268,7 +287,7 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
             {edited && <button className="text-button compact" onClick={() => {
               setDraft(packet.markdown)
               setEditing(false)
-              if (draftLanguage.current !== language) changed()
+              changed()
             }}>{t('撤销编辑', 'Discard edits')}</button>}
             <button className="text-button compact" onClick={() => setEditing(!editing)}>
               {editing ? t('预览', 'Preview') : t('编辑副本', 'Edit copy')}
@@ -281,7 +300,7 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
       {edited && <p className="hint">{t('此编辑仅用于当前副本。离开页面后会丢失，请先复制或保存。', 'Edits apply to this copy only. Copy or save before leaving the page.')}</p>}
     </>}
     {op.error && !sending && <Alert tone="bad">{op.error}</Alert>}
-      {handoff && !canStart && <Alert tone="plain">{state.blocked_agents.includes(target.id)
+      {handoff && current && !canStart && <Alert tone="plain">{state.blocked_agents.includes(target.id)
         ? t('该代理已禁用启动。仍可在本机复制或导出材料。', 'Launching this agent is disabled. You can copy or export the context locally.')
         : agentAvailable(state,target.id)
       ? t('当前工程保护未就绪。可先导出材料。', 'Protection is not ready. You can still export the context.')
@@ -306,7 +325,7 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
         <button className="button compact" disabled={op.busy || edited} onClick={load} data-testid="packet-import"><Upload size={15} />{t('导入 JSON', 'Import JSON')}</button>
       </div>
     </details>
-    {sending && <Confirm title={t('确认交接范围', 'Confirm handoff')} error={op.error} busy={op.busy}
+    {sending && consentValid && <Confirm title={t('确认交接范围', 'Confirm handoff')} error={op.error} busy={op.busy}
       onClose={() => { op.clear(); setSending(undefined) }} onConfirm={send} confirm={t('授权并启动', 'Allow and start')}>
       <p className="break"><strong>{project.name}</strong> → <strong>{profileName(sending.profile)}</strong></p>
       {sending.partners.map(partner => <p key={profileKey(partner)}>
@@ -314,7 +333,11 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
         <strong> {profileName(partner)}</strong>
       </p>)}
       {sending.profile.id === 'antigravity' && <Alert>{t('Antigravity CLI 接入处于实验阶段。测试证据不足时无法自动合并。', 'Antigravity CLI support is experimental. Integration requires verified test evidence.')}</Alert>}
-      <p>{t('允许所选代理使用上方摘要和受保护的工程文件进行协作。它可能将内容发送到服务商并消耗现有额度。请确认你有权向这个账号分享。', 'Allow this agent to work with the reviewed summary and protected project files. It may send content to its provider and use your quota. Confirm you can share with this account.')}</p>
+      <details>
+        <summary>{t('核对将发送的摘要', 'Check the exact summary')}</summary>
+        <pre className="code-panel break" data-testid="handoff-final-text">{sending.text}</pre>
+      </details>
+      <p>{t('所选代理会收到摘要和保护范围内的工程文件。编辑摘要不会删改这些文件。请确认允许所选账号将这些内容发送给服务商并使用现有额度。', 'Selected agents receive the summary and covered project files. Editing the summary leaves those files intact. Confirm you can share both with these accounts and providers and use your quota.')}</p>
     </Confirm>}
     {notes && <ProjectNotes onClose={() => setNotes(false)} onSave={() => { setNotes(false); changed() }} />}
     {importing && <PacketImport packet={importing} onClose={() => setImporting(undefined)} onImported={() => { setImporting(undefined); changed() }} />}
