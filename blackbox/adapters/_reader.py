@@ -260,4 +260,7 @@ class Reader:
             "text": clean(self.answer)[:MAX_TEXT], "events": self.events.export(),
             "session_id": self.session_id, "failed": bool(self.error), "error": self.error or None,
             "partial": self.events.partial or len(self.answer) > MAX_TEXT,
+            # A shortened display of a file and a missing tool event are different.
+            # Never apply this to imported session logs, only to a completed invocation.
+            "event_window_complete": not (self.error or self.events.evicted or len(self.answer) > MAX_TEXT),
         }

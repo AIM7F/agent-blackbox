@@ -1,8 +1,10 @@
 """Review transcript checks. No command in any fixture is executed."""
 import json
 import unittest
+from unittest.mock import patch
 
-from blackbox.jobs_plan import review_result
+from blackbox import adapters
+from blackbox.jobs_plan import review_events, review_result
 
 ROOT = r"D:\Review Lab\standalone-3"
 CMD = "python -B -m unittest discover -s tests -v"
@@ -34,6 +36,43 @@ def review(*events, files=FILES):
 
 
 class TranscriptTests(unittest.TestCase):
+    @staticmethod
+    def parse(*events):
+        records = [{"type": "item.completed", "item": {"type": "command_execution",
+                    "command": event["command"], "aggregated_output": event["output"],
+                    "exit_code": event["exit_code"]}} for event in events]
+        records.append({"type": "turn.completed"})
+        return adapters.parse_output("codex", "\n".join(json.dumps(row) for row in records))
+
+    def test_verbose_source_inspection_does_not_erase_a_separate_test_run(self):
+        for command in [r'''"C:\\WINDOWS\\system32\\cmd.exe" /c 'python -B -m tokenize -e tests/test_duration.py' ''',
+                        "Get-Content -LiteralPath tests/test_duration.py", "cat duration.py"]:
+            with self.subTest(command=command):
+                parsed = self.parse(result(command, "source line\n" * 2000), result())
+                self.assertTrue(parsed["partial"])
+                self.assertTrue(parsed["event_window_complete"])
+                self.assertTrue(parsed["events"][0]["truncated"])
+                self.assertEqual(review(*review_events(parsed))["verdict"], "approve")
+                self.assertEqual(len(review_events(parsed)), 1)
+
+    def test_dropped_events_or_untrusted_partial_output_still_block_merge(self):
+        long = "display\n" * 3000
+        for first in [result("echo hello", long), result(CMD, long + OUT),
+                      result("cat tests/test_duration.py", long, exit_code=1),
+                      result("type .env", long), result("cat a.py && python -m unittest", long)]:
+            with self.subTest(command=first["command"]):
+                self.assertEqual(review_events(self.parse(first, result())), [])
+        with patch("blackbox.adapters._events.MAX_EVENTS", 2):
+            parsed = self.parse(result(exit_code=1), result("type duration.py", long), result())
+        self.assertTrue(parsed["partial"])
+        self.assertFalse(parsed["event_window_complete"])
+        self.assertFalse(review_events(parsed))
+        self.assertEqual(review_events({"events": [result()], "partial": True}), [])
+
+    def test_truncated_source_does_not_hide_an_earlier_failure(self):
+        parsed = self.parse(result(exit_code=1), result("cat test.py", "z" * 20000), result())
+        self.assertEqual(review(*review_events(parsed))["tests"], "failed")
+
     def test_bind_changed_file_and_distinct_methods(self):
         for command, binding in [(CMD, "listed"), (ABS, "absolute"),
                                  (r'"C:\\WINDOWS\\system32\\cmd.exe" /c ' + "'" + CMD + "'", "listed"),

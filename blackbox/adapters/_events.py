@@ -87,6 +87,7 @@ class Events:
         self.first_request: dict | None = None
         self.items: deque[dict] = deque()
         self.partial = False
+        self.evicted = False
         self.size = 0
 
     def add(self, line: int, kind: str, value: object, at: object = None, **extra: Any) -> None:
@@ -107,6 +108,7 @@ class Events:
         while len(self.items) > MAX_EVENTS or self.size > 2_000_000:
             self.size -= len(self.items.popleft()["text"])
             self.partial = True
+            self.evicted = True
 
     def result(
         self, line: int, command: str, output: str, code: object = None,

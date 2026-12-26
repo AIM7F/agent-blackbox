@@ -17,7 +17,7 @@ from typing import Any
 
 from . import adapters
 from .jobs_activity import Activity, category
-from .jobs_plan import instructions, owns, plan, review_result, roles
+from .jobs_plan import instructions, owns, plan, review_events, review_result, roles
 from .jobs_process import execute
 from .jobs_workspace import Workspaces
 from .privacy import redact
@@ -812,8 +812,7 @@ class Scheduler:
             if self._work.collect(run, task, baseline=expected):
                 return {**fields, "status": "failed", "error": "review_write",
                         "detail": "The reviewer modified its working copy. The review cannot be trusted."}
-            verdict = review_result(parsed["text"], [] if parsed.get("partial") else parsed["events"],
-                                    list(additions), workspace=workspace)
+            verdict = review_result(parsed["text"], review_events(parsed), list(additions), workspace=workspace)
             verdict["reason"] = self._clean(verdict["reason"], run, settings)
             return {**fields, "status": "done", "detail": verdict["reason"], "_review": verdict}
         return {**fields, **self._result(task["id"], self._work.collect(run, task))}

@@ -323,8 +323,8 @@ _FAIL = re.compile(
 )
 
 
-def _runner_command(command: str) -> str:
-    """Accept one direct runner, optionally framed by the provider's native Windows shell."""
+def _direct_command(command: str) -> str:
+    """Unwrap at most one native Windows shell. Never execute a receipt."""
     command = command.strip()
     if len(command) > 8192 or re.search(r"[|;&><\r\n\x60$%!^]", command):
         return ""
@@ -333,9 +333,39 @@ def _runner_command(command: str) -> str:
         command = command[shell.end():].strip()
         if len(command) > 1 and command[0] in ("'", '"') and command[-1] == command[0]:
             command = command[1:-1]
-    if not _RUNNERS.match(command):
-        return ""
     return command
+
+
+def _runner_command(command: str) -> str:
+    candidate = _direct_command(command)
+    return candidate if _RUNNERS.match(candidate) else ""
+
+
+_DISPLAY = re.compile(
+    r"(?:python(?:[0-9.]+)?(?:\.exe)?\s+(?:-B\s+)?-m\s+tokenize\s+(?:-e\s+)?"
+    r"|(?:get-content|type|cat)\s+(?:-(?:literal)?path\s+)?)"
+    r"(?:[\w./\\-]+|\"[\w. /\\-]+\"|'[\w. /\\-]+')", re.I,
+)
+
+
+def review_events(parsed: dict) -> list[dict]:
+    """Allow clipped *file displays* only. Dropped events could hide a test failure."""
+    events = parsed["events"]
+    if parsed.get("failed"):
+        return []
+    if not parsed.get("partial"):
+        return events
+    if parsed.get("event_window_complete") is not True:
+        return []
+    clipped = [e for e in events if e.get("truncated")]
+    if not clipped:
+        return []
+    for item in clipped:
+        if (item.get("kind") != "result" or type(item.get("exit_code")) is not int
+                or item["exit_code"] != 0 or item.get("output") in (None, "", "[REDACTED]")
+                or not _DISPLAY.fullmatch(_direct_command(str(item.get("command") or "")))):
+            return []
+    return [e for e in events if not e.get("truncated")]
 
 
 def _direct_runner(command: str) -> bool:
