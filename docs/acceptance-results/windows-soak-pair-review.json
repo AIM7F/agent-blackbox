@@ -1,0 +1,55 @@
+{
+  "schema": "agent-blackbox.soak-review.v1",
+  "result": "PASS",
+  "receipt_sha256": {
+    "service": "07ce475d17ed2beb56e4350df261d3853ec7c0d295515b7af7d228b88e0baf55",
+    "desktop": "ebbae76bc32aec4659d446eea377c6543c736173ba54dcf3944784f094732d04"
+  },
+  "scope": "Reported measurements only. No authentication, provider run or network isolation verified.",
+  "service": {
+    "mode": "packaged-interpreter",
+    "requested_seconds": 5400,
+    "observed_seconds": 5401.96,
+    "source_digest_recorded": false,
+    "sources_unchanged_on_disk": null,
+    "active_throughout": true,
+    "initial_files": 5001,
+    "samples": 2339,
+    "saves": 334,
+    "slowest_save_seconds": 2.633,
+    "cpu_seconds": 266.4844,
+    "percent_one_core": 4.933,
+    "peak_sampled_rss_bytes": 39780352,
+    "peak_sampled_data_bytes": 5682160,
+    "final_data_bytes": 5682160,
+    "limitations": [
+      "No independent service artifact binding. Resource measurements cover the service process only.",
+      "No service source digest recorded."
+    ]
+  },
+  "desktop": {
+    "requested_seconds": 5400,
+    "observed_seconds": 5400.031,
+    "samples": 361,
+    "saves": 180,
+    "largest_sample_gap_ms": 15016,
+    "p95_save_ms": 2075,
+    "slowest_save_ms": 2108,
+    "cpu_intervals": 360,
+    "mean_cpu_percent": 0.1914,
+    "peak_working_set_KiB": 462148,
+    "final_user_data_bytes": 16676948,
+    "final_library_bytes": 1168672,
+    "user_data_growth_bytes": 2850902,
+    "library_growth_bytes": 889080,
+    "clean_exits": 2,
+    "inventory_checks": null,
+    "inventory_files": null,
+    "package_compared": false,
+    "limitations": [
+      "Electron only. GPU process working set is host RAM. UserData includes the library.",
+      "Desktop receipt lacks a complete application tree inventory.",
+      "No independent portable package report compared."
+    ]
+  }
+}

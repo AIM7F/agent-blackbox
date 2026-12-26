@@ -144,6 +144,10 @@ def run_suite(suite: Scenarios, args: argparse.Namespace, report: dict) -> None:
 def main() -> int:
     args = options()
     source = Path(__file__).resolve().parents[1] / "blackbox"
+    if args.packaged_python:
+        source = args.packaged_python.parent / "blackbox"
+        if not (source / "__main__.py").is_file() or source.resolve(strict=True) != source:
+            raise ValueError("Use the embedded interpreter next to the reviewed blackbox directory.")
     report = {
         "schema": "agent-blackbox.acceptance.v1",
         "started_utc": timestamp(),
@@ -151,7 +155,7 @@ def main() -> int:
         "no_faults": args.no_faults,
         "host": {"os": platform.system(), "release": platform.release(), "version": platform.version(),
                  "machine": platform.machine(), "harness_python": platform.python_version()},
-        "source_sha256": None if args.packaged_python else fingerprint(source),
+        "source_sha256": fingerprint(source),
         "network_scope": (
             "no operating-system or per-process network denial injected"
             if args.packaged_python else
@@ -190,9 +194,9 @@ def main() -> int:
         if not args.packaged_python and fingerprint(frozen) != report["source_sha256"]:
             raise RuntimeError("protected copy of application source changed during testing")
     report["finished_utc"] = timestamp()
-    if not args.packaged_python:
-        report["sources_unchanged_on_disk"] = report["source_sha256"] == fingerprint(source)
+    report["sources_unchanged_on_disk"] = report["source_sha256"] == fingerprint(source)
     passed = all(case["result"] == "PASS" for case in report["cases"])
+    passed = passed and (not args.packaged_python or report["sources_unchanged_on_disk"])
     report["result"] = "PASS" if passed else "FAIL"
     output = json.dumps(report, indent=2, ensure_ascii=True) + "\n"
     if args.report:

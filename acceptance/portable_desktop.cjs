@@ -1,9 +1,9 @@
 'use strict'
 
 // Opt-in Windows x64 acceptance for a newly extracted, independently verified ZIP.
-// node acceptance/portable_desktop.cjs --root "<D-drive folder>\Agent Blackbox" --sha256 <exe SHA-256> [--soak-seconds 5400]
+// node acceptance/portable_desktop.cjs --root "<D-drive folder>\Agent Blackbox" --sha256 <exe SHA-256> --tree-sha256 <tree SHA-256> [--soak-seconds 5400]
 // The caller verifies the archive and its manifest before extraction. This check
-// verifies the executable again before each launch. It writes only synthetic
+// verifies every app file before launches and after quitting. It writes only synthetic
 // projects, isolated test state and the portable app's own new UserData.
 // Keep the test output private. No screenshots, project paths or OS IDs in stdout.
 const fs = require('node:fs')
@@ -47,6 +47,43 @@ function regular(file) {
   const item = fs.lstatSync(file)
   requireCheck(item.isFile() && item.nlink === 1 && item.size > 0 && !item.isSymbolicLink(), 'unsafe_file')
   return item
+}
+
+async function verifyInventory(base, trusted) {
+  const app = path.join(base, 'App')
+  const rows = []
+  let total = 0
+  async function visit(directory, depth) {
+    requireCheck(depth < 12, 'unexpected_distribution_depth')
+    localDirectory(directory)
+    const children = fs.readdirSync(directory).sort()
+    requireCheck(children.length && children.length < 1024, 'unexpected_distribution_folder')
+    for (const name of children) {
+      const file = path.join(directory, name)
+      const before = fs.lstatSync(file, { bigint: true })
+      requireCheck(!before.isSymbolicLink(), 'linked_distribution_file')
+      if (before.isDirectory()) {
+        await visit(file, depth + 1)
+        continue
+      }
+      requireCheck(before.isFile() && before.nlink === 1n && before.size > 0n &&
+        before.size < 400n * 1024n * 1024n && rows.length < 2048, 'invalid_distribution_file')
+      total += Number(before.size)
+      requireCheck(total < 550 * 1024 * 1024, 'unexpected_distribution_size')
+      const hash = createHash('sha256')
+      for await (const bytes of fs.createReadStream(file)) hash.update(bytes)
+      const after = fs.lstatSync(file, { bigint: true })
+      requireCheck(after.isFile() && !after.isSymbolicLink() && after.nlink === 1n &&
+        ['dev', 'ino', 'mtimeNs', 'size'].every(k => before[k] === after[k]), 'distribution_changed')
+      rows.push([path.relative(app, file).replaceAll('\\', '/'), hash.digest('hex')])
+    }
+  }
+  await visit(app, 0)
+  const digest = createHash('sha256').update(JSON.stringify(rows)).digest('hex')
+  requireCheck(digest === trusted, 'distribution_digest_mismatch')
+  report.tree_digest = digest
+  report.inventory_files = rows.length
+  report.inventory_checks = (report.inventory_checks ?? 0) + 1
 }
 
 async function verifyBinary(base, digest) {
@@ -281,7 +318,7 @@ async function soak({ seconds, instance, read, projectId, project, data, initial
 
 async function exercise() {
   const { values } = parseArgs({
-    options: { root: { type: 'string' }, sha256: { type: 'string' }, 'soak-seconds': { type: 'string' } },
+    options: { root: { type: 'string' }, sha256: { type: 'string' }, 'tree-sha256': { type: 'string' }, 'soak-seconds': { type: 'string' } },
     allowPositionals: false, strict: true,
   })
   const requested = values['soak-seconds']
@@ -290,6 +327,8 @@ async function exercise() {
     'soak_seconds_must_be_60_to_7200')
   const input = values.root || ''
   const digest = (values.sha256 || '').toLowerCase()
+  const treeDigest = (values['tree-sha256'] || '').toLowerCase()
+  requireCheck(/^[a-f0-9]{64}$/.test(treeDigest), 'trusted_tree_digest_required')
   requireCheck(process.platform === 'win32' && process.arch === 'x64', 'windows_x64_required')
   // Windows Playwright can use a shell internally. Reject metacharacters and
   // noncanonical paths before handing it a verified executable path.
@@ -342,6 +381,7 @@ async function exercise() {
   async function session(reopen) {
     const phase = reopen ? 'reopen' : 'first'
     report.stage = phase + '_launch'
+    await verifyInventory(base, treeDigest)
     const exe = await verifyBinary(base, digest)
     if (reopen) {
       requireCheck(storageProof(library, projectId).every((ino, i) => ino === savedFiles[i]), 'history_replaced')
@@ -561,6 +601,18 @@ async function exercise() {
         report.stage = 'rescue_preview'
         await click('nav-timeline')
         await originalVersion()
+        await page.getByRole('button', { name: 'Browse all files', exact: true }).click()
+        const browse = page.getByRole('dialog', { name: 'Browse saved files' })
+        await expect(browse).toBeVisible()
+        await expect(id('saved-file-content')).toHaveText('Project notes.')
+        await browse.getByRole('button', { name: 'title.py', exact: true }).click()
+        await expect(id('saved-file-content')).toHaveText(initial.trim())
+        await expect(browse.locator('.content-tabs,.line-diff')).toHaveCount(0)
+        requireCheck(!fs.existsSync(project) && fs.readFileSync(path.join(moved, 'notes.md'), 'utf8') === kept,
+          'saved_preview_accessed_live_tree')
+        await page.keyboard.press('Escape')
+        await expect(browse).toHaveCount(0)
+        report.archived_preview_verified = true
         await click('rescue-copy')
         await expect(id('rescue-paths')).toContainText('title.py')
         requireCheck(fs.readdirSync(parent).length === 0, 'rescue_wrote_before_approval')
@@ -600,6 +652,7 @@ async function exercise() {
   }
   await session(false)
   await session(true)
+  await verifyInventory(base, treeDigest)
   report.stage = 'complete'
   report.status = 'PASS'
 }

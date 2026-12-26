@@ -4,6 +4,17 @@ In the [90-minute active run](acceptance-results/windows-soak-active-90.json), t
 
 On 2026-12-26 a 5,001-file fixture took **10.530 seconds** from the protection request to the first confirmed snapshot on a build with four agent adapters. An earlier single-reader build took 49.178 seconds. The first tested bounded-reader build took 7.958 seconds. These are individual development runs on one shared host. They do not predict first-save times for another repository.
 
+## Earlier packaged runs
+
+Two 90-minute tests ran concurrently on December 26. The [portable application](acceptance-results/windows-portable-soak-90.json) and [embedded service](acceptance-results/windows-packaged-soak-90.json) used separate generated projects. The [receipt check](acceptance-results/windows-soak-pair-review.json) covers measured intervals, process statistics and recovery checks. This desktop receipt identifies the executable, without a complete tree digest. The earlier service receipt has no independent source fingerprint. The tests predate the saved-only file viewer.
+
+| Trial | Verified edits | Latency | Resource observations |
+| --- | ---: | --- | --- |
+| Desktop in the tray | 180 over 5,400.031 s | Median 2.047 s, 95th percentile 2.075 s, maximum 2.108 s | 361 samples. Mean Electron CPU reading 0.1914%. Highest sampled sum of working sets 451.32 MiB. Library growth 889,080 bytes. |
+| Separate service with 5,001 files | 334 over 5,401.960 s | Maximum 2.633 s | 2,339 samples. Mean 4.933% of one logical processor. Process high-water working set 38.06 MiB. Final data 5,682,160 bytes. |
+
+The desktop quit cleanly twice. On reopening it found the last saved edit, restored a chosen file while keeping the others, and copied out a version after the original folder moved. The app metrics omit Python and may count shared pages in more than one process. The GPU process number is host RAM. Read the two CPU measures separately. Neither trial involved a provider or a live customer project.
+
 ## Test host and method
 
 | Item | Observed configuration |

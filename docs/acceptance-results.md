@@ -4,6 +4,14 @@
 
 **以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
 
+## 离线浏览与旧任务授权
+
+产品源码截至 `6b546f4`。[源码服务](acceptance-results/windows-source-release.json)的 21 项非中断检查通过，包含工程移开后的历史内容检查。[普通权限](acceptance-results/windows-ordinary-release.json)的 8 项文件和 Git 检查通过。没有改变原用户的目录权限。另有[前端 54 组模拟检查](interaction-coverage.md)和[离线入门图解 12 项](acceptance-results/windows-illustrated-guide.json)。首次试跑最后一组文件复核时，脚本在中文界面找英文按钮而超时。改为按当前语言定位，重跑全部 7 组文件复核通过。没有把自动化耗时当成首次用户的操作速度。
+
+## 独立重建与内置解释器复测
+
+以 `c22f4b7` 的源码归档为输入，在全新目录仅用本机锁定的依赖缓存、无 Git 元数据的源码和已核对的工具构建。[独立打包检查](acceptance-results/windows-rebuild-upgrade.json)核对了 151 个文件、153 个便携包条目、安装包和内置服务。随后[在内置解释器上运行](acceptance-results/windows-rebuild-local.json)的 21 项本地验收通过。测试前后的 32 份 Python 源文件摘要与[源码运行](acceptance-results/windows-source-upgrade.json)相同。该摘要不包含桌面资源、第三方运行时或原生代码。
+
 ## 升级时的隐私与恢复
 
 本轮产品改动截至 `22ba257`。真实进程和模拟后端的界面检查分开统计，未启动 Claude Code 或登录账号。

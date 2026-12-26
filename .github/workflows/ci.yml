@@ -90,6 +90,10 @@ jobs:
         run: |
           python -I -B -X utf8 acceptance/verify_protocol.py
           if ($LASTEXITCODE -ne 0) { throw "Protocol checks failed." }
+          python -I -B -X utf8 acceptance/test_protocol_boundaries.py
+          if ($LASTEXITCODE -ne 0) { throw "Handoff consent boundary failed." }
+          python -I -B acceptance/verify_soak.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Performance report consistency check failed." }
           python -I -B acceptance/verify_published_live.py --self-test
           if ($LASTEXITCODE -ne 0) { throw "Independent review records disagree." }
           python -I -B acceptance/verify_delivery.py --self-test

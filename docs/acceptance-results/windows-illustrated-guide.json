@@ -1,0 +1,19 @@
+{
+  "status": "PASS",
+  "scope": "offline-single-file-guide",
+  "checks": [
+    "zh-320",
+    "en-320",
+    "zh-390",
+    "en-390",
+    "zh-768",
+    "en-768",
+    "zh-1000",
+    "en-1000",
+    "zh-1280",
+    "en-1280",
+    "keyboard-language",
+    "print-closed-topics"
+  ],
+  "unexpectedRequests": 0
+}

@@ -1,0 +1,22 @@
+{
+  "format": "agent-blackbox.renderer-selection.v1",
+  "status": "PASS",
+  "fixture": "synthetic IPC",
+  "started": "2026-12-26T21:23:22.473Z",
+  "checks": [
+    "restore-only-original-selection-after-new-deletion",
+    "identical-add-delete-and-replace-retained-after-explicit-select-all",
+    "reject-changed-content-category-and-unknown-identifiers",
+    "failed-refresh-retry-and-fresh-scope",
+    "invalidate-open-confirmation-on-background-refresh",
+    "proposal-identity-conflict-and-integration-payload",
+    "uncertain-write-requires-fresh-comparison"
+  ],
+  "unexpectedRequests": 0,
+  "ui_sha256": {
+    "index.html": "2f5fcfd43f692730c6a1187f15de5b4f89fa4647f150e4ac9ea3142a55079f4a",
+    "assets/index-BwdbMEWQ.js": "cd4e44006926979754addf75e38adf4955144fae63d6557652f097fbda728cc1",
+    "assets/index-4BSoXHxw.css": "2b5453de10a91bf978d6b6434716eb97e0690d9c07377865c5972367b5ac3150"
+  },
+  "browser": "159.0.8154.113"
+}

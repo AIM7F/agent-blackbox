@@ -8,16 +8,29 @@ The [control coverage table](interaction-coverage.md) separates synthetic render
 
 ~~~powershell
 python -I -B acceptance/verify_protocol.py
+python -I -B -X utf8 acceptance/test_protocol_boundaries.py
+python -I -B acceptance/verify_soak.py --self-test
 python -I -B acceptance/verify_published_live.py --self-test
 python -I -B acceptance/verify_delivery.py --self-test
 python -I -B scripts/handbook.py
 npm run ui
 node acceptance/ui_states.cjs
 node acceptance/ui_recovery.cjs
+node acceptance/ui_selection.cjs
 node acceptance/handbook.cjs
 ~~~
 
 The protocol exercise uses synthetic packets. Published-receipt checks validate relationships between historical reports without launching agents. The delivery self-test creates a synthetic file set in a temporary folder. To check a real local review directory, provide its directory name in place of `--self-test`. Pin `--commit` and `--sums-sha256` to trusted values obtained separately. The verifier reads the delivery without unpacking it. It cannot verify the identity of the person who built the executables.
+
+## Check long runs
+
+The [portable desktop procedure](ux.md) uses an independent executable hash and the package verifier's `tree_digest`. The service checks its own Python file set before and after the exercise. Bind a desktop report to its exact package report and compare each claimed duration to the requested duration. These checks catch inconsistent counters and missing evidence. They cannot authenticate the original measurements. Older service reports may lack an executable or source digest.
+
+```powershell
+python -I -B acceptance/verify_soak.py --service service.json --desktop desktop.json --package-report package.json --expect-seconds 5400
+```
+
+Use one of `--desktop` or `--service` for a single record, with `--package-report` for a portable desktop. Keep the raw reports local until they have passed privacy review.
 
 ## Reproduce
 
