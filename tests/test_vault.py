@@ -359,11 +359,17 @@ class ProjectTest(unittest.TestCase):
             with patch("blackbox.vault.time.time", return_value=modified + 8):
                 c = self.vault.capture()
                 self.assertIsNotNone(c)
+                path.write_bytes(b"dddd")
+                os.utime(path, (modified, modified))
+            with patch("blackbox.vault.time.time", return_value=modified + 16):
+                d = self.vault.capture()
+                self.assertIsNotNone(d)
+                self.assertIsNone(self.vault.capture())  # settle the repeated stamp
                 with patch("blackbox.vault.read_regular", side_effect=AssertionError("stable file reread")):
                     self.assertIsNone(self.vault.capture())
-        for snapshot, data in ((a, b"aaaa"), (b, b"bbbb"), (c, b"cccc")):
+        for snapshot, data in ((a, b"aaaa"), (b, b"bbbb"), (c, b"cccc"), (d, b"dddd")):
             self.assertEqual(self.vault.manifest(snapshot["id"])["fresh.py"], sha(data))
-        self.assertEqual(self.vault.history(3), [c, b, a])
+        self.assertEqual(self.vault.history(4), [d, c, b, a])
 
     def test_staggered_recheck_catches_restored_timestamp(self):
         path = self.write("same.txt", b"aaaa")

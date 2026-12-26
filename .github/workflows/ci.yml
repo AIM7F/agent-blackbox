@@ -94,7 +94,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Handoff consent boundary failed." }
           python -I -B acceptance/verify_soak.py --self-test
           if ($LASTEXITCODE -ne 0) { throw "Performance report consistency check failed." }
+          python -I -B acceptance/rapid_edits.py
+          if ($LASTEXITCODE -ne 0) { throw "Same-stamp edit checks failed." }
+          python -I -B acceptance/rapid_edits.py --spaced
+          if ($LASTEXITCODE -ne 0) { throw "Repeated timestamp checks failed." }
           python -I -B acceptance/verify_published_live.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Original review records disagree." }
           python -I -B acceptance/verify_published_live.py --current --self-test
           if ($LASTEXITCODE -ne 0) { throw "Independent review records disagree." }
           python -I -B acceptance/verify_delivery.py --self-test

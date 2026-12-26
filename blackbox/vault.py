@@ -332,8 +332,15 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
                 block = zlib.compress(raw, 3)
                 budget.reserve(len(block) + 512)
                 db.execute("INSERT INTO blocks VALUES(?,?,?)", (key, len(raw), block))
+            marker = stamp(info)
+            checked = int(time.time())
+            # The scan may have taken seconds. Include writes near the start
+            # and during it. When a repeated stamp concealed a change, keep
+            # checking that path until one pass observes stable content.
+            recent = now - 2 <= info.st_mtime_ns // 1_000_000_000 <= checked + 2
+            collision = prior and prior[0] == marker and (prior[1], prior[3]) != (key, exclusion)
             db.execute("INSERT OR REPLACE INTO cache VALUES(?,?,?,?,?,?)",
-                       (cache_key, stamp(info), key, mode, exclusion, int(time.time())))
+                       (cache_key, marker, key, mode, exclusion, 0 if recent or collision else checked))
 
     # Cold Windows opens can block for milliseconds. Keep a small amount of I/O
     # in flight while one owner validates content and writes the transaction.
@@ -344,11 +351,9 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
             # NTFS creation time can survive an in-place edit. Stagger byte
             # rechecks even when size and modification time were preserved.
             ttl = 120 + zlib.crc32(relative.encode()) % 120
-            # A coarse filesystem clock can give consecutive in-place writes
-            # identical stamps. If the last read was close to a write, verify
-            # bytes again even if the next poll happens much later.
-            if (prior and not force and stamp(info) == prior[0] and 0 <= now - prior[4] < ttl
-                    and abs(prior[4] - info.st_mtime_ns // 1_000_000_000) > 2):
+            # A zero verification time explicitly requests another byte check.
+            if (prior and not force and prior[4] > 0 and stamp(info) == prior[0]
+                    and 0 <= now - prior[4] < ttl):
                 _, key, mode, exclusion, _ = prior
                 if exclusion:
                     result.skip(relative, exclusion)
