@@ -43,6 +43,15 @@ class PrivacyTests(unittest.TestCase):
         text = "Switch the API client to use an environment variable. 运行测试。"
         self.assertEqual(text, redact(text))
 
+    def test_private_route_is_not_a_project_file_even_if_misplaced(self):
+        from blackbox.vault_paths import Excluded, validate_content
+
+        for name in ("antigravity-routing.json", "local/Antigravity-Routing.JSON"):
+            self.assertTrue(is_sensitive_path(name))
+            with self.assertRaisesRegex(Excluded, "sensitive_path"):
+                validate_content(name, b'{"version":1}')
+        self.assertFalse(is_sensitive_path("docs/antigravity-routing.example.json"))
+
     def test_basic_in_prose_and_credentials(self):
         for text in ("Build a basic calculator.", "Implement Basic Support", "Check basic validation"):
             self.assertFalse(contains_secret(text))

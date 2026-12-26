@@ -1,6 +1,7 @@
 """No sockets, hosts, certificates, installed agents or real proxy settings are used."""
 from copy import deepcopy
 from ipaddress import IPv4Address
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -154,6 +155,104 @@ class ConnectionPolicyTests(unittest.TestCase):
         self.assertEqual(child, {"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "ALL_PROXY": proxy,
                                  "NO_PROXY": "localhost,127.0.0.1,::1", "PATH": "local-tools", "LANG": "en"})
 
+    def test_private_library_policy_is_checked_on_every_launch_and_never_sent_to_the_renderer(self):
+        data = Path(self.enterContext(TemporaryDirectory())).resolve()
+        route = data / "antigravity-routing.json"
+        options = {"version": 1, "proxy_port": 43801, "upstream_port": 43802,
+                   "expected_exit": ALLOWED, "model": "gemini-3-pro"}
+        route.write_text(json.dumps(options))
+        service = Service(data)
+        try:
+            self.assertTrue(service.require_file)
+            state = service.request("state", {})
+            self.assertTrue(state["agy_guard"])
+            self.assertNotIn(ALLOWED, json.dumps(state))
+            self.assertNotIn("43801", json.dumps(state))
+            self.assertIn("antigravity", state["blocked_agents"])
+            self.assertIn("claude", state["blocked_agents"])
+            self.transport.assert_not_called()
+            self.upstream.assert_not_called()
+            for _ in range(2):
+                self.assertEqual(service._launch_config("antigravity", "Default"),
+                                 {"proxy": "http://127.0.0.1:43801", "model": "gemini-3-pro"})
+            self.assertEqual(self.transport.call_count, 2)
+            self.assertEqual(self.upstream.call_count, 2)
+            route.write_text(json.dumps({**options, "expected_exit": ALTERNATE}))
+            with self.assertRaisesRegex(ValueError, "^route_unavailable$"):
+                service._launch_config("antigravity", "Default")
+            route.unlink()
+            self.configure()
+            with self.assertRaisesRegex(ValueError, "^route_unavailable$"):
+                service._launch_config("antigravity", "Default")
+            self.assertEqual(self.transport.call_count, 2)
+        finally:
+            service.close()
+        service = Service(data)
+        try:
+            with self.assertRaisesRegex(ValueError, "^route_unavailable$"):
+                service._launch_config("antigravity", "Default")
+            self.assertEqual(service._launch_config("codex", "Default"), {})
+            self.assertEqual(self.transport.call_count, 2)
+        finally:
+            service.close()
+        for file in data.glob("library.sqlite*"):
+            self.assertNotIn(ALLOWED.encode(), file.read_bytes())
+
+    def test_private_policy_invalid_or_conflicting_values_never_probe(self):
+        data = Path(self.enterContext(TemporaryDirectory())).resolve()
+        route = data / "antigravity-routing.json"
+        bare = {"version": 1, "proxy_port": 43801, "upstream_port": 43802, "expected_exit": ALLOWED}
+        value = {**bare, "model": "gemini-3-pro"}
+        for bad in ("", "{", "null", "false", "x"*1025, json.dumps(bare), json.dumps(value)[:-1] + ', "version": 1}',
+                    *[json.dumps({**value, **changes}) for changes in (
+                        {"version": True}, {"proxy_port": "other"}, {"proxy_port": True},
+                        {"upstream_port": 43801}, {"upstream_port": None}, {"host": "other"},
+                        {"expected_exit": "127.0.0.1"}, {"model": "unsafe string"})]):
+            route.write_text(bad)
+            self.assertEqual(connections.library_route(data), {})
+        route.write_text(json.dumps(value))
+        self.environment[EXPECTED] = ALTERNATE
+        service = Service(data)
+        try:
+            self.assertTrue(service.require_proxy)
+            with self.assertRaisesRegex(ValueError, "^route_unavailable$"):
+                service._launch_config("antigravity", "Default")
+        finally:
+            service.close()
+        self.transport.assert_not_called()
+        self.upstream.assert_not_called()
+
+    def test_route_file_acquired_mid_session_needs_reopen_and_cannot_be_hardlinked(self):
+        import os
+        data = Path(self.enterContext(TemporaryDirectory())).resolve()
+        route = data / "antigravity-routing.json"
+        service = Service(data)
+        try:
+            self.assertFalse(service.require_file)
+            route.write_text(json.dumps({"version": 1, "proxy_port": 43801, "upstream_port": 43802,
+                                         "expected_exit": ALLOWED, "model": "gemini-3-pro"}))
+            with self.assertRaisesRegex(ValueError, "^route_unavailable$"):
+                service._launch_config("antigravity", "Default")
+            self.transport.assert_not_called()
+            self.upstream.assert_not_called()
+        finally:
+            service.close()
+        self.environment[EXPECTED] = ALLOWED
+        service = Service(data)
+        try:
+            self.assertTrue(service.require_file)
+            self.assertEqual(service._launch_config("antigravity", "Default")["model"], "gemini-3-pro")
+        finally:
+            service.close()
+        os.link(route, data / "unexpected-link")
+        service = Service(data)
+        try:
+            with self.assertRaisesRegex(ValueError, "^route_unavailable$"):
+                service._launch_config("antigravity", "Default")
+            self.assertEqual(self.transport.call_count, 1)
+        finally:
+            service.close()
+
     def test_a_guarded_library_reopened_without_settings_stays_closed(self):
         self.configure()
         with TemporaryDirectory() as folder:
@@ -185,6 +284,33 @@ class ConnectionPolicyTests(unittest.TestCase):
                 stored = file.read_bytes()
                 for value in (ALLOWED, "http://127.0.0.1:43801", "api.ipify.org"):
                     self.assertNotIn(value.encode(), stored)
+
+    def test_guarded_environment_cannot_lose_required_fields_when_reopened(self):
+        data = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.configure()
+        self.environment[MODEL] = "gemini-3.1-pro"
+        allowed = self.environment.copy()
+        first = Service(data)
+        first.close()
+        for field in (MODEL, UPSTREAM, PORT, EXPECTED):
+            self.environment.clear()
+            self.environment.update(allowed)
+            self.environment.pop(field)
+            service = Service(data)
+            try:
+                with self.assertRaisesRegex(ValueError, "^route_unavailable$"):
+                    service._launch_config("antigravity", "Default")
+                self.upstream.assert_not_called()
+                self.transport.assert_not_called()
+            finally:
+                service.close()
+        self.environment.update(allowed)
+        self.environment[MODEL] = "gemini-3-pro"
+        service = Service(data)
+        try:
+            self.assertEqual(service._launch_config("antigravity", "Default")["model"], "gemini-3-pro")
+        finally:
+            service.close()
 
 
 if __name__ == "__main__":

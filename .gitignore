@@ -18,5 +18,8 @@ __pycache__/
 .agent-blackbox/
 *.tsbuildinfo
 *.local
+antigravity-routing.json
+SOURCE-MANIFEST.json
+*.bundle
 /acceptance/results/
 /.cache/

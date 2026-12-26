@@ -41,24 +41,39 @@ These are requested CLI modes, subject to the installed tool's behavior. They do
 
 ## Optional Antigravity preflight
 
-Ordinary protection, provider discovery and default startup send no address-check request. The optional [launch policy](../blackbox/connections.py) runs for a selected Antigravity worker attempt. The desktop service receives the following optional environment inputs.
+Ordinary protection, provider discovery and default startup send no address-check request. The optional [launch policy](../blackbox/connections.py) applies only to explicitly authorized Antigravity worker attempts. It grants no permission to run an agent. Private policies must name a Gemini model explicitly.
 
-| Variable | Purpose |
-| --- | --- |
-| `BLACKBOX_AGY_MODEL` | Optional explicit Gemini model slug. This field alone does not trigger an address check. |
-| `BLACKBOX_AGY_PROXY_PORT` | HTTP proxy listening on numeric IPv4 loopback. Required when routing is configured. |
-| `BLACKBOX_AGY_EXPECTED_EXIT` | Required global unicast IPv4 address to compare against the probe response. The application does not dial this address. |
-| `BLACKBOX_AGY_UPSTREAM_PORT` | Optional, distinct local TCP port. A short connect and close checks listener availability only. |
+### Policy sources
 
-Supplying any routing variable requires a complete configuration. The service remembers the requirement in this library, so a later launch missing the environment cannot silently turn off the check. The queue can retain required field names. The application does not store these configuration values or the raw probe response in the project or queue. Values are re-evaluated from the current environment. Changing an expected address is therefore a change to the trust policy.
+The optional file `Library/antigravity-routing.json` belongs in the local data directory shown in Settings. It is a regular UTF-8 JSON file, at most 1,024 bytes. Version 1 requires exactly the five fields below. Duplicate keys, extra fields, invalid types, linked files, malformed content or a conflict with any corresponding environment variable block an attempt. Do not include credentials. Store this file with the same protections as the rest of the library. A file with this name accidentally placed inside a project is excluded from protection and worker copies.
+
+| File field | Environment equivalent | Purpose |
+| --- | --- | --- |
+| `version` | None | Integer `1` |
+| `model` | `BLACKBOX_AGY_MODEL` | Explicit Gemini model identifier beginning with `gemini-`, up to 96 characters |
+| `proxy_port` | `BLACKBOX_AGY_PROXY_PORT` | Integer TCP port for a local HTTP proxy |
+| `upstream_port` | `BLACKBOX_AGY_UPSTREAM_PORT` | Different integer TCP port for a local upstream listener |
+| `expected_exit` | `BLACKBOX_AGY_EXPECTED_EXIT` | Public unicast IPv4 string used for comparison only. The application never dials this address. |
+
+The service reads the library policy at startup and compares it with the current parsed policy before each Antigravity launch. Adding, changing or removing the effective policy during a run blocks subsequent attempts until a consistent configuration is available. Once a file has been detected at startup, including an invalid one, the library requires a valid file on later launches. Environment variables cannot replace it. To intentionally update a policy, finish or pause active work, quit the entire app, update the trusted source and reopen it.
+
+An environment-only deployment is supported when the library does not require a file. Any port or exit variable requires both a valid proxy port and an expected exit. A model alone triggers no network probe. For a private two-hop route supply all four variables. A fresh environment-only setup can technically omit the model or the upstream listener, leaving the CLI model choice or the first listener unchecked. Once configured with routing, those fields become required in that library. Newly accepted values can change across restarts. The library remembers the presence requirements and the queue can retain required field names. These records store no actual route values or raw probe responses. The plaintext policy file itself does contain the values. Protect the launcher and library against unauthorized changes.
+
+### What the checks establish
 
 Before a guarded launch, the service connects to the specified loopback HTTP proxy, asks for a CONNECT tunnel to `api.ipify.org` on port 443 and validates a TLS response against the expected address. The external service sees the exit IP and request metadata. No project name, task text, account identity or session is included. Invalid input, an unavailable required listener, a failed check or a mismatched address blocks that attempt. There is no direct fallback request in the probe.
 
-On success, HTTP, HTTPS and all-proxy environment settings are assigned to the worker process and the no-proxy list is limited to loopback. The check cannot verify the proxy's internal upstream hops, future availability, policy changes, traffic outside the CLI's proxy support or the actual route of subsequent requests. It does not supervise an already launched connection, enforce a packet filter or alter other applications. Other selected agents follow their own launch environments. Use external isolation if a verified route is a hard security requirement.
+When configured, an upstream check only connects to a numeric loopback listener and closes the socket. It cannot establish that the proxy actually uses that listener. After a successful preflight, HTTP, HTTPS and all-proxy environment settings are assigned to the worker process and the no-proxy list is limited to loopback. The check cannot verify future availability, policy changes, traffic outside the CLI's proxy support or the route of subsequent requests. It does not supervise an already launched connection, enforce a packet filter or alter other applications. Other selected agents follow their own launch environments. Use external isolation if a verified route is a hard security requirement.
+
+The CLI receives the prompt over standard input. The result parser later verifies the reported workspace, permission mode and explicitly selected model. A mismatch rejects the result. These checks cannot prevent earlier disclosure to the CLI or retroactively undo its actions.
 
 ## Account separation and recovery
 
 The registry separates projects using the resolved project location, agent and profile location. Directory identity checks help detect replacement of a bound folder. Workers recheck the selected configuration identity. The app never authenticates account identity from the contents of a credential file. A login change in place, shared credential manager or CLI override can therefore change the effective user without a detectable directory change.
+
+For a linked Codex transcript, refresh and native continuation recheck the file identity, thread UUID, project path and recorded prefix of the append-only log. The library stores a byte count and SHA-256 digest for this check. When creator account or user identifiers are available, the matching records contain project-specific digests of those fields. Loss or change of a known identifier prevents merging further evidence, including after unlinking. Explicit re-selection is required for old libraries without a binding. Logs can lack this metadata and an untrusted writer can forge it. These checks detect accidental changes to an authorized source. They cannot authenticate a vendor login or guarantee the file will remain unchanged after a final check.
+
+The desktop enforces a single instance per data directory. A later launch supplies a transient digest of the allowlisted service environment to the first main process. A missing or different digest triggers a warning after the window is ready. Overlapping warnings are suppressed, with a 30-second cooldown after dismissal. The existing service keeps its original environment. An identical digest cannot detect account changes inside a profile, file contents or changes in another installation with a separate library.
 
 Use separate profiles per account. Avoid sharing one physical project between mutually distrustful users. Two records of one folder can observe the same file edits even when their histories and queues are separate. Cross-provider collaboration intentionally shares context with the authorized participants.
 

@@ -10,10 +10,56 @@ from __future__ import annotations
 
 from http.client import HTTPSConnection
 from ipaddress import IPv4Address
+import json
 import os
+from pathlib import Path
 import re
 import socket
 import ssl
+
+from .vault_paths import read_regular
+
+
+_KEYS = ("BLACKBOX_AGY_PROXY_PORT", "BLACKBOX_AGY_EXPECTED_EXIT", "BLACKBOX_AGY_UPSTREAM_PORT")
+_MODEL = "BLACKBOX_AGY_MODEL"
+
+
+def library_route(data: Path) -> dict | None:
+    """An optional local library policy. None means absent, {} means refuse.
+
+    A project, handoff packet and agent output can never supply this setting.
+    Only numeric local ports, a comparison value and a model name are allowed.
+    """
+    path = data / "antigravity-routing.json"
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return {}
+    try:
+        def unique(entries):
+            if len(entries) != len(dict(entries)):
+                raise ValueError("route_unavailable")
+            return dict(entries)
+
+        contents, _ = read_regular(path, 1024)
+        value = json.loads(contents.decode("utf-8-sig"), object_pairs_hook=unique)
+        required = {"version", "proxy_port", "upstream_port", "expected_exit", "model"}
+        if (not isinstance(value, dict) or required != value.keys()
+                or type(value["version"]) is not int or value["version"] != 1
+                or type(value["proxy_port"]) is not int or type(value["upstream_port"]) is not int
+                or not isinstance(value["expected_exit"], str)
+                or not isinstance(value["model"], str) or not value["model"]):
+            return {}
+        policy = dict(zip(_KEYS, (str(value["proxy_port"]), value["expected_exit"], str(value["upstream_port"]))))
+        policy[_MODEL] = value["model"]
+        _checked(policy)
+        if any(k in os.environ and os.environ[k] != policy.get(k) for k in (*_KEYS, _MODEL)):
+            return {}
+        return policy
+    except (OSError, ValueError, TypeError, RecursionError, UnicodeError):
+        return {}
 
 
 def _port(value):
@@ -39,29 +85,42 @@ def _confirm_exit(proxy_port: int, expected: IPv4Address):
 
 
 def requires_proxy() -> bool:
-    return any(key in os.environ for key in (
-        "BLACKBOX_AGY_PROXY_PORT", "BLACKBOX_AGY_EXPECTED_EXIT", "BLACKBOX_AGY_UPSTREAM_PORT"))
+    return any(key in os.environ for key in _KEYS)
 
 
-def launch_config(provider: str, label: str) -> dict:
-    if provider != "antigravity":
-        return {}
-    model = os.environ.get("BLACKBOX_AGY_MODEL")
+def configured_fields() -> set[str]:
+    """Return presence flags only. Do not persist route values."""
+    return {field for key, field in ((_MODEL, "model"), (_KEYS[2], "upstream"))
+            if os.environ.get(key)}
+
+
+def _checked(values):
+    model = values.get(_MODEL)
     if model and (len(model) > 96 or not re.fullmatch(r"gemini-[a-z0-9]+(?:[.-][a-z0-9]+)*", model)):
         raise ValueError("route_unavailable")
     fields = {"model": model} if model else {}
-    keys = ("BLACKBOX_AGY_PROXY_PORT", "BLACKBOX_AGY_EXPECTED_EXIT", "BLACKBOX_AGY_UPSTREAM_PORT")
-    if not requires_proxy():
-        return fields
+    if not any(key in values for key in _KEYS):
+        return fields, None, None, None
+    port = _port(values.get(_KEYS[0]))
+    expected = IPv4Address(values.get(_KEYS[1], ""))
+    if not expected.is_global or expected.is_multicast:
+        raise ValueError("route_unavailable")
+    upstream = _port(values[_KEYS[2]]) if _KEYS[2] in values else None
+    if upstream == port:
+        raise ValueError("route_unavailable")
+    return fields, port, expected, upstream
+
+
+def launch_config(provider: str, label: str, *, policy: dict | None = None) -> dict:
+    if provider != "antigravity":
+        return {}
     try:
-        port = _port(os.environ.get(keys[0]))
-        expected = IPv4Address(os.environ.get(keys[1], ""))
-        if not expected.is_global or expected.is_multicast:
-            raise ValueError("route_unavailable")
-        if keys[2] in os.environ:
-            upstream = _port(os.environ.get(keys[2]))
-            if upstream == port:
+        fields, port, expected, upstream = _checked(os.environ if policy is None else policy)
+        if port is None:
+            if policy is not None:
                 raise ValueError("route_unavailable")
+            return fields
+        if upstream is not None:
             with socket.create_connection(("127.0.0.1", upstream), timeout=1.5):
                 pass
         _confirm_exit(port, expected)

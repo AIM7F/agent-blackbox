@@ -23,6 +23,7 @@ _PRIVATE_FILES = frozenset({
     ".bash_history", ".zsh_history", ".python_history", "consolehost_history.txt", ".envrc",
     ".pgpass", ".s3cfg", "settings-security.xml", ".authinfo", ".my.cnf", ".credentials",
     "sftp.json", "auth-config.json", "auth_config.json", ".curlrc", "_curlrc", ".wgetrc",
+    "antigravity-routing.json",
 })
 _PRIVATE_SUFFIXES = (
     ".pem", ".pfx", ".p12", ".der", ".key", ".pkcs12", ".keystore", ".jks", ".kdbx",

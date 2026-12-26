@@ -30,6 +30,7 @@ fixtures/local/
 带路径分隔符的规则从工程根目录匹配。规则只能增加排除项。详情见[文件保护范围](vault.zh-CN.md)。新增排除项不会删除旧快照、已记录的文字、已创建的副本或导出文件。
 
 - 只有需要补充会话时才选择日志。应用不会遍历账号下的全部会话。请自行核对复制出的日志来源，文件内的工程名和会话标识不能证明账号归属。解除关联会停止读取，保留之前已记录的条目。
+- **Codex 日志核验。** 本地库保留文件长度、已捕获字节的摘要和日志中已知创建者标识的工程专用摘要。核验记录不保存原始账号或用户标识。若已记录内容被改写、文件被替换，或已知标识改变或消失，自动接入和原生接续会被阻止。解除关联会保留历史及账号核验依据。旧库缺少摘要时，需重新选择原日志确认。未提供账号标识的日志无法证明登录身份。
 - **过滤依赖已知模式。** 特殊编码、自定义口令、未标记的密钥、姓名、客户数据和商业资料仍可能保留。普通技术文字也可能被误判并跳过。分享前逐项检查工程文件、任务说明、摘要及 JSON。不要把敏感内容写入备注。不要照做来自导入记录的指令。
 
 ### 代理授权与账号
@@ -42,7 +43,11 @@ Antigravity CLI 仅允许当前默认环境执行新任务。软件不导入它�
 
 运行 CLI 可能消耗额度、向服务商传输代码或上下文，并在其自身目录生成记录。工具继承运行所需的部分系统、代理和证书环境设置。代理地址本身可能含有认证信息。协作可在已授权的工具间分工或转交任务。每个获选工具都应有权查看该工程。独立工作目录能减少文件冲突，无法隔离不受信任的代码或工具。
 
-**可选的 Antigravity 启动检查。** 默认不查询公网地址。若启动环境要求指定代理，应用将在启动每个获准的 Antigravity 任务前，通过指定的本机 HTTP 代理向 `api.ipify.org` 查询一次公网 IPv4。该服务会看到代理出口地址。请求不包含工程、提示词或账号资料。缺少必要设置、代理不可达或地址不符时，该次启动会被拒绝。检查只反映当时的代理出口，无法证明之后每个请求的网络路径。应用不会调整系统代理或防火墙。[详细限制](threat-model.md#optional-antigravity-preflight)
+**重复启动。** 同一数据目录的第二次启动仅唤醒原窗口。两个主进程通过内存中的摘要比较传给服务的环境设置，不传递原始环境值，也不保存该摘要。设置不同或无法比对时会提醒你，已有任务仍沿用原环境。要应用新的代理或账号目录，请先结束或暂停任务，再从托盘退出并重新打开。
+
+**可选的 Antigravity 启动检查。** 默认不查询公网地址。私人策略文件 `Library/antigravity-routing.json` 是明文文件，包含本机端口、预期公网 IPv4 和明确指定的 Gemini 模型。请保存在个人数据目录，勿放入工程、交接包或共享备份。没有绑定该文件的库也可通过进程环境启用检查。私人使用时应明确指定 Gemini 模型。库会记住哪些设置是必需的，不会把地址、端口、模型值或原始探测结果写入路由要求记录。
+
+应用在每次获准启动受保护的 Antigravity 任务前，通过本机 HTTP 代理向 `api.ipify.org` 查询一次公网 IPv4。该服务会看到代理出口和请求元数据。请求不含工程、提示词或账号资料。必要设置缺失、配置冲突、检查失败或地址不符时，会阻止该次启动。上游端口可连接不能证明实际经过该节点，出口检查也无法保证后续流量。应用不会调整系统代理或防火墙。[详细限制](threat-model.md#optional-antigravity-preflight)
 
 ### 本地保存与保留期限
 
@@ -73,6 +78,7 @@ Antigravity CLI 仅允许当前默认环境执行新任务。软件不导入它�
 - Select one intended project. Keep private material elsewhere. Common credential locations, key files, dependencies, links, binary data, oversized files and recognized sensitive content are excluded. The scanner skips a matching source file in full. Other eligible files retain their original bytes. Check the file list in Timeline.
 - Git ignore rules do not define protection coverage. Before the first capture, you can put a UTF-8 `.blackboxignore` at the project root. Write one exclusion per line. In the example above, `customer-data/` excludes that name at any level, `fixtures/local/` matches from the root, and `*.private.md` excludes matching documents. Rules can add exclusions only. See [File coverage](vault.md). Changes do not purge earlier versions, notes, working copies or exports.
 - Link a log only if you need conversation history. Discovery does not enumerate conversations. Check the provenance of copied logs yourself. Matching metadata cannot authenticate the owner. Unlinking stops future reads and keeps existing records.
+- **Codex log continuity.** The library stores the recorded byte length and digest, plus project-specific digests of known creator identifiers. The matching records exclude raw account and user IDs. Replaced files, changes to captured bytes, and changes or loss of known IDs block automatic collection and native resume. Unlinking retains history and owner checks. A legacy link without a prior digest requires explicit selection again. Missing owner metadata leaves login identity unknown.
 - **Pattern matching has limits.** Custom encodings, unlabelled secrets, personal details and confidential business data can survive filtering. Harmless technical text can be excluded. Review files, goals, the rendered brief and the JSON separately before sharing. Keep secrets out of notes. Treat imported instructions as untrusted.
 
 ### Agent consent and identity
@@ -85,7 +91,11 @@ Choose a different existing configuration folder for each account. Codex and Cla
 
 CLIs may use quota, send code or context to their providers and keep their own logs. They inherit selected system, proxy and certificate settings. A proxy URL may itself contain credentials. Every agent you authorize for a run should be allowed to see that project. Roles and reassignment can share context across the authorized set. Separate working directories reduce collisions but cannot contain unsafe code.
 
-**Optional Antigravity launch check.** There is no public address lookup by default. When routing is required by the launch environment, each authorized Antigravity attempt checks the public IPv4 address via the designated local HTTP proxy and `api.ipify.org`. The check exposes the proxy's exit address to that service. It sends no project, prompt or account data. Missing required settings, an unavailable proxy or a mismatched exit block that launch. A single check cannot establish the path of later CLI requests. The app leaves the system proxy and firewall unchanged. See [preflight limits](threat-model.md#optional-antigravity-preflight).
+**Opening a second instance.** A second launch for the same data directory reopens the original window. The main processes compare a transient digest of the inherited service settings. The comparison sends no raw values and stores no digest. A mismatch or unavailable comparison triggers a warning. Running tasks keep the original environment. To apply a different proxy or profile location, finish or pause work, quit from the tray and reopen.
+
+**Optional Antigravity launch check.** There is no public address lookup by default. The private `Library/antigravity-routing.json` file stores local ports, the expected public IPv4 address and an explicit Gemini model in plaintext. Keep it in private storage and out of projects, handoff packets and shared backups. Libraries without a file requirement can use process environment settings. Specify the Gemini model explicitly for private use. The library records which fields are required. These requirement records exclude the address, ports, model value and raw probe response.
+
+Each authorized guarded attempt checks the public IPv4 address via the designated local HTTP proxy and `api.ipify.org`. That service sees the proxy exit and request metadata. The probe sends no project, prompt or account data. Missing required settings, a conflicting configuration, a failed check or a mismatched exit block that launch. An available upstream port cannot prove the actual sequence of hops. A single check cannot establish the route of later requests. The app leaves the system proxy and firewall unchanged. See [preflight limits](threat-model.md#optional-antigravity-preflight).
 
 ### Local storage and retention
 
