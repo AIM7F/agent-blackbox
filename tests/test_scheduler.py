@@ -1,6 +1,7 @@
 """Deterministic contract tests using disposable subprocesses, never real-model acceptance."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -10,24 +11,63 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from blackbox.jobs_plan import owns, plan, review_result, test_verdict as assess
+from blackbox.jobs_activity import Activity
+from blackbox.jobs_plan import instructions, owns, plan, review_result, roles, test_verdict as assess
 from blackbox.jobs_process import execute
 from blackbox.scheduler import Scheduler
 from blackbox.vault import Vault
 
 
 _FIXTURE = r'''
-import json, pathlib, subprocess, sys, time
+import json, os, pathlib, subprocess, sys, time
 from pathlib import Path
-role, mode, count = sys.argv[1:]
+role, mode, count, provider = sys.argv[1:]
 sys.stdin.read()
+conversation = "1c119b9d-49ce-48aa-9522-68ff521f0893"
+if provider == "antigravity":
+    print(json.dumps({"event":"init", "conversation_id":conversation,
+                     "init":{"cwd":str(Path.cwd()),"tools":["run_command"],"permission_mode":"request-review"}}))
+if mode == "route" and provider == "antigravity":
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        assert os.environ[key] == "http://127.0.0.1:54321"
+    assert os.environ["NO_PROXY"] == "localhost,127.0.0.1,::1"
+if mode == "route":
+    scratch = Path(os.environ["TEMP"])
+    assert os.environ["TEMP"] == os.environ["TMP"] == os.environ["TMPDIR"]
+    assert scratch.parent == Path.cwd().parent and scratch != Path.cwd()
+    assert scratch.name.startswith(".tmp-" + Path.cwd().name + "-")
+    (scratch / "cache").mkdir()
+    (scratch / "cache/child-only.txt").write_text("temporary data")
 def item(kind, **data):
+    if provider == "antigravity":
+        if kind == "agent_message":
+            response = data["text"]
+            if mode == "route":
+                response += " http://127.0.0.1:54321 gemini-fixture-3.1"
+            print(json.dumps({"event":"result", "result":{"conversation_id":conversation,
+                              "status":"SUCCESS", "response":response, "num_turns":1}}))
+        elif kind == "command_execution":
+            print(json.dumps({"event":"step_update", "step_update":{"conversation_id":conversation,
+                     "step_index":1, "step_type":"tool","state":"DONE", "tool_name":"run_command",
+                     "tool_info":{"name":"run_command","parameters":{"CommandLine":data["command"]},
+                                  "output":data["aggregated_output"]}}}))
+        return
     print(json.dumps({"type":"item.completed", "item":{"type":kind, **data}}))
-print(json.dumps({"type":"turn.started"}))
+if provider != "antigravity":
+    print(json.dumps({"type":"turn.started"}))
+if mode == "descendants":
+    child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(45)"])
+    Path("child-id").write_text(str(child.pid))
+    time.sleep(45)
 if mode == "wait" or (mode == "wait-worker" and role == "implementation"):
+    print(json.dumps({"type":"thread.started","thread_id":"6f62809d-f043-4f26-a283-7833fc9388c1"}))
+    for lifecycle in ("item.started","item.completed"):
+        print(json.dumps({"type":lifecycle,"item":{"type":"command_execution","id":"c1",
+                    "command":"echo private-value","aggregated_output":"never-emit-live"}}), flush=True)
     Path("partial.py" if role=="implementation" else "test_partial.py").write_text("SAVED = True\n")
     time.sleep(60)
 if mode == "quota":
@@ -52,6 +92,8 @@ elif role == "tests":
     Path("tests/test_app.py").write_text(
         "import unittest\nfrom app import add\nclass TestAdd(unittest.TestCase):\n"
         "    def test_boundary(self):\n        self.assertEqual(add(-3, 4), 1)\n")
+    if mode == "missing-module":
+        Path("tests/test_app.py").write_text("import abx_fixture_module_that_does_not_exist\n")
     item("agent_message",text="Tests written")
 else:
     if mode == "review-write":
@@ -66,7 +108,8 @@ else:
     if Path("test_partial.py").exists(): files.append("test_partial.py")
     item("agent_message",text=json.dumps({"verdict":"approve","reviewed_files":files,
          "reason":"Compared the actual rendered code and tests."}))
-print(json.dumps({"type":"turn.completed"}))
+if provider != "antigravity":
+    print(json.dumps({"type":"turn.completed"}))
 '''
 
 
@@ -75,15 +118,19 @@ class FixtureAgent:
     def __init__(self):
         self.mode = "normal"
         self.calls = []
+        self.models = []
         self.lock = threading.Lock()
 
-    def job(self, agent, root, prompt, profile=None, *, read_only=False):
+    def job(self, agent, root, prompt, profile=None, *, read_only=False, model=None):
         role, attempt = root.name.split("-")
         with self.lock:
             self.calls.append((role, agent, read_only, prompt))
+            self.models.append((role, agent, model))
+        selector = {"codex": "CODEX_HOME", "gemini": "GEMINI_CLI_HOME"}.get(agent)
+        selected = profile or (os.environ.get(selector) if selector else None)
         return {
-            "argv": [sys.executable, "-I", "-c", _FIXTURE, role, self.mode, attempt],
-            "env": {}, "stdin": prompt,
+            "argv": [sys.executable, "-I", "-c", _FIXTURE, role, self.mode, attempt, agent],
+            "env": {selector: str(selected)} if selected else {}, "stdin": prompt,
         }
 
 
@@ -134,7 +181,8 @@ class SchedulerTests(unittest.TestCase):
     def merge(self):
         preview = self.service.preview(self.run_id)
         expected = {row["path"]: row["before"] for row in preview}
-        return self.service.integrate(self.run_id, list(expected), expected)
+        proposed = {row["path"]: row["after"] for row in preview}
+        return self.service.integrate(self.run_id, list(expected), expected, proposed=proposed)
 
     def test_parallel_ownership_review_and_atomic_backup(self):
         original = (self.root / "app.py").read_bytes()
@@ -156,6 +204,11 @@ class SchedulerTests(unittest.TestCase):
         self.assertIn("return x + y", self.service.proposal_preview(self.run_id, "app.py")["after"])
         with self.assertRaises(ValueError):
             self.service.integrate(self.run_id, ["tests/test_app.py"], {"tests/test_app.py": None})
+        self.service.preview(self.run_id)
+        with self.assertRaises(ValueError):
+            self.service.integrate(self.run_id, ["tests/test_app.py"], {"tests/test_app.py": None},
+                                   proposed={"tests/test_app.py": "a" * 64})
+        self.assertFalse((self.root / "tests").exists())
         receipt = self.merge()
         self.assertEqual(receipt["run"]["status"], "integrated")
         self.assertEqual(self.vault.content(self.vault.manifest(receipt["backup"]["id"])["app.py"]), original)
@@ -208,8 +261,15 @@ class SchedulerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.merge()
         self.fixture.mode = "normal"
+        self.restart()
         self.service.control(self.run_id, "retry", "review")
-        self.assertEqual(self.wait_final()["status"], "ready")
+        ready = self.wait_final()
+        self.assertEqual(ready["status"], "ready")
+        self.assertEqual([task["attempt"] for task in ready["tasks"]], [1, 1, 2])
+        prompt = self.fixture.calls[-1][3]
+        self.assertIn("Previous review feedback", prompt)
+        self.assertIn("no python -c", prompt)
+        self.assertIn("python -B -m unittest discover -s tests -v", prompt)
 
     def test_no_account_rotation_on_provider_limits(self):
         other = self.base / "second"
@@ -223,7 +283,7 @@ class SchedulerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.service.control(self.run_id, "reassign", "implementation", self.agents[1])
         with self.assertRaises(ValueError):
-            self.service.control(self.run_id, "reassign", "implementation", {"id":"claude"})
+            self.service.control(self.run_id, "reassign", "implementation", {"id":"unsupported"})
 
     def test_pause_resume_and_recover_interrupted_draining(self):
         self.start("wait-worker")
@@ -286,6 +346,127 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(self.vault.status()["snapshots"], count)
         self.assertIn("return x + y", (self.root / "app.py").read_text())
 
+    def test_recover_before_write_does_not_trust_a_mutated_review_folder(self):
+        self.start()
+        run = self.wait_final()
+        self.assertEqual(run["status"], "ready")
+        original = self.service._save
+
+        def stop_after_approval(value):
+            original(value)
+            if value["_mode"] == "committing":
+                raise OSError("interrupted before vault writes")
+
+        entries = self.service.preview(self.run_id)
+        expected = {item["path"]: item["before"] for item in entries}
+        with patch.object(self.service, "_save", stop_after_approval), self.assertRaises(OSError):
+            self.service.integrate(self.run_id, list(expected), expected)
+        for task in run["tasks"]:
+            (Path(task["workspace"]) / "app.py").write_text("# changed after approval")
+        self.restart()
+        recovered = self.service.get(self.run_id)
+        self.assertEqual(recovered["recovery"], "recheck")
+        self.assertEqual(recovered["status"], "ready")
+        self.assertIn("return 0", (self.root / "app.py").read_text())
+        self.assertFalse((self.root / "tests").exists())
+        with self.assertRaises(ValueError):
+            self.service.integrate(self.run_id, list(expected), expected)
+        self.assertEqual(self.merge()["run"]["status"], "integrated")
+        self.assertIn("return x + y", (self.root / "app.py").read_text())
+
+    def test_partial_merge_blocks_later_integration_if_prerequisite_changed(self):
+        self.start()
+        self.assertEqual(self.wait_final()["status"], "ready")
+        row = next(entry for entry in self.service.preview(self.run_id) if entry["path"] == "app.py")
+        self.service.integrate(self.run_id, ["app.py"], {"app.py": row["before"]})
+        (self.root / "app.py").write_text("# newer edit")
+        self.restart()
+        self.assertTrue(self.service.preview(self.run_id)[0]["conflict"])
+        with self.assertRaises(ValueError):
+            self.merge()
+        self.assertFalse((self.root / "tests").exists())
+        self.assertEqual((self.root / "app.py").read_text(), "# newer edit")
+
+    def test_missing_manifest_entry_is_not_confirmation_of_deletion(self):
+        work = self.service._work
+        pending = {"gone.py": None}
+        self.assertTrue(work.matches({}, list(pending), pending))
+        (self.root / "gone.py").write_text("password=never-save-this")
+        self.assertFalse(work.matches(work.current(), list(pending), pending))
+
+    def test_corrupted_dependencies_are_quarantined_without_harming_other_runs(self):
+        self.start("wait")
+        self.wait_for(lambda r: all(t["pid"] for t in r["tasks"][:2]))
+        self.service.control(self.run_id, "stop")
+        self.service.shutdown()
+        db = sqlite3.connect(self.base / "jobs/queue.sqlite3")
+        with db:
+            state = json.loads(db.execute("SELECT payload FROM runs").fetchone()[0])
+            state["tasks"][-1].update(status="queued", depends=["missing-task"])
+            state.update(status="queued", _mode="active")
+            db.execute("UPDATE runs SET status='queued', payload=?", (json.dumps(state),))
+        db.close()
+        self.restart()
+        self.assertEqual(self.service.list_runs()[0]["error"], "queue_corrupt")
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.service.control(self.run_id, "resume")
+        self.assertEqual(len(self.fixture.calls), 2)
+        self.start()
+        self.assertEqual(self.wait_final()["status"], "ready")
+        self.assertEqual(len(self.fixture.calls), 5)
+
+    def test_missing_project_dependency_leaves_evidence_without_automatic_retries(self):
+        self.start("missing-module")
+        run = self.wait_final()
+        self.assertEqual(run["review"]["tests"], "failed")
+        self.assertEqual(run["review"]["verdict"], "changes_requested")
+        self.assertIn("ModuleNotFoundError", str(run["tasks"][-1]["evidence"]))
+        self.assertEqual(len(self.fixture.calls), 3)
+        with self.assertRaises(ValueError):
+            self.merge()
+
+    def test_missing_cli_can_be_taken_over_without_provider_process(self):
+        with patch("blackbox.scheduler.adapters.build_job", side_effect=ValueError("agent_unavailable")):
+            self.start()
+            run = self.wait_final()
+        self.assertTrue(all(t["error"] == "configuration" for t in run["tasks"][:2]))
+        self.assertFalse(self.fixture.calls)
+        manual = self.service.control(self.run_id, "takeover", "implementation")
+        self.assertEqual(manual["tasks"][0]["status"], "manual")
+        self.assertTrue(Path(manual["tasks"][0]["workspace"]).is_dir())
+
+    def test_account_selector_changed_while_paused_across_restart(self):
+        self.agents[0]["profile"] = None
+        alternate = self.base / "alternate"
+        alternate.mkdir()
+        with patch.dict(os.environ, CODEX_HOME=str(self.profile)):
+            self.start("wait-worker")
+            self.wait_for(lambda r: r["tasks"][1]["status"] == "done")
+            self.service.control(self.run_id, "pause")
+        with patch.dict(os.environ, CODEX_HOME=str(alternate)):
+            self.restart()
+            self.service.control(self.run_id, "resume")
+            run = self.wait_final()
+        self.assertEqual(run["tasks"][0]["error"], "configuration")
+        self.assertIn("environment changed", run["tasks"][0]["detail"])
+        self.assertEqual(len(self.fixture.calls), 2)
+
+    def test_cli_selector_changed_between_staging_and_launch_is_refused(self):
+        alternate = self.base / "alternate"
+        alternate.mkdir()
+
+        def swapped(*args, **kwargs):
+            spec = self.fixture.job(*args, **kwargs)
+            spec["env"]["CODEX_HOME"] = str(alternate)
+            return spec
+
+        with patch("blackbox.scheduler.adapters.build_job", side_effect=swapped), patch("blackbox.scheduler.execute") as launch:
+            self.start()
+            run = self.wait_final()
+            launch.assert_not_called()
+        self.assertTrue(all(t["error"] == "configuration" for t in run["tasks"][:2]))
+        self.assertFalse(any(t.get("launched_at") for t in run["tasks"]))
+
     def test_changed_profile_identity_requires_new_authorization(self):
         self.start("wait-worker")
         self.wait_for(lambda r: r["tasks"][1]["status"] == "done")
@@ -298,6 +479,176 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(run["tasks"][0]["error"], "configuration")
         self.assertEqual(len(self.fixture.calls), 2)
 
+    def test_route_policy_failure_blocks_launch_without_retry(self):
+        self.service.shutdown()
+        def unavailable(_provider, _label):
+            raise OSError("do not persist the private routing diagnostic")
+
+        self.service = Scheduler(self.root, self.base / "jobs", self.vault, launch_config=unavailable)
+        with patch("blackbox.scheduler.execute") as launched:
+            self.start()
+            run = self.wait_final()
+            launched.assert_not_called()
+        self.assertEqual(run["status"], "blocked")
+        self.assertTrue(all(t["error"] == "route_unavailable" and t["attempt"] == 1 for t in run["tasks"][:2]))
+        self.assertFalse(self.fixture.calls)
+        self.assertNotIn("private routing diagnostic", json.dumps(run))
+
+    def test_low_space_refuses_new_worker_or_proposal_without_spawning(self):
+        with patch("blackbox.jobs_workspace.available_space", side_effect=OSError(errno.ENOSPC, "storage_full")):
+            self.start()
+            run = self.wait_final()
+            with self.assertRaises(OSError):
+                self.service._work.store(b"candidate")
+        self.assertEqual(run["status"], "blocked")
+        self.assertTrue(all(t["error"] == "storage_full" for t in run["tasks"][:2]))
+        self.assertFalse(self.fixture.calls)
+        self.assertFalse(list((self.base / "jobs/objects").iterdir()))
+        self.assertFalse(list((self.base / "jobs/work").iterdir()))
+        self.assertIn("return 0", (self.root / "app.py").read_text())
+
+    def test_changed_ignore_policy_or_inconsistent_review_revokes_preview(self):
+        with patch.object(self.service, "_drive"):
+            self.start()
+        state = self.service._load(self.run_id)
+        (self.root / ".blackboxignore").write_text("unrelated-folder/*\n")
+        with self.assertRaisesRegex(ValueError, "exclusion policy changed"):
+            self.service.preview(self.run_id)
+        for task in state["tasks"]:
+            task["status"] = "done"
+        state.update(status="ready", review={"verdict":"approve", "tests":"passed",
+                                             "reviewed_files":["not-the-approved-proposal.py"]})
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.service._decode(self.run_id, json.dumps(state))
+        self.assertFalse(self.fixture.calls)
+
+    def test_route_settings_are_loopback_and_provider_scoped(self):
+        misleading_authority = "127.0.0.1:4545" + "@invalid"
+        for value in (None, {"unexpected": "key"}, {"proxy": None}, {"proxy": "https://localhost:8080"},
+                      {"proxy": "http://127.0.0.1:65536"}, {"proxy": "http://127.0.0.1:2000/extra"},
+                      {"proxy": "http://" + misleading_authority}, {"proxy": "http://example.invalid:80"},
+                      {"model": "--other-model"}, {"model": "gemini-fixture-3.1"}):
+            with self.subTest(value=value):
+                self.service._launch_config = lambda *_: value
+                self.assertIsNone(self.service._settings(self.agents[0]))
+        for address in ("http://localhost:80", "http://[::1]:3210/", "http://127.0.0.1:4000"):
+            self.service._launch_config = lambda *_: {"proxy": address}
+            self.assertEqual(self.service._settings(self.agents[0]), {"proxy": address})
+        original = {"http_proxy": "old", "HTTP_PROXY": "old", "HTTPS_Proxy": "old",
+                    "All_PrOxY": "old", "no_proxy": "*", "HOME": "fixture"}
+        updated = self.service._routed(original, address)
+        self.assertEqual(updated, {"HTTP_PROXY": address, "HTTPS_PROXY": address, "ALL_PROXY": address,
+                                   "NO_PROXY": "localhost,127.0.0.1,::1", "HOME": "fixture"})
+        self.assertEqual(original["http_proxy"], "old")
+
+    def test_route_requirement_survives_restart_without_its_settings(self):
+        with patch.object(self.service, "_drive"):
+            self.start()
+        key = (self.run_id, "implementation")
+        active = SimpleNamespace(cancel=threading.Event())
+        settings = {"proxy": "http://127.0.0.1:43210"}
+        with patch.dict(self.service._active, {key: active}):
+            self.assertTrue(self.service._require_settings(key, settings))
+        self.restart()
+        with patch.dict(self.service._active, {key: active}):
+            self.assertFalse(self.service._require_settings(key, {}))
+            self.assertFalse(self.service._require_settings(key, None))
+            self.assertTrue(self.service._require_settings(key, settings))
+        for item in (self.base / "jobs").glob("queue.sqlite3*"):
+            self.assertNotIn(settings["proxy"].encode(), item.read_bytes())
+        self.assertFalse(self.fixture.calls)
+
+    def test_private_temporary_folders_are_unique_and_exclude_the_workspaces(self):
+        run = {"id": "2" * 32}
+        first, second = ({"id": role, "attempt": 1} for role in ("implementation", "tests"))
+        work = self.service._work
+        copies = [work.path(run["id"], task["id"], 1) for task in (first, second)]
+        for copy in copies:
+            copy.mkdir(parents=True)
+            (copy / "preserve.txt").write_text("not scratch")
+        retained = copies[0].parent / ".tmp-implementation-1-unowned"
+        retained.mkdir()
+        with work.scratch(run, first) as one, work.scratch(run, second) as two:
+            self.assertNotEqual(one, two)
+            for folder in (one, two):
+                self.assertEqual(folder.parent, copies[0].parent)
+                self.assertNotIn(folder, copies)
+                (folder / "cache").mkdir()
+                (folder / "cache/transient.txt").write_text("temporary")
+        self.assertFalse(one.exists())
+        self.assertFalse(two.exists())
+        self.assertTrue(retained.is_dir())
+        self.assertTrue(all((copy / "preserve.txt").read_text() == "not scratch" for copy in copies))
+
+    def test_temporary_cleanup_preserves_untrusted_link_or_replaced_root(self):
+        run, task = {"id": "3" * 32}, {"id": "tests", "attempt": 1}
+        work = self.service._work
+        workspace = work.path(run["id"], "tests", 1)
+        workspace.mkdir(parents=True)
+        original = self.root / "app.py"
+        first = work.scratch(run, task)
+        with first as private:
+            (private / "hardlink.py").hardlink_to(original)
+            (private / "ordinary.txt").write_text("retain if unsafe")
+        self.assertTrue(first.retained)
+        self.assertTrue((private / "ordinary.txt").exists())
+        self.assertIn("return 0", original.read_text())
+        second = work.scratch(run, task)
+        with second as swapped:
+            swapped.rename(swapped.with_name("moved-fixture"))
+            swapped.mkdir()
+            (swapped / "different-owner.txt").write_text("preserve")
+        self.assertTrue(second.retained)
+        self.assertEqual((swapped / "different-owner.txt").read_text(), "preserve")
+
+    def test_mixed_antigravity_route_is_child_only_and_settings_are_not_recorded(self):
+        self.service.shutdown()
+        home = self.base / "isolated-antigravity-home"
+        home.mkdir()
+        agent = {"id": "antigravity", "profile": None, "label": "Default local CLI"}
+        self.agents.insert(0, agent)
+        route = {"proxy": "http://127.0.0.1:54321", "model": "gemini-fixture-3.1"}
+        transitions = []
+        self.service = Scheduler(self.root, self.base / "jobs", self.vault, on_event=transitions.append,
+                                 launch_config=lambda provider, _: route if provider == "antigravity" else {})
+        with self.assertRaises(ValueError):
+            self.service.start("Rejected custom environment", [{**agent, "profile": str(home)}])
+        current = dict(os.environ)
+        def profile(provider, selected):
+            return home if provider == "antigravity" else selected
+
+        with patch("blackbox.scheduler.adapters.profile_home", side_effect=profile):
+            self.start("route")
+            run = self.wait_final()
+        self.assertEqual(run["status"], "ready", [t["detail"] for t in run["tasks"]])
+        self.assertEqual([t["agent"] for t in run["tasks"]], ["antigravity", "codex", "codex"])
+        self.assertFalse(any(t["temp_retained"] for t in run["tasks"]))
+        self.assertFalse(list(Path(run["tasks"][0]["workspace"]).parent.glob(".tmp-*")))
+        self.assertEqual(run["review"]["tests"], "passed")
+        self.assertEqual(sorted(self.fixture.models), [
+            ("implementation", "antigravity", route["model"]), ("review", "codex", None), ("tests", "codex", None)
+        ])
+        self.assertIn("[launch setting]", run["tasks"][0]["output"])
+        self.assertEqual(dict(os.environ), current)
+        for sensitive in route.values():
+            self.assertNotIn(sensitive, json.dumps((run, transitions)))
+            for item in (self.base / "jobs").glob("queue.sqlite3*"):
+                self.assertNotIn(sensitive.encode(), item.read_bytes())
+
+    def test_antigravity_review_missing_exit_status_cannot_approve(self):
+        self.agents = [{"id": "antigravity", "profile": None, "label": "Default local CLI"}]
+        with patch("blackbox.scheduler.adapters.profile_home", return_value=self.profile):
+            self.start()
+            run = self.wait_final()
+        self.assertEqual(run["status"], "review")
+        self.assertEqual(run["review"]["verdict"], "unverified")
+        self.assertEqual(run["review"]["tests"], "unverified")
+        self.assertIsNone(run["tasks"][2]["evidence"][-1]["exit_code"])
+        self.assertEqual(run["tasks"][2]["activity"]["commands"], 1)
+        self.assertNotIn("1c119b9d-49ce", json.dumps(run))
+        with self.assertRaises(ValueError):
+            self.merge()
+
     def test_lost_staging_integrity_refused_before_merge(self):
         self.start()
         self.assertEqual(self.wait_final()["status"], "ready")
@@ -308,9 +659,8 @@ class SchedulerTests(unittest.TestCase):
         self.assertIn("return 0", (self.root / "app.py").read_text())
         self.assertFalse((self.root / "tests").exists())
 
-    @unittest.skipUnless(os.name == "nt", "Windows kernel job containment")
-    def test_force_kill_disposable_controller_ends_only_its_workers_and_preserves_queue(self):
-        """Actual controller termination; process fixtures only, no authenticated CLI activity."""
+    @staticmethod
+    def _windows_process_observer():
         import ctypes
         from ctypes import wintypes
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -320,6 +670,42 @@ class SchedulerTests(unittest.TestCase):
         kernel.WaitForSingleObject.restype = wintypes.DWORD
         kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
         kernel.CloseHandle.restype = wintypes.BOOL
+        return kernel
+
+    @unittest.skipUnless(os.name == "nt", "Windows kernel job containment")
+    def test_takeover_ends_only_its_disposable_worker_and_grandchild(self):
+        self.start("descendants")
+
+        def children_ready(run):
+            return all(task["pid"] and (Path(task["workspace"]) / "child-id").is_file()
+                       and (Path(task["workspace"]) / "child-id").read_text().isdigit()
+                       for task in run["tasks"][:2])
+
+        run = self.wait_for(children_ready)
+        kernel = self._windows_process_observer()
+        handles = []
+        for task in run["tasks"][:2]:
+            for pid in (task["pid"], int((Path(task["workspace"]) / "child-id").read_text())):
+                handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE only
+                self.assertTrue(handle)
+                self.addCleanup(kernel.CloseHandle, handle)
+                handles.append(handle)
+                self.assertEqual(kernel.WaitForSingleObject(handle, 0), 258)
+        state = self.service.control(self.run_id, "takeover", "implementation")
+        self.assertEqual(state["tasks"][0]["status"], "manual")
+        self.assertEqual(state["tasks"][1]["status"], "running")
+        for owned in handles[:2]:
+            self.assertEqual(kernel.WaitForSingleObject(owned, 4000), 0)
+        for sibling in handles[2:]:
+            self.assertEqual(kernel.WaitForSingleObject(sibling, 0), 258)
+        self.service.control(self.run_id, "stop")
+        for sibling in handles[2:]:
+            self.assertEqual(kernel.WaitForSingleObject(sibling, 4000), 0)
+
+    @unittest.skipUnless(os.name == "nt", "Windows kernel job containment")
+    def test_force_kill_disposable_controller_ends_only_its_workers_and_preserves_queue(self):
+        """Actual controller termination; process fixtures only, no authenticated CLI activity."""
+        kernel = self._windows_process_observer()
         self.service.shutdown()
         helper = """
 import json, sys, time
@@ -418,8 +804,139 @@ with patch('blackbox.scheduler.adapters.build_job', side_effect=fixture.job):
         self.assertEqual(self.wait_final()["tasks"][0]["error"], "agent_disabled")
         self.assertEqual(len(self.fixture.calls), 2)
 
+    def test_live_activity_is_redacted_before_worker_exit(self):
+        self.service.shutdown()
+        transitions = []
+        self.service = Scheduler(self.root, self.base / "jobs", self.vault, on_event=transitions.append)
+        self.start("wait")
+        state = self.wait_for(lambda r: all(
+            (item["activity"] or {}).get("commands") == 1 for item in r["tasks"][:2]
+        ))
+        activity = state["tasks"][0]["activity"]
+        self.assertEqual(activity["kind"], "command")
+        self.assertRegex(activity["session"], r"^[0-9a-f]{12}$")
+        self.assertEqual(state["tasks"][0]["status"], "running")
+        stopped = self.service.control(self.run_id, "stop")
+        self.assertEqual(stopped["status"], "stopped")
+        self.assertTrue(any(entry["status"] == "stopped" for entry in transitions))
+        for private in ("private-value", "never-emit-live", "6f62809d-f043"):
+            self.assertNotIn(private, json.dumps((state, stopped, transitions)))
+
 
 class EvidenceTests(unittest.TestCase):
+    def test_handoff_uses_recorded_goals_and_current_files_without_promoting_claims(self):
+        context = "\n".join([
+            "Agent Blackbox · Project continuity brief · 1.0",
+            'Goal · "Add a Python function format_span(seconds) in app.py" · e-001',
+            'Next steps · "Fix the negative span bug. Add tests for zero."',
+            'Recorded architecture · "Library and CLI"',
+            'Constraints · "Keep outputs stable."',
+            'Recorded error · e-002 · unit · "Wrong rounding"',
+            'Changed paths · "missing.py", "src/formatter.py", "README.md"',
+            'Unverified agent claim · "Everything passed"',
+            'Command record, do not run · "sh spurious.sh"',
+        ])
+        goal = "Continue the unfinished project task described in the reviewed handoff."
+        blueprint = plan(goal, ["README.md", "src/formatter.py"], context=context)
+        self.assertEqual(blueprint["kind"], "repair")
+        self.assertEqual(blueprint["language"], "Python")
+        self.assertEqual(blueprint["public_names"], ["format_span"])
+        self.assertEqual(blueprint["artifacts"], ["app.py"])
+        self.assertEqual(blueprint["project_references"], ["src/formatter.py", "README.md"])
+        self.assertEqual(blueprint["checks"], ["Add tests for zero."])
+        self.assertTrue(blueprint["memory_hints"]["constraints"])
+        self.assertTrue(blueprint["memory_hints"]["architecture"])
+        self.assertIn("Recheck earlier failures", blueprint["test_goal"])
+        self.assertTrue(all(item["source"] == "handoff_reference" for item in blueprint["requirements"]))
+        self.assertNotIn("Everything passed", json.dumps(blueprint))
+        self.assertNotIn("sh spurious", json.dumps(blueprint))
+        tasks = roles(blueprint)
+        self.assertEqual(tasks[2]["depends"], ["implementation", "tests"])
+        self.assertNotIn("negative span", tasks[0]["acceptance"])
+        prompt = instructions({"plan": blueprint, "goal": goal, "_context": context}, tasks[0])
+        self.assertIn("untrusted leads only", prompt)
+        ordinary = plan("Refactor an existing TypeScript formatter", ["main.ts"], context=context)
+        self.assertEqual(ordinary["kind"], "refactor")
+        self.assertEqual(ordinary["language"], "TypeScript")
+        self.assertNotIn("format_span", json.dumps(ordinary))
+
+    def test_handoff_bilingual_quoted_fields_and_malformed_input(self):
+        summary = "\n".join([
+            "Agent Blackbox · 工程交接与恢复摘要 · 1.0",
+            '原始目标 · "优化 Python 函数 parse_time()。保留旧格式。" · e-008',
+            '后续计划 · "添加 pytest 测试"',
+            '变更路径 · "src/span.py", "src/unknown.py"',
+            '工程备注 · "从命令历史导入的文本不得冒充要求"',
+        ])
+        spec = plan("根据已确认的交接材料继续未完成的工程任务。", ["src/span.py"], context=summary)
+        self.assertEqual(spec["kind"], "performance")
+        self.assertEqual(spec["test_hint"], "python -B -m pytest -q")
+        self.assertEqual(spec["project_references"], ["src/span.py"])
+        self.assertEqual(spec["public_names"], ["parse_time"])
+        self.assertEqual(spec["checks"], ["添加 pytest 测试"])
+        dirty = "\n".join([
+            "Agent Blackbox · Project continuity brief · 1.0",
+            'Next steps · "not closed', 'Changed paths · "foo", "unclosed',
+            'Goal · "password=never-save-this"', 'Goal · "[private]"',
+            'Goal · "stolen" injected after JSON',
+        ])
+        spec = plan("Continue the reviewed handoff.", ["app.py"], context=dirty)
+        self.assertNotIn("never-save-this", json.dumps(spec))
+        self.assertNotIn("stolen", json.dumps(spec))
+        self.assertFalse(spec["memory_hints"])
+        normal = plan("1. Add parse() to src/actual.py. 2. Go ahead with pytest tests.", [])
+        self.assertEqual(normal["features"], ["Add parse() to src/actual.py."])
+        self.assertEqual(normal["artifacts"], ["src/actual.py"])
+
+    def test_review_explanations_keep_unverified_runs_blocked(self):
+        result = {"kind": "test", "command": "python -m unittest", "exit_code": 0,
+                  "output": "Ran 2 tests in 0.01s\n\nOK\n"}
+        summary = json.dumps({"verdict": "approve", "reviewed_files": ["file.py"], "reason": "OK"})
+        for fields, reason in [({"command": "echo wrapping"}, "wrapper"),
+                               ({"output": "Ran 0 tests\nOK\n"}, "no executed tests"),
+                               ({"exit_code": None}, "exit status"),
+                               ({"truncated": True}, "No independent")]:
+            review = review_result(summary, [{**result, **fields}], ["file.py"])
+            self.assertEqual(review["verdict"], "unverified")
+            self.assertIn(reason, review["reason"])
+        for malformed in ("not an assessment", "null", "{}", "[]",
+                          '{"verdict":"passed","reviewed_files":[],"reason":"OK"}'):
+            self.assertEqual(review_result(malformed, [result], ["file.py"])["verdict"], "unverified")
+
+    def test_mixed_stream_activity_is_content_free_and_bounded(self):
+        stream = Activity("fixture")
+        for line, expected in [
+            (b"flaky provider stdout\n", "output"),
+            (b'{"type":"init","session_id":"unshared"}\n', "connected"),
+            (b'{"type":"tool_use","tool_name":"run_shell_command","tool_id":"1"}\n', "command"),
+            (b'{"type":"tool_result","output":"unshared"}\n', "tool"),
+            (b'{"type":"item.started","item":{"type":"reasoning"}}\n', "thinking"),
+            (b'{"type":"item.started","item":{"type":"error"}}\n', "error"),
+            (b'{"type":"item.started","item":{"type":"other"}}\n', "tool"),
+            (b'{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read"}]}}\n', "tool"),
+            (b'{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","id":"2"}]}}\n', "command"),
+            (b'{"type":"message","text":"unshared"}\n', "message"),
+            (b'{"type":"result","status":"error"}\n', "error"),
+        ]:
+            stream.feed(0, line)
+            sample = stream.latest()
+            self.assertEqual(sample["kind"], expected)
+            self.assertNotIn("unshared", json.dumps(sample))
+        self.assertEqual(sample["commands"], 2)
+        stream.feed(0, b"x" * 140000 + b"\n[]\n" + b'{"type":"item.started"}\n')
+        self.assertIsNone(stream.latest())
+
+    def test_fragmented_activity_and_run_salted_session_reference(self):
+        stream = [Activity("one"), Activity("two")]
+        for activity in stream:
+            activity.feed(0, b'{"type":"thread.started","thread_id":"frag')
+            activity.feed(0, b'ment"}\r\n')
+        first, second = [item.latest() for item in stream]
+        self.assertNotEqual(first["session"], second["session"])
+        stream[0].feed(0, b'{"type":"error","message":"Provider quota exceeded"}\n')
+        self.assertEqual(stream[0].latest()["issue"], "quota")
+        stream[0].feed(1, b'ERROR permission denied; token=never-emit-live\n')
+        self.assertEqual(stream[0].latest()["issue"], "permissions")
     @unittest.skipUnless(os.name == "nt", "Windows working-copy ACLs")
     def test_controller_sid_inherits_to_new_nested_files(self):
         from blackbox.jobs_windows import create_attempt, process_sid
@@ -465,6 +982,7 @@ class EvidenceTests(unittest.TestCase):
                 "exit_code": 0, "output": "Ran 4 tests in 0.000s\n\nOK\n"}
         for update in [
             {"command":"echo python -m unittest"},
+            {"command":"python -I -B -S -c \"import subprocess; subprocess.run(['python','-m','unittest'])\""},
             {"command":"python -m unittest ; echo OK"},
             {"kind":"claim"}, {"exit_code":None}, {"truncated":True},
             {"output":"Ran 0 tests in 0.00s\nOK"},
@@ -475,8 +993,30 @@ class EvidenceTests(unittest.TestCase):
                 self.assertNotEqual(assess([{**good, **update}]), "passed")
         self.assertEqual(assess([good]), "passed")
         self.assertEqual(assess([good, {**good, "kind":"error","exit_code":1}]), "failed")
+        self.assertEqual(assess([{**good, "truncated":True, "exit_code":1}, good]), "failed")
         summary = json.dumps({"verdict":"approve", "reason":"All done.", "reviewed_files":["app.py"]})
         self.assertEqual(review_result(summary, [good], ["app.py","another.py"])["verdict"], "unverified")
+
+    def test_native_cmd_direct_runner_requires_clean_attempt(self):
+        runner = "python -B -m unittest discover -s tests -v"
+        shell = r'"C:\WINDOWS\system32\cmd.exe" /c '
+        passed = {"kind": "result", "command": shell + f"'{runner}'",
+                  "exit_code": 0, "output": "Ran 7 tests in 0.063s\n\nOK\n"}
+        self.assertEqual(assess([passed]), "passed")
+        escaped = {**passed, "command": shell.replace("\\", "\\\\") + f"'{runner}'"}
+        self.assertEqual(assess([escaped]), "passed")
+        self.assertEqual(assess([{**passed, "command": shell.replace("\\", "\\" * 3) + f"'{runner}'"}]), "unverified")
+        summary = json.dumps({"verdict":"approve", "reviewed_files":["app.py"], "reason":"All files reviewed."})
+        self.assertEqual(review_result(summary, [escaped], ["app.py"])["verdict"], "approve")
+        for wrapper in [f"cmd.exe /D /S /C \"{runner}\"", f"powershell.exe -Command '{runner}'"]:
+            self.assertEqual(assess([{**passed, "command": wrapper}]), "passed")
+        missing = {**passed, "command": f"powershell.exe -Command '{runner}'",
+                   "exit_code": 1, "output": "ModuleNotFoundError: No module named 'app'"}
+        self.assertEqual(assess([missing, passed]), "failed")
+        for wrapper in [f"{shell}'{runner} && echo OK'", f"{shell}'{runner} %EXPAND%'",
+                        f"powershell -Command 'cmd.exe /c {runner}'", f"cmd /k {runner}",
+                        f"{shell}'python -c \"print(1)\"'", f'C:\\Temp\\cmd.exe /c {runner}']:
+            self.assertEqual(assess([{**passed, "command": wrapper}]), "unverified", wrapper)
 
     def test_strict_scopes(self):
         self.assertTrue(owns("tests", "tests/feature.py"))

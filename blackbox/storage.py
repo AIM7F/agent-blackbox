@@ -11,7 +11,7 @@ import threading
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from .privacy import redact
+from .privacy import is_sensitive_path, redact
 
 
 def utc() -> str:
@@ -42,6 +42,11 @@ def local_folder(raw: str, *, project: bool = False) -> Path:
     root = path.resolve(strict=True)
     if root == Path(root.anchor) or (project and root == Path.home().resolve()):
         raise ValueError("broad_folder")
+    # The vault normally sees relative paths. Check all ancestors here as
+    # well, so selecting a directory *within* a credential store cannot make
+    # its contents appear like ordinary source files.
+    if project and is_sensitive_path(str(root / "scope.txt")):
+        raise ValueError("private_folder")
     return root
 
 
@@ -82,6 +87,14 @@ CREATE TABLE IF NOT EXISTS profiles (
     PRIMARY KEY (agent,identity),
     UNIQUE (agent,label COLLATE NOCASE)
 );
+CREATE TABLE IF NOT EXISTS profile_bindings (
+    agent TEXT NOT NULL,
+    identity TEXT NOT NULL,
+    device TEXT NOT NULL,
+    folder_number TEXT NOT NULL,
+    PRIMARY KEY (agent,identity),
+    FOREIGN KEY (agent,identity) REFERENCES profiles(agent,identity) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
     root TEXT NOT NULL,
@@ -119,7 +132,17 @@ CREATE TABLE IF NOT EXISTS events (
     dedupe TEXT,
     UNIQUE (project,dedupe)
 );
+CREATE TABLE IF NOT EXISTS project_bindings (
+    project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    device TEXT NOT NULL,
+    folder_number TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS session_capture (
+    project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    partial INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS by_project ON events(project,sequence DESC);
+CREATE INDEX IF NOT EXISTS by_project_kind ON events(project,kind,sequence DESC);
 PRAGMA user_version = 1;
 """
 
@@ -173,15 +196,27 @@ class Registry:
         return items[0]
 
     def projects(self, active_only=False) -> list[dict]:
-        condition = "WHERE active=1 AND archived=0" if active_only else ""
+        if active_only:
+            return self.rows("SELECT id FROM projects WHERE active=1 AND archived=0")
         return self.rows(
             "SELECT p.*,(SELECT COUNT(*) FROM events e WHERE e.project=p.id) AS event_count "
-            "FROM projects p " + condition + " ORDER BY created DESC, rowid DESC"
+            "FROM projects p ORDER BY created DESC, rowid DESC"
         )
 
-    def events(self, key: str, limit: int) -> list[dict]:
+    def events(self, key: str, limit: int, offset: int = 0) -> list[dict]:
         return self.rows("SELECT id,kind,text,at,source FROM events WHERE project=? "
-                         "ORDER BY sequence DESC LIMIT ?", (key, limit))
+                         "ORDER BY sequence DESC LIMIT ? OFFSET ?", (key, limit, offset))
+
+    def context_events(self, key: str) -> list[dict]:
+        """Retain sparse evidence even after hundreds of more recent log messages."""
+        return self.rows(
+            "WITH chosen(n) AS ("
+            "SELECT sequence FROM (SELECT sequence FROM events WHERE project=? "
+            "ORDER BY sequence DESC LIMIT 250) "
+            "UNION SELECT MIN(sequence) FROM events WHERE project=? AND kind='request' "
+            "UNION SELECT MAX(sequence) FROM events WHERE project=? GROUP BY kind) "
+            "SELECT id,kind,text,at,source FROM events WHERE project=? AND sequence IN "
+            "(SELECT n FROM chosen) ORDER BY sequence ASC", (key, key, key, key))
 
     def record(self, key, kind, text, *, source="manual", at=None) -> dict:
         event = {"id": fresh_id(), "at": at or utc(), "source": source, "kind": kind,
@@ -195,7 +230,16 @@ class Registry:
     def append_session(self, key: str, log: Path, stamp: str, result: dict):
         rows = []
         for event in result["events"]:
-            text = redact(event["text"]).strip()[:16000]
+            parts = []
+            command = event.get("command")
+            if command and command != event["text"]:
+                parts.append("$ " + redact(command)[:1500])
+            if type(event.get("exit_code")) is int:
+                parts.append(f"[exit {event['exit_code']}]")
+            if event.get("truncated"):
+                parts.append("[…]")
+            parts.append(event["text"])
+            text = redact("\n".join(parts)).strip()[:16000]
             if not text:
                 continue
             source = redact(str(event.get("source", "session")))[:150]
@@ -211,6 +255,8 @@ class Registry:
                 "UPDATE projects SET log_path=?,log_stamp=?,session_id=?,session_native=?,session_error=NULL "
                 "WHERE id=?", (str(log), stamp, result["session_id"], bool(result.get("native")), key)
             )
+            conn.execute("INSERT INTO session_capture VALUES (?,?) ON CONFLICT(project) "
+                         "DO UPDATE SET partial=excluded.partial", (key, bool(result.get("partial"))))
 
     def close(self, *, clean=True):
         try:

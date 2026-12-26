@@ -7,19 +7,22 @@ import os
 from pathlib import Path
 import re
 import stat
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, mkdtemp
 import threading
 
 from .jobs_plan import owns
+from .vault import available_space
 from .vault_paths import (
     Excluded, IgnoreRules, MAX_ENTRIES, MAX_PROJECT_BYTES, decode_source,
-    digest, is_link, path_key, read_regular, validate_content, validate_path,
+    check_regular, digest, identity, is_link, path_key, read_regular, stamp, validate_content, validate_path,
 )
 
 
 MAX_CHANGED = 256
 MAX_PROPOSAL = 16 * 1024 * 1024
 MAX_PREVIEW = 100_000
+_CHECK_INTERVAL = 4 * 1024 * 1024
+_STAGING_MARGIN = 8 * _CHECK_INTERVAL  # concurrent copies and the next file in each
 
 
 def _folder(path: Path, create: bool = False, *, inherit: bool = False) -> None:
@@ -31,6 +34,79 @@ def _folder(path: Path, create: bool = False, *, inherit: bool = False) -> None:
     info = path.lstat()
     if is_link(info) or not stat.S_ISDIR(info.st_mode):
         raise ValueError("An isolated workspace directory was replaced. Review the local data folder.")
+
+
+class WorkerScratch:
+    """An exclusively created sibling of one new attempt, with no cleanup by name or wildcard."""
+
+    def __init__(self, attempt: Path):
+        self._attempt = attempt
+        self.retained = False
+
+    def __enter__(self) -> Path:
+        parent = self._attempt.parent
+        for folder in (parent.parent.parent, parent.parent, parent, self._attempt):
+            _folder(folder)
+        if parent.resolve(strict=True) != parent:
+            raise ValueError("An isolated workspace directory was redirected.")
+        self._parent = identity(parent.lstat())
+        # mkdtemp creates a new name with private 0700 permissions. Never adopt a
+        # directory supplied by a child, project, previous run or the host's TEMP.
+        self._root = Path(mkdtemp(prefix=f".tmp-{self._attempt.name}-", dir=parent))
+        self._binding = identity(self._root.lstat())
+        self._verify_root()
+        return self._root
+
+    def _verify_root(self):
+        root = self._root
+        _folder(root)
+        if (root.resolve(strict=True) != root or identity(root.lstat()) != self._binding
+                or identity(root.parent.lstat()) != self._parent):
+            raise ValueError("The child temporary folder changed identity.")
+
+    def _remove_owned(self):
+        self._verify_root()
+        pending = [self._root]
+        entries = []
+        while pending:
+            directory = pending.pop()
+            _folder(directory)
+            if directory.resolve(strict=True) != directory:
+                raise ValueError("Redirected temporary folder.")
+            with os.scandir(directory) as files:
+                for entry in files:
+                    path = Path(entry.path)
+                    info = path.lstat()
+                    if is_link(info) or len(entries) >= MAX_ENTRIES:
+                        raise ValueError("Unexpected temporary entry.")
+                    if stat.S_ISDIR(info.st_mode):
+                        pending.append(path)
+                        entries.append((path, identity(info), None))
+                    else:
+                        check_regular(info)
+                        entries.append((path, identity(info), stamp(info)))
+        # Scan everything before clearing anything. A link, hardlink, special
+        # entry, changed root, or file replacement leaves remaining data alone.
+        for path, binding, version in reversed(entries):
+            self._verify_root()
+            info = path.lstat()
+            if is_link(info) or identity(info) != binding or path.resolve(strict=True) != path:
+                raise ValueError("Temporary item changed identity.")
+            if version is None:
+                path.rmdir()
+            else:
+                check_regular(info)
+                if stamp(info) != version:
+                    raise ValueError("Temporary file changed during cleanup.")
+                path.unlink()
+        self._verify_root()
+        self._root.rmdir()
+
+    def __exit__(self, *_args):
+        try:
+            self._remove_owned()
+        except (ValueError, OSError, RuntimeError):
+            self.retained = True
 
 
 class Workspaces:
@@ -50,6 +126,9 @@ class Workspaces:
             raise ValueError("Invalid task attempt.")
         return self.runs / run_id / f"{role}-{attempt}"
 
+    def scratch(self, run: dict, task: dict) -> WorkerScratch:
+        return WorkerScratch(self.path(run["id"], task["id"], task["attempt"]))
+
     def _object(self, value: str) -> Path:
         if not re.fullmatch("[a-f0-9]{64}", value):
             raise ValueError("Invalid recorded file digest.")
@@ -62,12 +141,14 @@ class Workspaces:
         if destination.exists():
             self.read(value)
             return value
-        with NamedTemporaryFile(dir=self.objects, delete=False) as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
+        available_space(self.objects, len(content))
+        handle = NamedTemporaryFile(dir=self.objects, delete=False)
         temporary = Path(handle.name)
         try:
+            with handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
             os.replace(temporary, destination)
         finally:
             temporary.unlink(missing_ok=True)
@@ -85,6 +166,7 @@ class Workspaces:
         """Copy protected bytes without hard links, VCS state, or provider configuration."""
         destination = self.path(run["id"], task["id"], task["attempt"])
         _folder(self.runs)
+        available_space(self.data, _STAGING_MARGIN)
         _folder(destination.parent, create=True)
         if os.name == "nt":
             from .jobs_windows import create_attempt
@@ -95,9 +177,11 @@ class Workspaces:
         policy = IgnoreRules(self.root)
         if policy.fingerprint != run["_ignore"]:
             raise ValueError("The project's exclusion policy changed. Start a new collaboration.")
-        for directory in self.vault.directories(run["_snapshot"]):
+        for index, directory in enumerate(self.vault.directories(run["_snapshot"])):
             if stop.is_set():
                 return destination
+            if index % 128 == 127:
+                available_space(self.data, _STAGING_MARGIN)
             policy.check(directory)
             current = destination
             for component in directory.split("/"):
@@ -105,10 +189,11 @@ class Workspaces:
                 _folder(current, create=True, inherit=True)
         with self.vault.reader() as content:
             self._materialize_files(files, additions, destination, policy, stop, content)
+        available_space(self.data, MAX_PROPOSAL)
         return destination
 
     def _materialize_files(self, files, additions, destination, policy, stop, content):
-        total = 0
+        total = last_check = 0
         seen = set()
         for path in sorted(files.keys() | additions.keys()):
             if stop.is_set():
@@ -128,6 +213,9 @@ class Workspaces:
             total += len(data)
             if total > MAX_PROJECT_BYTES or len(seen) > MAX_ENTRIES:
                 raise ValueError("This workspace exceeds the staging limit.")
+            if total - last_check >= _CHECK_INTERVAL or len(seen) % 128 == 0:
+                available_space(self.data, _STAGING_MARGIN)
+                last_check = total
             target = destination / path
             directory = destination
             for part in path.split("/")[:-1]:
@@ -236,29 +324,44 @@ class Workspaces:
             snapshot = history[0]
         return self.vault.manifest(snapshot["id"])
 
+    def _absent(self, path: str) -> bool:
+        """A missing manifest entry can also mean ignored, unreadable or sensitive."""
+        folder = self.root
+        for component in validate_path(path).split("/"):
+            folder = folder / component
+            try:
+                info = folder.lstat()
+            except FileNotFoundError:
+                return True
+            if is_link(info) or not stat.S_ISDIR(info.st_mode):
+                return False
+        return False
+
+    def matches(self, manifest: dict, paths: list[str], targets: dict) -> bool:
+        for path in paths:
+            if manifest.get(path) != targets[path] or (targets[path] is None and not self._absent(path)):
+                return False
+        return True
+
     def preview(self, run: dict) -> list[dict]:
         """Mark changes to the live tree since the workers started as explicit conflicts."""
+        policy = IgnoreRules(self.root)
+        if policy.fingerprint != run["_ignore"]:
+            raise ValueError("The project's exclusion policy changed. Start a new collaboration.")
         before = self.current()
         base = self.vault.manifest(run["_snapshot"])
-        policy = IgnoreRules(self.root)
+        # Later selections were verified together with previously integrated files.
+        # A changed or reappearing prerequisite invalidates that combined review.
+        drifted = not self.matches(before, run["_applied"], run["_proposal"])
         rows = []
         for path, proposed in sorted(run["_proposal"].items()):
             policy.check(path)
             current = before.get(path)
             if path in run["_applied"]:
                 continue
-            collision = current != base.get(path) or path in run["conflicts"]
-            if current is None:
-                folder = self.root
-                for component in path.split("/"):
-                    folder = folder / component
-                    try:
-                        info = folder.lstat()
-                    except FileNotFoundError:
-                        break
-                    if is_link(info) or not stat.S_ISDIR(info.st_mode) or folder == self.root / path:
-                        collision = True
-                        break
+            collision = drifted or current != base.get(path) or path in run["conflicts"]
+            if current is None and not self._absent(path):
+                collision = True
             rows.append({
                 "path": path, "before": current, "after": proposed, "conflict": collision,
                 "kind": "deleted" if proposed is None else "added" if current is None else "modified",

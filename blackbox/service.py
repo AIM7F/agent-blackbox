@@ -1,13 +1,18 @@
 """Typed application operations. File changes and launches must be explicit requests."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from pathlib import Path
+import shutil
 import time
 
 from . import __version__, adapters, continuity
-from .privacy import contains_secret
+from .connections import launch_config, requires_proxy
+from .privacy import contains_secret, is_sensitive_path
 from .projects import AGENTS, Projects, checked_text
 from .storage import Registry, local_folder
+from .messages import message
+from .vault_paths import read_regular
 
 
 def confirm(params):
@@ -31,6 +36,13 @@ def limit(params):
     return value
 
 
+def offset(params):
+    value = params.get("offset", 0)
+    if type(value) is not int or not 0 <= value < 2**31:
+        raise ValueError("invalid_request")
+    return value
+
+
 def packet_view(packet, language):
     return {"packet": packet, "markdown": continuity.render_packet(packet, language),
             "json": continuity.dump_packet(packet)}
@@ -44,10 +56,16 @@ class Service:
         self.db = Registry(self.data)
         self.projects = Projects(self.data, self.db)
         self.schedulers = {}
+        self.comparisons = OrderedDict()
         self.agent_cache = []
         self.next_detection = 0.0
         self.language = self.db.setting("language", "zh")
-        self.blocked = set(self.db.setting("blocked_agents", ["claude"]))
+        self.blocked = set(self.db.setting("blocked_agents", ["claude", "antigravity"]))
+        if not self.db.setting("agy_consent_set", False):
+            self.blocked.add("antigravity")
+        if requires_proxy():
+            self.db.set_values(agy_requires_proxy=True)
+        self.require_proxy = bool(self.db.setting("agy_requires_proxy", False))
         self._closed = False
 
     def close(self, *, clean=True):
@@ -63,10 +81,16 @@ class Service:
         return self.projects.public(self.db.project(key), self.language)
 
     def _state(self):
+        try:
+            low = shutil.disk_usage(self.data).free < 1024 ** 3
+            warning = message("storage_low", self.language) if low else None
+        except OSError:
+            warning = message("storage", self.language)
         if time.monotonic() >= self.next_detection:
             self.agent_cache = adapters.detect()
             self.next_detection = time.monotonic() + 30
         return {
+            "portable": False, "storage_warning": warning,
             "projects": [self.projects.public(p, self.language) for p in self.db.projects()],
             "profiles": self.projects.profiles(), "agents": self.agent_cache, "language": self.language,
             "blocked_agents": sorted(self.blocked), "version": __version__, "data_dir": str(self.data),
@@ -89,6 +113,7 @@ class Service:
                 for run in scheduler.list_runs():
                     if self._busy(run) and self._providers(run).intersection(blocked):
                         raise ValueError("active_run")
+            fields = {**fields, "agy_consent_set": True}
         self.db.set_values(**fields)
         self.language = fields.get("language", self.language)
         self.blocked = set(fields.get("blocked_agents", self.blocked))
@@ -101,8 +126,21 @@ class Service:
             root = self.projects.root(row)
             directory = self.projects.project_dir(key) / "collaboration"
             self.schedulers[key] = Scheduler(root, directory, self.projects.vault(row),
-                                             authorize=lambda agent, label: agent not in self.blocked)
+                                             launch_config=self._launch_config,
+                                             authorize=lambda agent, label: agent not in self.blocked,
+                                             on_event=lambda event: self._record_activity(key, event))
         return self.schedulers[key]
+
+    def _launch_config(self, agent: str, label: str) -> dict:
+        if agent == "antigravity" and self.require_proxy and not requires_proxy():
+            raise ValueError("route_unavailable")
+        return launch_config(agent, label)
+
+    def _record_activity(self, key, event):
+        # The scheduler emits only structured lifecycle metadata, never the agent's transcript.
+        fields = (event["agent"], event["task"], event["status"], event.get("error"))
+        self.db.record(key, "error" if fields[-1] else "note",
+                       " · ".join(str(s) for s in fields if s), source="scheduler", at=event.get("at"))
 
     def _runs(self, row):
         key = row["id"]
@@ -155,9 +193,9 @@ class Service:
                                     "ORDER BY sequence LIMIT 1", (row["id"],))
             if original:
                 project["goal"] = original[0]["text"]
-        events = self.db.events(row["id"], 250)
+        events = self.db.context_events(row["id"])
         snapshots = self.projects.vault(row).history(100)
-        return continuity.build_packet(project, list(reversed(events)), snapshots, self._runs(row), target)
+        return continuity.build_packet(project, events, snapshots, self._runs(row), target)
 
     def _start(self, row, method, params):
         confirm(params)
@@ -165,14 +203,17 @@ class Service:
             raise ValueError("paused")
         if any(self._busy(r) for r in self._runs(row)):
             raise ValueError("active_run")
-        self.projects.profile(row)
+        self.projects.profile(row, preview=True)
         if method == "handoff":
-            agents = self._selected([params["target"]])
+            partners = params.get("partners", [])
+            if not isinstance(partners, list) or len(partners) > 1:
+                raise ValueError("invalid_profile")
+            agents = self._selected([params["target"], *partners])
             text = params.get("text", "")
             if not isinstance(text, str) or contains_secret(text):
                 raise ValueError("unsafe_text")
             context = checked_text(text, 32000, required=True)
-            goal = self._public(row["id"])["goal"] or (
+            goal = (
                 "根据已确认的交接材料继续未完成的工程任务。" if self.language == "zh" else
                 "Continue the unfinished project task described in the reviewed handoff."
             )
@@ -183,11 +224,12 @@ class Service:
                 raise ValueError("unsafe_text")
             goal = checked_text(raw, 16000, required=True)
             context = continuity.render_packet(self._packet(row, None), self.language, max_chars=6000)
+        self.projects.profile(row, confirmed=True)
         self.projects.capture(row, "before-run")
         run = self._scheduler(row).start(goal, agents, context=context)
-        if not self._public(row["id"])["goal"]:
+        if method == "start" and not self._public(row["id"])["goal"]:
             self.projects.set_fields(row, {"goal": goal})
-        self.db.record(row["id"], "request", goal, source="user")
+        self.db.record(row["id"], "request" if method == "start" else "note", goal, source="user")
         self.projects.sync(row)
         return run
 
@@ -199,7 +241,9 @@ class Service:
         if action not in {"stop", "pause"}:
             if not row["active"] or row["archived"]:
                 raise ValueError("paused")
-            self.projects.profile(row)
+            if any(r["id"] != run["id"] and self._busy(r) for r in scheduler.list_runs()):
+                raise ValueError("active_run")
+            self.projects.profile(row, confirmed=True)
             if self._providers(run).intersection(self.blocked):
                 raise ValueError("agent_blocked")
         agent = self._selected([params["agent"]])[0] if params.get("agent") else None
@@ -209,6 +253,8 @@ class Service:
         if not isinstance(params, dict) or not isinstance(method, str):
             raise ValueError("invalid_request")
         if method == "state":
+            if params.get("rescan") is True:
+                self.next_detection = 0.0
             return self._state()
         if method == "settings":
             return self._settings(params["fields"])
@@ -222,7 +268,10 @@ class Service:
             return self.projects.add_profile(**params)
         if method == "remove_profile":
             confirm(params)
-            selected = self.projects.resolve_profile(params["agent"], params["profile"])
+            selected = next((p for p in self.projects.profiles() if p["id"] == params["agent"]
+                             and p["profile"] and p["profile"] == params["profile"]), None)
+            if not selected:
+                raise ValueError("invalid_profile")
             for row in self.db.projects():
                 for run in self._runs(row):
                     if any(u["id"] == selected["id"] and u["label"] == selected["label"]
@@ -231,6 +280,27 @@ class Service:
             return self.projects.remove_profile(params["agent"], params["profile"])
         if method == "inspect_packet":
             return packet_view(continuity.load_packet(params["text"]), params.get("language", self.language))
+        if method == "inspect_file":
+            path = Path(params["file"])
+            if (path.suffix.lower() != ".json" or not path.is_absolute() or is_sensitive_path(str(path))
+                    or path.name.casefold() in {"package.json", "settings.json", "config.json"}):
+                raise ValueError("invalid_packet")
+            try:
+                local_folder(str(path.parent))
+                content, _ = read_regular(path, limit=continuity.MAX_PACKET_BYTES)
+                packet = continuity.load_packet(content.decode("utf-8-sig"))
+            except (ValueError, OSError, UnicodeError) as exc:
+                raise ValueError("invalid_packet") from exc
+            return packet_view(packet, params.get("language", self.language))
+        if method == "validate_export":
+            if params["format"] == "json":
+                return continuity.dump_packet(continuity.load_packet(params["text"]))
+            if params["format"] != "md":
+                raise ValueError("invalid_packet")
+            text = params["text"]
+            if not isinstance(text, str) or len(text) > 32000 or contains_secret(text):
+                raise ValueError("unsafe_text")
+            return checked_text(text, 32000, required=True)
 
         key = params.get("project")
         if not isinstance(key, str) or len(key) != 32:
@@ -241,6 +311,8 @@ class Service:
 
     def _project_action(self, row, method, params):
         key = row["id"]
+        if row["agent"] == "antigravity" and method in {"session_directory", "link_session", "resume_session"}:
+            raise ValueError("unsupported_session")
         if method in {"pause", "archive"}:
             if method == "archive":
                 confirm(params)
@@ -255,14 +327,15 @@ class Service:
             self.projects.set_fields(row, params["fields"])
             return self._public(key)
         if method == "events":
-            return self.db.events(key, limit(params))
+            return self.db.events(key, limit(params), offset(params))
         if method == "add_note":
             kind = params.get("kind", "note")
             if kind not in ("decision", "note", "request"):
                 raise ValueError("invalid_request")
             return self.db.record(key, kind, checked_text(params["text"], required=True))
         if method == "session_directory":
-            return str(adapters.session_directory(row["agent"], self.projects.root(row), self.projects.profile(row)))
+            return str(adapters.session_directory(row["agent"], self.projects.root(row),
+                                                  self.projects.profile(row, preview=True)))
         if method == "link_session":
             confirm(params)
             self.projects.link(row, Path(params["log"]))
@@ -285,17 +358,26 @@ class Service:
         if method == "capture":
             return self.projects.capture(row, "manual", force=True)
         if method == "history":
-            return self.projects.vault(row).history(limit(params))
+            return self.projects.vault(row).history(limit(params), offset=offset(params))
         if method == "files":
             return sorted(self.projects.vault(row).manifest(params["snapshot"]))
         if method == "diff":
-            return self.projects.vault(row).diff(params["snapshot"])
+            changes = self.projects.vault(row).diff(params["snapshot"])
+            comparison = (key, params["snapshot"])
+            self.comparisons[comparison] = {c["path"]: c["before"] for c in changes}
+            self.comparisons.move_to_end(comparison)
+            while len(self.comparisons) > 6:
+                self.comparisons.popitem(last=False)
+            return changes
         if method == "preview":
             return self.projects.vault(row).preview(params["snapshot"], params["path"])
         if method == "restore":
             paths, expected = selection(params)
             if any(self._busy(r) for r in self._runs(row)):
                 raise ValueError("active_run")
+            comparison = self.comparisons.pop((key, params["snapshot"]), {})
+            if any(p not in comparison or comparison[p] != expected[p] for p in paths):
+                raise ValueError("stale")
             restored = self.projects.vault(row).restore(params["snapshot"], paths, expected)
             self.projects.sync(row)
             return restored
@@ -313,7 +395,12 @@ class Service:
             return self._scheduler(row).proposal_preview(params["run"], params["path"])
         if method == "integrate":
             paths, expected = selection(params)
-            result = self._scheduler(row).integrate(params["run"], paths, expected)
+            proposed = params.get("proposed")
+            if not isinstance(proposed, dict) or set(proposed) != set(paths):
+                raise ValueError("stale")
+            if any(r["id"] != params["run"] and self._busy(r) for r in self._runs(row)):
+                raise ValueError("active_run")
+            result = self._scheduler(row).integrate(params["run"], paths, expected, proposed=proposed)
             self.projects.sync(row)
             return result
         if method == "workspace_path":

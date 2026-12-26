@@ -12,11 +12,11 @@ import time
 from . import adapters
 from .messages import code_for, message
 from .observer import DirectoryObserver
-from .privacy import contains_secret, is_sensitive_path, redact
+from .privacy import is_sensitive_path, redact
 from .storage import Registry, dump, fresh_id, local_folder, overlaps, utc
 from .vault import Vault
 
-AGENTS = ("codex", "claude", "gemini")
+AGENTS = ("codex", "claude", "gemini", "antigravity")
 FIELDS = ("goal", "constraints", "architecture", "notes", "next_steps")
 
 
@@ -36,8 +36,18 @@ def identity(folder: Path) -> str:
 
 
 def config_directory(agent: str, profile: str | None) -> Path:
-    home = adapters.profile_home(agent, Path(profile) if profile else None)
+    # Registered paths remain reserved even while a drive or an account is offline.
+    home = Path(profile) if profile else adapters.profile_home(agent)
     return home / ".gemini" if agent == "gemini" else home
+
+
+def folder_identity(folder: Path) -> tuple[str, str]:
+    try:
+        folder.lstat()
+    except FileNotFoundError:
+        return "", ""
+    details = local_folder(str(folder)).stat()
+    return str(details.st_dev), str(details.st_ino)
 
 
 def _log_stamp(log: Path) -> str:
@@ -91,7 +101,7 @@ class Projects:
                     self._stop_observing(key)
                     self._last_errors[key] = time.monotonic() + 8
                     code = code_for(exc)
-                    if code not in {"pending_recovery", "root_changed", "storage", "profile_changed"}:
+                    if code not in {"pending_recovery", "root_changed", "storage", "storage_full", "profile_changed"}:
                         code = "protection"
                     try:
                         self.db.execute("UPDATE projects SET error=? WHERE id=?", (code, key))
@@ -116,21 +126,26 @@ class Projects:
         return profiles + self.db.rows("SELECT agent AS id,label,folder AS profile FROM profiles ORDER BY label")
 
     def resolve_profile(self, agent: str, profile: str | None) -> dict:
-        if agent not in AGENTS:
+        if agent not in AGENTS or (agent == "antigravity" and profile is not None):
             raise ValueError("invalid_profile")
         if profile is None:
             return {"id": agent, "profile": None, "label": "Default"}
         name = identity(local_folder(profile))
         found = self.db.rows(
-            "SELECT agent AS id,label,folder AS profile FROM profiles WHERE agent=? AND identity=?",
+            "SELECT p.agent AS id,p.label,p.folder AS profile,b.device,b.folder_number FROM profiles p "
+            "LEFT JOIN profile_bindings b ON p.agent=b.agent AND p.identity=b.identity "
+            "WHERE p.agent=? AND p.identity=?",
             (agent, name),
         )
         if not found:
             raise ValueError("invalid_profile")
+        current = local_folder(str(config_directory(agent, profile))).stat()
+        if (found[0].pop("device"), found[0].pop("folder_number")) != (str(current.st_dev), str(current.st_ino)):
+            raise ValueError("profile_changed")
         return found[0]
 
     def add_profile(self, agent: str, label: str, profile: str) -> dict:
-        if agent not in AGENTS:
+        if agent not in AGENTS or agent == "antigravity":
             raise ValueError("invalid_profile")
         label = checked_text(label, 80, required=True)
         folder = local_folder(profile)
@@ -143,16 +158,21 @@ class Projects:
             raise ValueError("overlap")
         if any(overlaps(config, config_directory(p["id"], p["profile"])) for p in self.profiles()):
             raise ValueError("overlap")
+        info = local_folder(str(config)).stat()
+        name = identity(folder)
         try:
-            self.db.execute("INSERT INTO profiles VALUES (?,?,?,?)", (agent, label, str(folder), identity(folder)))
+            with self.db.transaction() as conn:
+                conn.execute("INSERT INTO profiles VALUES (?,?,?,?)", (agent, label, str(folder), name))
+                conn.execute("INSERT INTO profile_bindings VALUES (?,?,?,?)",
+                             (agent, name, str(info.st_dev), str(info.st_ino)))
         except sqlite3.IntegrityError as exc:
             raise ValueError("profile_duplicate") from exc
         return {"id": agent, "label": label, "profile": str(folder)}
 
     def remove_profile(self, agent: str, profile: str):
-        if not profile:
+        if not self.db.rows("SELECT 1 FROM profiles WHERE agent=? AND folder=?", (agent, profile)):
             raise ValueError("invalid_profile")
-        if self.db.rows("SELECT 1 FROM projects WHERE agent=? AND profile_key=?", (agent, identity(Path(profile)))):
+        if self.db.rows("SELECT 1 FROM projects WHERE agent=? AND profile=?", (agent, profile)):
             raise ValueError("profile_used")
         self.db.execute("DELETE FROM profiles WHERE agent=? AND folder=?", (agent, profile))
 
@@ -167,10 +187,25 @@ class Projects:
         except (ValueError, OSError) as exc:
             raise ValueError("root_changed") from exc
 
-    def profile(self, row) -> Path | None:
+    def profile(self, row, *, preview=False, confirmed=False) -> Path | None:
+        if row["profile"]:
+            self.resolve_profile(row["agent"], row["profile"])
         value = Path(row["profile"]) if row["profile"] else None
         if identity(adapters.profile_home(row["agent"], value)) != row["profile_key"]:
             raise ValueError("profile_changed")
+        current = folder_identity(config_directory(row["agent"], row["profile"]))
+        saved = self.db.rows("SELECT device,folder_number FROM project_bindings WHERE project=?", (row["id"],))
+        previous = (saved[0]["device"], saved[0]["folder_number"]) if saved else ("", "")
+        if previous != current:
+            # Never accept replacement of an established folder, even on an
+            # explicit start. An initially absent profile can first become
+            # attached only by consent, never as a side effect of polling.
+            if previous != ("", "") or not (preview or confirmed):
+                raise ValueError("profile_changed")
+            if confirmed:
+                self.db.execute("INSERT INTO project_bindings VALUES (?,?,?) ON CONFLICT(project) "
+                                "DO UPDATE SET device=excluded.device,folder_number=excluded.folder_number",
+                                (row["id"], *current))
         return value
 
     def project_dir(self, key: str) -> Path:
@@ -189,7 +224,7 @@ class Projects:
     def public(self, row, language: str) -> dict:
         result = {name: row[name] for name in (
             "id", "root", "agent", "profile", "profile_label", "last_saved", "last_checked",
-            "snapshots", "session_id",
+            "snapshots",
         )}
         result.update(json.loads(row["fields"]))
         for name in ("active", "archived", "session_native"):
@@ -198,6 +233,8 @@ class Projects:
             result[name] = message(row[name], language) if row[name] else None
         result["name"] = Path(row["root"]).name
         result["session_linked"] = bool(row["log_path"])
+        result["session_partial"] = bool(row["log_path"] and self.db.rows(
+            "SELECT 1 FROM session_capture WHERE project=? AND partial=1", (row["id"],)))
         result["latest"] = json.loads(row["latest"]) if row["latest"] else None
         result["events"] = (row["event_count"] if "event_count" in row else
                             self.db.rows("SELECT COUNT(*) n FROM events WHERE project=?", (row["id"],))[0]["n"])
@@ -223,21 +260,25 @@ class Projects:
         fields = {field: "" for field in FIELDS}
         fields["goal"] = checked_text(goal)
         info = folder.stat()
+        account = folder_identity(config_directory(agent, selected["profile"]))
         with self.lock(key):
-            self.db.execute(
-                "INSERT INTO projects(id,root,root_key,root_device,root_number,agent,profile,profile_key,"
-                "profile_label,active,created,fields) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)",
-                (key, str(folder), binding[0], str(info.st_dev), str(info.st_ino), agent,
-                 selected["profile"], binding[2], selected["label"], utc(), dump(fields)),
-            )
+            with self.db.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO projects(id,root,root_key,root_device,root_number,agent,profile,profile_key,"
+                    "profile_label,active,created,fields) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)",
+                    (key, str(folder), binding[0], str(info.st_dev), str(info.st_ino), agent,
+                     selected["profile"], binding[2], selected["label"], utc(), dump(fields)),
+                )
+                conn.execute("INSERT INTO project_bindings VALUES (?,?,?)", (key, *account))
             try:
                 if fields["goal"]:
                     self.db.record(key, "request", fields["goal"])
                 self._observers[key] = DirectoryObserver(folder)
                 self.capture(self.db.project(key), "initial", force=True)
-            except Exception:
+            except Exception as exc:
                 self._stop_observing(key)
-                self.db.execute("UPDATE projects SET error='protection',active=0 WHERE id=?", (key,))
+                code = "storage_full" if code_for(exc) == "storage_full" else "protection"
+                self.db.execute("UPDATE projects SET error=?,active=0 WHERE id=?", (code, key))
                 raise
         return key
 
@@ -258,6 +299,7 @@ class Projects:
     def activate(self, key):
         with self.lock(key):
             row = self.db.project(key)
+            self.profile(row, preview=True)
             self._stop_observing(key)
             self._observers[key] = DirectoryObserver(self.root(row))
             try:
@@ -298,16 +340,39 @@ class Projects:
                 self.db.execute("UPDATE projects SET session_error=?,session_native=0 WHERE id=?", (code, row["id"]))
 
     def link(self, row, log: Path, *, refresh=False):
+        if row["agent"] == "antigravity":
+            raise ValueError("unsupported_session")
         if not log.is_absolute() or str(log).startswith(("//", "\\\\")) or is_sensitive_path(log.name):
+            raise ValueError("invalid_session_file")
+        parent = local_folder(str(log.parent))
+        if parent.is_relative_to(self.data):
+            raise ValueError("invalid_session_file")
+        profile = self.profile(row, preview=not refresh)
+        selected = config_directory(row["agent"], row["profile"])
+        before = folder_identity(selected)
+        native = False
+        for scope in self.profiles():
+            folder = config_directory(scope["id"], scope["profile"])
+            if parent.is_relative_to(folder):
+                if scope["id"] != row["agent"] or folder != selected:
+                    raise ValueError("session_profile_mismatch")
+                log_directory = {"codex": "sessions", "claude": "projects", "gemini": "tmp"}[row["agent"]]
+                if not parent.is_relative_to(folder / log_directory):
+                    raise ValueError("invalid_session_file")
+                if is_sensitive_path(str(parent.relative_to(folder) / log.name)):
+                    raise ValueError("invalid_session_file")
+                native = True
+        if not native and is_sensitive_path(str(log)):
             raise ValueError("invalid_session_file")
         stamp = _log_stamp(log)
         if refresh and stamp.split("/")[:2] != (row["log_stamp"] or "").split("/")[:2]:
             raise ValueError("session_changed")
-        parsed = adapters.read_session(row["agent"], log, self.root(row), self.profile(row))
-        if not parsed.get("verified") or _log_stamp(log) != stamp:
+        parsed = adapters.read_session(row["agent"], log, self.root(row), profile)
+        if not parsed.get("verified") or _log_stamp(log) != stamp or before != folder_identity(selected):
             raise ValueError("session_changed")
         if refresh and parsed["session_id"] != row["session_id"]:
             raise ValueError("session_changed")
+        self.profile(row, confirmed=not refresh)
         self.db.append_session(row["id"], log, stamp, parsed)
 
     def unlink(self, key: str):

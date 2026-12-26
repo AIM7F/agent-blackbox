@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
+import errno
 from hashlib import sha256
 import json
 import os
@@ -14,6 +15,7 @@ import threading
 from typing import Any
 
 from . import adapters
+from .jobs_activity import Activity, category
 from .jobs_plan import instructions, owns, plan, review_result, roles
 from .jobs_process import execute
 from .jobs_workspace import Workspaces
@@ -24,12 +26,15 @@ from .vault_paths import Excluded, IgnoreRules, check_regular, path_key, validat
 
 _PENDING = {"verdict": "pending", "reviewed_files": [], "tests": "unverified", "reason": ""}
 _ACTIVE = ("running", "collecting")
-_PROVIDERS = ("codex", "claude", "gemini")
-_QUOTA = re.compile(r"quota|rate.?limit|credit balance|usage limit|too many requests|\b429\b|额度|配額", re.I)
-_ACCESS = re.compile(r"sign.?in|not.logged.in|log.in|authentication|reauth|unauthorized|forbidden|\b40[13]\b", re.I)
-_OFFLINE = re.compile(r"timed? ?out|connection|unreachable|unavailable|reset by peer|temporar|\b50[0234]\b", re.I)
+_PROVIDERS = ("codex", "claude", "gemini", "antigravity")
+_HOME_KEYS = {"codex": "CODEX_HOME", "claude": "CLAUDE_CONFIG_DIR", "gemini": "GEMINI_CLI_HOME"}
+_DAG = {"implementation": [], "tests": [], "review": ["implementation", "tests"]}
+_CORRUPT = "This collaboration record is incomplete. Start a new run from a protected snapshot."
 _DENIED = {"status": "failed", "error": "agent_disabled",
            "detail": "This agent is no longer authorized. Select another approved agent."}
+_ROUTE_ERROR = {"status": "failed", "error": "route_unavailable",
+                "detail": "The required local launch settings could not be verified. No agent was started."}
+_LOOPBACK = re.compile(r"http://(?:127\.0\.0\.1|localhost|\[::1\]):([1-9][0-9]{0,4})/?", re.I)
 
 
 @dataclass
@@ -55,12 +60,16 @@ def _public(value: Any) -> Any:
 
 
 def _failure(code: int, message: str) -> tuple[str, str]:
-    if _QUOTA.search(message):
-        return "quota", "Provider quota or service limit reached. No automatic account switching."
-    if _ACCESS.search(message):
-        return "access", "The provider requires sign-in or permission. Check its existing CLI."
-    if _OFFLINE.search(message):
-        return "offline", "The provider could not connect. Check the authorized agent's connection."
+    issue = category(message)
+    descriptions = {
+        "quota": "Provider quota or service limit reached. No automatic account switching.",
+        "access": "The provider requires sign-in or permission. Check its existing CLI.",
+        "offline": "The provider could not connect. Check the authorized agent's connection.",
+        "configuration": "This CLI could not use the selected settings. Check its supported version.",
+        "permissions": "The provider could not access an isolated file or operation.",
+    }
+    if issue in descriptions:
+        return issue, descriptions[issue]
     if code < 0 or code >= 0x80000000 or code in (1, 9, 137, 143):
         return "interrupted", "The worker stopped before completing its task."
     return "failed", "The provider could not finish this task. Review the agent settings or reassign it."
@@ -105,6 +114,8 @@ def _derive_state(run: dict) -> None:
     elif review["status"] == "done":
         run["status"] = "ready" if run["review"]["verdict"] == "approve" else "review"
         run["detail"] = run["review"]["reason"]
+        if run.get("recovery") == "recheck":
+            run["detail"] = "Interrupted integration. Compare the current project with the proposal before proceeding."
     else:
         run["status"] = "queued"
         run["detail"] = "Waiting for eligible workers."
@@ -116,6 +127,8 @@ class Scheduler:
     def __init__(
         self, root: Path, data: Path, vault, *, max_workers: int = 2, timeout: float = 1200,
         authorize: Callable[[str, str], bool] | None = None,
+        on_event: Callable[[dict], None] | None = None,
+        launch_config: Callable[[str, str], dict] | None = None,
     ):
         self.root = local_folder(str(root), project=True)
         self.data = Path(data).absolute()
@@ -140,6 +153,9 @@ class Scheduler:
         self._closed = False
         self._capacity, self._timeout = max_workers, timeout
         self._authorize = authorize
+        self._launch_config = launch_config
+        self._on_event = on_event
+        self._published = {}
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="AgentWorker")
         self.vault = vault
         self._db = None
@@ -183,30 +199,97 @@ class Scheduler:
                 (run["id"], run["at"], run["status"], dump(run)),
             )
         self._previews.pop(run["id"], None)
+        if self._on_event:
+            for item in run["tasks"]:
+                self._emit(run, item)
+
+    def _emit(self, run: dict, task: dict) -> None:
+        """Publish only fixed-vocabulary transitions after the queue is durable."""
+        activity = task.get("activity") or {}
+        key = (run["id"], task["id"])
+        issue = task["error"] or activity.get("issue")
+        marker = (task["attempt"], task["status"], issue)
+        if marker == self._published.get(key):
+            return
+        try:
+            self._on_event({
+                "run": run["id"], "task": task["id"], "agent": task["agent"], "at": run["updated"],
+                "status": task["status"], "error": issue, "kind": activity.get("kind") or "waiting",
+                "commands": activity.get("commands", 0),
+            })
+        except Exception:
+            # A failed secondary timeline sink cannot invalidate a durable queue.
+            return
+        self._published[key] = marker
 
     def _load(self, run_id: str) -> dict:
         row = self._db.execute("SELECT payload FROM runs WHERE id=?", (run_id,)).fetchone()
         if not row:
             raise ValueError("This collaboration was not found in the selected project.")
-        return json.loads(row[0])
+        return self._decode(run_id, row[0])
+
+    def _decode(self, run_id: str, raw: str) -> dict:
+        """Do not dispatch a corrupted dependency graph, selector or workspace binding."""
+        try:
+            run = json.loads(raw)
+            tasks = run["tasks"]
+            if (run["id"] != run_id or not re.fullmatch("[a-f0-9]{32}", run_id)
+                    or [t["id"] for t in tasks] != list(_DAG)):
+                raise ValueError
+            for task in tasks:
+                role, choice = task["id"], task["_choice"]
+                if (task["depends"] != _DAG[role] or type(choice) is not int or choice < 0
+                        or run["_agents"][choice]["id"] != task["agent"]
+                        or run["_agents"][choice]["label"] != task["label"]):
+                    raise ValueError
+                if task["attempt"]:
+                    path = self._work.path(run_id, role, task["attempt"])
+                    if str(path) != task["workspace"]:
+                        raise ValueError
+            if run["_mode"] == "committing" and not run.get("_commit"):
+                raise ValueError
+            applied = run["_applied"] + run.get("_commit", [])
+            if len(set(applied)) != len(applied) or not set(applied).issubset(run["_proposal"]):
+                raise ValueError
+            combined = dict(run)
+            _combine(combined)
+            if (combined["_proposal"] != run["_proposal"] or combined["conflicts"] != run["conflicts"]):
+                raise ValueError
+            if run["status"] in {"ready", "committing", "integrated"}:
+                review = run["review"]
+                if (run["conflicts"] or any(t["status"] != "done" for t in tasks)
+                        or review["verdict"] != "approve" or review["tests"] != "passed"
+                        or set(review["reviewed_files"]) != set(run["_proposal"])):
+                    raise ValueError
+            return run
+        except (TypeError, ValueError, IndexError, KeyError, AttributeError, RecursionError):
+            raise ValueError(_CORRUPT) from None
 
     def _recover(self) -> None:
         rows = self._db.execute(
-            "SELECT payload FROM runs WHERE status <> 'integrated'"
+            "SELECT id,payload FROM runs WHERE status <> 'integrated'"
         ).fetchall()
-        for (raw,) in rows:
-            run = json.loads(raw)
+        for run_id, raw in rows:
+            try:
+                run = self._decode(run_id, raw)
+            except ValueError:
+                continue  # Leave the damaged record untouched and protect the other projects.
             if run.get("_commit"):
                 # Vault owns the durable rollback journal. Never replay user writes here.
-                current = self._work.current()
                 pending = run.pop("_commit")
-                if all(current.get(path) == run["_proposal"][path] for path in pending):
+                try:
+                    matched = self._work.matches(self._work.current(), run["_applied"] + pending, run["_proposal"])
+                except (ValueError, OSError, sqlite3.Error):
+                    matched = False
+                if matched:
+                    run["recovery"] = "matched"
                     run["_applied"].extend(pending)
                     run["integrated_files"] = sorted(run["_applied"])
                     run["_mode"] = "integrated" if len(run["_applied"]) == len(run["_proposal"]) else "active"
                     run["detail"] = "Previously approved file changes were already present after restart."
                 else:
                     run["_mode"] = "active"
+                    run["recovery"] = "recheck"
                 self._save(run)
                 continue
             runnable = any(
@@ -235,15 +318,26 @@ class Scheduler:
     def list_runs(self, limit: int = 50) -> list[dict]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT payload FROM runs ORDER BY created DESC, rowid DESC LIMIT ?", (max(1, min(limit, 100)),)
+                "SELECT id,created,payload FROM runs ORDER BY created DESC, rowid DESC LIMIT ?", (max(1, min(limit, 100)),)
             )
-            return [_public(json.loads(row[0])) for row in rows]
+            result = []
+            for key, created, raw in rows:
+                try:
+                    result.append(_public(self._decode(key, raw)))
+                except ValueError:
+                    result.append({"id": key, "at": created, "updated": created, "goal": _CORRUPT,
+                                   "status": "blocked", "error": "queue_corrupt", "detail": _CORRUPT,
+                                   "tasks": [], "review": dict(_PENDING), "changes": 0,
+                                   "conflicts": [], "authorized": []})
+            return result
 
     def _agent(self, value: dict) -> dict:
         if not isinstance(value, dict) or value.get("id") not in _PROVIDERS:
             raise ValueError("Choose an installed supported agent.")
         name = value["id"]
         profile = value.get("profile")
+        if name == "antigravity" and profile is not None:
+            raise ValueError("Antigravity supports only its default environment.")
         if profile is not None:
             profile = local_folder(str(profile))
             if overlaps(self.root, profile) or overlaps(self.data, profile):
@@ -252,6 +346,8 @@ class Scheduler:
         effective = adapters.profile_home(name, profile).resolve()
         if name == "gemini":
             effective = effective / ".gemini"
+            if effective.is_symlink() or effective.is_junction():
+                raise ValueError("linked_folder")
         if overlaps(self.root, effective) or overlaps(self.data, effective):
             raise ValueError("An agent profile overlaps the selected work folders.")
         info = effective.stat() if effective.is_dir() else None
@@ -259,6 +355,80 @@ class Scheduler:
         return {"id": name, "label": redact(str(value.get("label") or name))[:100],
                 "profile": str(profile) if profile else None,
                 "identity": sha256(os.fsencode(identity)).hexdigest()}
+
+    def _checked_environment(self, agent: dict, overrides: dict) -> dict[str, str]:
+        """Recheck after potentially slow staging and bind the actual CLI selector."""
+        environment = adapters.child_environment(overrides)
+        name = agent["id"]
+        selector = _HOME_KEYS.get(name)
+        if overrides and (not selector or set(overrides) != {selector}):
+            raise ValueError("profile_changed")
+        if selector:
+            requested = agent["profile"] or os.environ.get(selector)
+            actual = environment.get(selector)
+            if bool(requested) != bool(actual) or (actual and Path(actual) != Path(requested).resolve()):
+                raise ValueError("profile_changed")
+        if self._agent(agent)["identity"] != agent["identity"]:
+            raise ValueError("profile_changed")
+        return environment
+
+    def _settings(self, agent: dict) -> dict | None:
+        """Resolve per-attempt settings only. A policy error never permits default routing."""
+        if self._launch_config is None:
+            return {}
+        try:
+            config = self._launch_config(agent["id"], agent["label"])
+            if type(config) is not dict or set(config) - {"proxy", "model"}:
+                return None
+            config = config.copy()
+            if "model" in config:
+                model = config["model"]
+                if (agent["id"] != "antigravity" or not isinstance(model, str) or len(model) > 96
+                        or not re.fullmatch(r"gemini-[a-z0-9]+(?:[.-][a-z0-9]+)*", model)):
+                    return None
+            if "proxy" in config:
+                match = _LOOPBACK.fullmatch(config["proxy"])
+                if not match or int(match[1]) > 65535:
+                    return None
+            return config
+        except Exception:
+            return None
+
+    @staticmethod
+    def _routed(environment: dict, proxy: str) -> dict:
+        names = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
+        clean = {key: value for key, value in environment.items()
+                 if key.upper() not in (*names, "NO_PROXY")}
+        clean.update(dict.fromkeys(names, proxy))
+        clean["NO_PROXY"] = "localhost,127.0.0.1,::1"
+        return clean
+
+    def _require_settings(self, key: tuple, settings: dict | None) -> bool:
+        """A previously guarded provider must not silently resume unguarded.
+
+        Only the names of required fields survive. Their values are supplied and
+        freshly validated by the launch policy on each attempt.
+        """
+        with self._lock:
+            if key not in self._active or self._active[key].cancel.is_set():
+                return False
+            current = self._load(key[0])
+            task = _task(current, key[1])
+            choice = current["_agents"][task["_choice"]]
+            if settings is None:
+                choice["_policy_failed"] = True
+                self._save(current)
+                return False
+            if not settings and choice.get("_policy_failed"):
+                return False
+            required = set(choice.get("_requires", []))
+            if not required.issubset(settings):
+                return False
+            if set(settings) != required or choice.get("_policy_failed"):
+                choice["_requires"] = sorted(settings)
+                choice.pop("_policy_failed", None)
+                self._save(current)
+            return True
 
     def _permitted(self, agent: dict) -> bool:
         if self._authorize is None:
@@ -289,9 +459,10 @@ class Scheduler:
             if not snapshot:
                 raise ValueError("A current protected baseline is required.")
             baseline = self.vault.manifest(snapshot["id"])
-            blueprint = plan(goal, list(baseline))
+            context = redact(context)
+            blueprint = plan(goal, list(baseline), context=context)
             run = {
-                "id": fresh_id(), "at": utc(), "goal": goal, "_context": redact(context),
+                "id": fresh_id(), "at": utc(), "goal": goal, "_context": context,
                 "_agents": selected, "_snapshot": snapshot["id"], "_mode": "active",
                 "authorized": [{"id": item["id"], "label": item["label"]} for item in selected],
                 "_ignore": IgnoreRules(self.root).fingerprint, "_applied": [], "plan": blueprint,
@@ -306,7 +477,7 @@ class Scheduler:
                     "status": "queued", "detail": "Waiting for dependencies." if descriptor["depends"] else "Queued.",
                     "attempt": 0, "started_at": None, "finished_at": None, "pid": None,
                     "workspace": None, "files": [], "_changes": {}, "output": "", "evidence": [],
-                    "attempts": [], "_retries": 0, "feedback": "", "error": None,
+                    "attempts": [], "_retries": 0, "feedback": "", "error": None, "activity": None,
                 })
             self._save(run)
             self._drive()
@@ -316,11 +487,14 @@ class Scheduler:
         if self._closed or len(self._active) >= self._capacity:
             return
         rows = self._db.execute(
-            "SELECT payload FROM runs WHERE status IN ('queued','running','blocked','review') "
+            "SELECT id,payload FROM runs WHERE status IN ('queued','running','blocked','review') "
             "ORDER BY created,rowid"
         ).fetchall()
-        for (raw,) in rows:
-            run = json.loads(raw)
+        for run_id, raw in rows:
+            try:
+                run = self._decode(run_id, raw)
+            except ValueError:
+                continue
             if run["_mode"] != "active":
                 continue
             for task in run["tasks"]:
@@ -336,7 +510,7 @@ class Scheduler:
                 folder = self._work.path(run["id"], task["id"], task["attempt"])
                 task.update(status="running", detail="Preparing a separate working copy.", started_at=utc(),
                             finished_at=None, workspace=str(folder), pid=None, output="", evidence=[], error=None,
-                            exit_code=None, launched_at=None)
+                            exit_code=None, launched_at=None, activity=None, temp_retained=False)
                 self._save(run)
                 key = (run["id"], task["id"])
                 attempt = self._active[key] = _Attempt()
@@ -351,8 +525,16 @@ class Scheduler:
             task.update(**fields)
             self._save(run)
 
-    def _clean(self, value: str, run: dict) -> str:
+    def _clean(self, value: str, run: dict, settings: dict) -> str:
         clean = redact(str(value))
+        private = []
+        if proxy := settings.get("proxy"):
+            address = proxy.rstrip("/")
+            private.extend((address, address.replace("/", "\\/"), address.split("://", 1)[-1]))
+        if model := settings.get("model"):
+            private.append(model)
+        for item in private:
+            clean = re.sub(re.escape(item), "[launch setting]", clean, flags=re.IGNORECASE)
         local = [str(self.root), str(self.data), str(Path.home())]
         local.extend(a["profile"] for a in run["_agents"] if a["profile"])
         for path in sorted(set(local), key=len, reverse=True):
@@ -360,18 +542,29 @@ class Scheduler:
                 clean = re.sub(re.escape(representation), "[local]", clean, flags=re.IGNORECASE)
         return clean
 
-    def _evidence(self, events: list[dict], run: dict) -> list[dict]:
-        receipts = []
+    def _evidence(self, events: list[dict], run: dict, settings: dict) -> list[dict]:
+        receipts, pending = [], {}
         for event in events:
-            if event.get("kind") not in ("test", "command", "result", "error"):
+            kind = event.get("kind")
+            if kind not in ("test", "command", "result", "error"):
                 continue
-            receipts.append({
-                "kind": event["kind"], "command": self._clean(event.get("command") or "", run)[:400],
-                "text": self._clean(event.get("output") or event.get("text") or "", run)[-1000:],
+            command = event.get("command") or (event.get("text") if kind == "command" else "")
+            if kind == "command":
+                pending[command] = len(receipts)
+            elif command in pending:
+                # The completion contains both the invocation and its observed result.
+                receipts[pending.pop(command)] = None
+            receipts.append((event, command))
+        records = []
+        for event, command in [item for item in receipts if item is not None][-32:]:
+            text = self._clean(event.get("output") or event.get("text") or "", run, settings)
+            command = self._clean(command, run, settings)
+            records.append({
+                "kind": event["kind"], "command": command[:600], "text": text[-1200:],
                 "exit_code": event.get("exit_code") if type(event.get("exit_code")) is int else None,
-                "truncated": bool(event.get("truncated")),
+                "truncated": bool(event.get("truncated")) or len(text) > 1200 or len(command) > 600,
             })
-        return receipts[-24:]
+        return records
 
     def _worker(self, key: tuple, active: _Attempt, run: dict) -> None:
         task = _task(run, key[1])
@@ -381,6 +574,8 @@ class Scheduler:
                 result = self._perform(key, active, run, task)
         except Excluded:
             result.update(error="excluded", detail="An unsupported or sensitive file was detected. Inspect the isolated copy.")
+        except PermissionError:
+            result.update(error="permissions", detail="The controller could not read this agent's isolated files.")
         except (OSError, ValueError, sqlite3.Error) as exc:
             code = str(exc) if isinstance(exc, ValueError) else ""
             detail = {
@@ -390,6 +585,9 @@ class Scheduler:
                 "invalid_directory": "The selected agent environment is unavailable.",
             }.get(code, "The isolated task could not be staged or verified. Check available storage and the selected CLI.")
             result.update(error="configuration" if code else "workspace", detail=detail)
+            if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+                result.update(error="storage_full",
+                              detail="Not enough free space for a safe working copy. Free space before retrying.")
         finally:
             with self._lock:
                 self._finalize(key, active, result)
@@ -409,7 +607,15 @@ class Scheduler:
         material = self._work.review_material(run) if review else ""
         prompt = instructions(run, task, material)
         profile = Path(agent["profile"]) if agent["profile"] else None
-        spec = adapters.build_job(agent["id"], workspace, prompt, profile, read_only=review)
+        if active.cancel.is_set():
+            return {}
+        settings = self._settings(agent)
+        if active.cancel.is_set():
+            return {}
+        if not self._require_settings(key, settings):
+            return dict(_ROUTE_ERROR)
+        options = {"model": settings["model"]} if "model" in settings else {}
+        spec = adapters.build_job(agent["id"], workspace, prompt, profile, read_only=review, **options)
         entry_count = 2 if Path(spec["argv"][0]).name.lower() in {"node", "node.exe"} else 1
         for executable in spec["argv"][:entry_count]:
             candidate = Path(executable)
@@ -427,8 +633,26 @@ class Scheduler:
         if IgnoreRules(self.root).fingerprint != run["_ignore"]:
             return {"status": "failed", "error": "excluded",
                     "detail": "The exclusion rules changed. Start a new collaboration with the current scope."}
-        result = execute(spec["argv"], workspace, adapters.child_environment(spec["env"]),
-                         spec["stdin"], active.cancel, started, timeout=self._timeout)
+        environment = self._checked_environment(agent, spec["env"])
+        if proxy := settings.get("proxy"):
+            environment = self._routed(environment, proxy)
+        scratch = self._work.scratch(run, task)
+        try:
+            with scratch as temp:
+                temp_keys = ("TMP", "TEMP", "TMPDIR")
+                environment = {k: v for k, v in environment.items() if k.upper() not in temp_keys}
+                environment.update(dict.fromkeys(temp_keys, str(temp)))
+                result = execute(
+                    spec["argv"], workspace, environment,
+                    spec["stdin"], active.cancel, started, timeout=self._timeout,
+                    activity=Activity(run["id"]), on_activity=lambda sample: self._update_live(key, activity=sample),
+                )
+        finally:
+            if scratch.retained:
+                with self._lock:
+                    current = self._load(key[0])
+                    _task(current, key[1])["temp_retained"] = True
+                    self._save(current)
         if active.cancel.is_set():
             return {}
         if result.truncated:
@@ -436,11 +660,13 @@ class Scheduler:
         if result.timed_out:
             return {"status": "failed", "error": "timeout", "detail": "The agent exceeded the task time limit."}
         parsed = adapters.parse_output(agent["id"], result.stdout)
-        evidence = self._evidence(parsed["events"], run)
-        fields = {"exit_code": result.code, "evidence": evidence, "output": self._clean(parsed["text"], run)[:5000]}
+        evidence = self._evidence(parsed["events"], run, settings)
+        fields = {"exit_code": result.code, "evidence": evidence,
+                  "output": self._clean(parsed["text"], run, settings)[:5000]}
         if result.code or parsed["failed"]:
-            category, message = _failure(result.code, result.stderr + "\n" + result.stdout[-12_000:])
-            return {**fields, "status": "failed", "error": category, "detail": message}
+            diagnostic = parsed.get("error") or ""
+            issue, message = _failure(result.code, diagnostic + "\n" + result.stderr)
+            return {**fields, "status": "failed", "error": issue, "detail": message}
         self._update_live(key, status="collecting", detail="Checking the files and recording evidence.")
         if review:
             expected = self.vault.manifest(run["_snapshot"])
@@ -453,7 +679,7 @@ class Scheduler:
                 return {**fields, "status": "failed", "error": "review_write",
                         "detail": "The reviewer modified its working copy. The review cannot be trusted."}
             verdict = review_result(parsed["text"], [] if parsed.get("partial") else parsed["events"], list(additions))
-            verdict["reason"] = self._clean(verdict["reason"], run)
+            verdict["reason"] = self._clean(verdict["reason"], run, settings)
             return {**fields, "status": "done", "detail": verdict["reason"], "_review": verdict}
         return {**fields, **self._result(task["id"], self._work.collect(run, task))}
 
@@ -472,7 +698,7 @@ class Scheduler:
     @staticmethod
     def _archive(task: dict) -> None:
         keys = ("attempt", "agent", "label", "pid", "status", "started_at", "launched_at", "finished_at",
-                "exit_code", "detail", "error", "files")
+                "exit_code", "detail", "error", "files", "activity", "temp_retained")
         record = {name: task.get(name) for name in keys}
         task["attempts"] = [*task["attempts"][-19:], record]
 
@@ -528,11 +754,11 @@ class Scheduler:
             if folder.is_dir() and local_folder(str(folder)).is_relative_to(self.data):
                 task["workspace"] = str(folder)
                 return
-        task["attempt"] += 1
-        while self._work.path(run["id"], task["id"], task["attempt"]).exists():
-            task["attempt"] += 1
-        folder = self._work.materialize(run, task, task.get("_seed", {}), threading.Event())
-        task.update(workspace=str(folder), _materialized=task["attempt"])
+        attempt = task["attempt"] + 1
+        while self._work.path(run["id"], task["id"], attempt).exists():
+            attempt += 1
+        folder = self._work.materialize(run, {**task, "attempt": attempt}, task.get("_seed", {}), threading.Event())
+        task.update(workspace=str(folder), attempt=attempt, _materialized=attempt)
 
     @staticmethod
     def _invalidate_review(run: dict, task: dict) -> None:
@@ -541,7 +767,7 @@ class Scheduler:
         run["review"] = dict(_PENDING)
         if task["id"] != "review":
             review.update(status="queued", detail="Waiting for an updated proposal.", finished_at=None,
-                          pid=None, output="", evidence=[], files=[], error=None, _retries=0)
+                          pid=None, output="", evidence=[], files=[], error=None, _retries=0, activity=None)
 
     def control(
         self, run_id: str, action: str, task_id: str | None = None, agent: dict | None = None,
@@ -644,7 +870,7 @@ class Scheduler:
         with self._lock:
             return self._work.proposal_preview(self._load(run_id), path)
 
-    def integrate(self, run_id: str, paths: list[str], expected: dict) -> dict:
+    def integrate(self, run_id: str, paths: list[str], expected: dict, *, proposed: dict | None = None) -> dict:
         """Consume a reviewed preview. Vault takes a full safety backup and rechecks each preimage."""
         if not isinstance(paths, list) or not paths or not isinstance(expected, dict):
             raise ValueError("Select proposed files and confirm their current versions.")
@@ -652,6 +878,8 @@ class Scheduler:
             validate_path(path)
         if len(set(paths)) != len(paths) or set(paths) != set(expected):
             raise ValueError("The selected paths do not match the confirmed versions.")
+        if proposed is not None and (not isinstance(proposed, dict) or set(paths) != set(proposed)):
+            raise ValueError("The selected files do not match the reviewed proposal.")
         with self._controls, self._lock:
             run = self._load(run_id)
             if run["status"] != "ready" or run["review"]["verdict"] != "approve" or run["review"]["tests"] != "passed":
@@ -661,7 +889,8 @@ class Scheduler:
             changes = {}
             for path in paths:
                 row = current.get(path)
-                if not row or previous.get(path) != row or row["conflict"] or row["before"] != expected[path]:
+                if (not row or previous.get(path) != row or row["conflict"] or row["before"] != expected[path]
+                        or (proposed is not None and row["after"] != proposed[path])):
                     raise ValueError("The project changed or the preview expired. Compare files again before merging.")
                 content = self._work.read(row["after"]) if row["after"] else None
                 if content is not None:
@@ -677,6 +906,7 @@ class Scheduler:
                 self._save(run)
                 raise
             run.pop("_commit")
+            run.pop("recovery", None)
             run["_applied"].extend(paths)
             run["integrated_files"] = sorted(run["_applied"])
             run["_mode"] = "integrated" if len(run["_applied"]) == len(run["_proposal"]) else "active"

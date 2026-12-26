@@ -55,6 +55,8 @@ def serve(service: Service):
                 else:
                     response = {"id": ident, "result": service.request(method, request.get("params", {}))}
                 encoded = dump(response).encode()
+                if len(encoded) > 31 * 1024 * 1024:
+                    raise ValueError("too_large")
             except Exception as exc:
                 code = code_for(exc, method if isinstance(method, str) else "")
                 encoded = dump({"id": ident, "error": {"code": code, "message": message(code, service.language)}}).encode()
