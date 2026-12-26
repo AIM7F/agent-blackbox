@@ -20,26 +20,30 @@ export type Change = {
   path: string; kind: 'added' | 'modified' | 'deleted'; before: string|null; after: string|null
   conflict?: boolean; source?: string
 }
-export type Preview = {before: string | null; after: string | null; binary?: boolean; truncated?: boolean}
+export type Preview = {before: string | null; after: string | null; binary?: boolean; truncated?: boolean; before_hash?: string | null; after_hash?: string | null}
 export type RecordedEvent = { id: string; at: string; kind: string; text: string; source: string }
 export type Task = {
   id: string; title: string; agent: AgentId; label: string; status: string; detail: string; attempt: number
   depends: string[]; files: string[]; started_at?: string; finished_at?: string; workspace?: string
+  error?: string | null; scope?: string
+  activity?: { at: string; kind: string; commands: number; session?: string; issue?: string | null }
   output?: string; acceptance?: string; evidence?: {command?: string; exit_code?: number | null}[]
 }
 export type Run = {
   id: string; goal: string; status: string; at: string; updated: string; detail: string
   tasks: Task[]; conflicts: string[]; changes: number
+  authorized?: {id: AgentId; label: string}[]
+  integrated_files?: string[]
   review?: {verdict: string; reason: string; tests: string; reviewed_files: string[]}
 }
 export type Packet = { markdown: string; json: string; packet: Record<string, unknown> }
 export type State = {
   projects: Project[]; agents: Agent[]; profiles: Profile[]; language: Language
-  tray: boolean; autostart: boolean; interrupted: boolean; version: string; data_dir: string
+  tray: boolean; autostart: boolean; interrupted: boolean; version: string; data_dir: string; blocked_agents: AgentId[]
 }
 export type ProjectInput = {root: string; agent: AgentId; profile?: string | null; profile_label?: string; goal?: string}
 export type ProjectEdit = Partial<Pick<Project, 'goal'|'notes'|'constraints'|'architecture'|'next_steps'>>
-export type Settings = Partial<Pick<State, 'language'|'tray'|'autostart'>>
+export type Settings = Partial<Pick<State, 'language'|'tray'|'autostart'|'blocked_agents'>>
 export type TaskAction = 'pause'|'resume'|'stop'|'retry'|'reassign'|'takeover'|'complete'
 type Result = {restored: number; backup: Snapshot; snapshot: Snapshot}
 type Params = Record<string, unknown>
@@ -58,7 +62,7 @@ function selection(changes: Change[]) {
 export const api = {
   state: () => call<State>('state'),
   chooseFolder: () => call<string | null>('choose_folder'),
-  chooseSession: () => call<string | null>('choose_session'),
+  chooseSession: (project: string) => call<string | null>('choose_session',{project}),
   protect: (input: ProjectInput) => call<Project>('protect',input),
   pause: (project: string) => call<Project>('pause',{project}),
   resume: (project: string) => call<Project>('resume',{project}),
@@ -67,6 +71,7 @@ export const api = {
   archive: (project: string) => call<void>('archive',{project,confirmed:true}),
   unarchive: (project: string) => call<Project>('unarchive',{project}),
   history: (project: string, limit = 200) => call<Snapshot[]>('history',{project,limit}),
+  files: (project: string, snapshot: string) => call<string[]>('files',{project,snapshot}),
   diff: (project: string, snapshot: string) => call<Change[]>('diff',{project,snapshot}),
   preview: (project: string, snapshot: string, path: string) => call<Preview>('preview',{project,snapshot,path}),
   restore: (project: string, snapshot: string, changes: Change[]) => call<Result>('restore',{project,snapshot,...selection(changes)}),

@@ -1,0 +1,221 @@
+"""User-local registry, single-instance ownership and durable, scoped evidence."""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import threading
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from .privacy import redact
+
+
+def utc() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def fresh_id() -> str:
+    return uuid4().hex
+
+
+def dump(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def local_folder(raw: str, *, project: bool = False) -> Path:
+    """Validate selected folders without implicitly following links to a different scope."""
+    if not isinstance(raw, str) or not raw or raw.startswith(("\\\\", "//")) or "\0" in raw:
+        raise ValueError("invalid_directory")
+    path = Path(raw)
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError("invalid_directory")
+    if os.name == "nt" and (":" in raw[2:] or not path.drive or path.drive.startswith("\\")):
+        raise ValueError("invalid_directory")
+    if any(parent.is_symlink() or parent.is_junction() for parent in (path, *path.parents)):
+        raise ValueError("linked_folder")
+    if not path.is_dir():
+        raise ValueError("invalid_directory")
+    root = path.resolve(strict=True)
+    if root == Path(root.anchor) or (project and root == Path.home().resolve()):
+        raise ValueError("broad_folder")
+    return root
+
+
+def overlaps(a: Path, b: Path) -> bool:
+    return a.is_relative_to(b) or b.is_relative_to(a)
+
+
+class InstanceLock:
+    """An abandoned OS lock is released even when both application processes die."""
+    def __init__(self, path: Path):
+        self.file = path.open("a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self.file.seek(0)
+                msvcrt.locking(self.file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            self.file.close()
+            raise RuntimeError("library_busy") from exc
+
+    def close(self):
+        self.file.close()
+
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS profiles (
+    agent TEXT NOT NULL,
+    label TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    identity TEXT NOT NULL,
+    PRIMARY KEY (agent,identity),
+    UNIQUE (agent,label COLLATE NOCASE)
+);
+CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    root TEXT NOT NULL,
+    root_key TEXT NOT NULL,
+    root_device TEXT NOT NULL,
+    root_number TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    profile TEXT,
+    profile_key TEXT NOT NULL,
+    profile_label TEXT NOT NULL,
+    active INTEGER NOT NULL,
+    archived INTEGER NOT NULL DEFAULT 0,
+    created TEXT NOT NULL,
+    fields TEXT NOT NULL,
+    last_checked TEXT,
+    last_saved TEXT,
+    latest TEXT,
+    snapshots INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    log_path TEXT,
+    log_stamp TEXT,
+    session_id TEXT,
+    session_native INTEGER NOT NULL DEFAULT 0,
+    session_error TEXT,
+    UNIQUE (root_key,agent,profile_key)
+);
+CREATE TABLE IF NOT EXISTS events (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    id TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    dedupe TEXT,
+    UNIQUE (project,dedupe)
+);
+CREATE INDEX IF NOT EXISTS by_project ON events(project,sequence DESC);
+PRAGMA user_version = 1;
+"""
+
+
+class Registry:
+    def __init__(self, data: Path):
+        data.mkdir(parents=True, mode=0o700, exist_ok=True)
+        self.instance = InstanceLock(data / "library.lock")
+        self.mutex = threading.RLock()
+        self.conn = sqlite3.connect(data / "library.sqlite", check_same_thread=False, timeout=8)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=FULL")
+        self.conn.execute("PRAGMA foreign_keys=ON")
+        self.conn.execute("PRAGMA trusted_schema=OFF")
+        if self.conn.execute("PRAGMA user_version").fetchone()[0] > 1:
+            raise RuntimeError("newer_version")
+        self.conn.executescript(_SCHEMA)
+        self.interrupted = self.setting("open", False) or self.setting("interrupted", False)
+        self.set_values(open=True, interrupted=self.interrupted)
+
+    @contextlib.contextmanager
+    def transaction(self):
+        with self.mutex, self.conn:
+            yield self.conn
+
+    def rows(self, sql: str, params=()) -> list[dict]:
+        with self.mutex:
+            return [dict(r) for r in self.conn.execute(sql, params)]
+
+    def execute(self, sql: str, params=()):
+        with self.transaction() as conn:
+            conn.execute(sql, params)
+
+    def setting(self, name, default):
+        values = self.rows("SELECT value FROM meta WHERE name=?", (name,))
+        return json.loads(values[0]["value"]) if values else default
+
+    def set_values(self, **values):
+        with self.transaction() as conn:
+            conn.executemany(
+                "INSERT INTO meta(name,value) VALUES(?,?) "
+                "ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                [(key, dump(value)) for key, value in values.items()],
+            )
+
+    def project(self, key: str) -> dict:
+        items = self.rows("SELECT * FROM projects WHERE id=?", (key,))
+        if not items:
+            raise ValueError("unknown_project")
+        return items[0]
+
+    def projects(self, active_only=False) -> list[dict]:
+        condition = "WHERE active=1 AND archived=0" if active_only else ""
+        return self.rows(
+            "SELECT p.*,(SELECT COUNT(*) FROM events e WHERE e.project=p.id) AS event_count "
+            "FROM projects p " + condition + " ORDER BY created DESC, rowid DESC"
+        )
+
+    def events(self, key: str, limit: int) -> list[dict]:
+        return self.rows("SELECT id,kind,text,at,source FROM events WHERE project=? "
+                         "ORDER BY sequence DESC LIMIT ?", (key, limit))
+
+    def record(self, key, kind, text, *, source="manual", at=None) -> dict:
+        event = {"id": fresh_id(), "at": at or utc(), "source": source, "kind": kind,
+                 "text": redact(text).strip()[:16000]}
+        if not event["text"]:
+            raise ValueError("empty_text")
+        self.execute("INSERT INTO events(project,id,kind,text,at,source) VALUES(?,?,?,?,?,?)",
+                     (key, event["id"], kind, event["text"], event["at"], source))
+        return event
+
+    def append_session(self, key: str, log: Path, stamp: str, result: dict):
+        rows = []
+        for event in result["events"]:
+            text = redact(event["text"]).strip()[:16000]
+            if not text:
+                continue
+            source = redact(str(event.get("source", "session")))[:150]
+            fingerprint = dump([result["session_id"], event["kind"], source, text])
+            digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()
+            rows.append((key, fresh_id(), event["kind"], text, event.get("at") or utc(), source, digest))
+        with self.transaction() as conn:
+            conn.executemany(
+                "INSERT INTO events(project,id,kind,text,at,source,dedupe) VALUES(?,?,?,?,?,?,?) "
+                "ON CONFLICT(project,dedupe) DO NOTHING", rows,
+            )
+            conn.execute(
+                "UPDATE projects SET log_path=?,log_stamp=?,session_id=?,session_native=?,session_error=NULL "
+                "WHERE id=?", (str(log), stamp, result["session_id"], bool(result.get("native")), key)
+            )
+
+    def close(self, *, clean=True):
+        try:
+            self.set_values(open=not clean)
+            with self.mutex:
+                self.conn.close()
+        finally:
+            self.instance.close()

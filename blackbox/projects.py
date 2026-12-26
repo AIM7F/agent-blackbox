@@ -1,0 +1,331 @@
+"""Project lifecycle. A folder, agent and profile are a single independent scope."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+from threading import Event, RLock, Thread
+import time
+
+from . import adapters
+from .messages import code_for, message
+from .observer import DirectoryObserver
+from .privacy import contains_secret, is_sensitive_path, redact
+from .storage import Registry, dump, fresh_id, local_folder, overlaps, utc
+from .vault import Vault
+
+AGENTS = ("codex", "claude", "gemini")
+FIELDS = ("goal", "constraints", "architecture", "notes", "next_steps")
+
+
+def checked_text(value, limit=16000, *, required=False) -> str:
+    if not isinstance(value, str) or "\0" in value:
+        raise ValueError("invalid_request")
+    if required and not value.strip():
+        raise ValueError("empty_text")
+    if len(value) > limit:
+        raise ValueError("too_large")
+    value.encode("utf-8")
+    return redact(value).strip()
+
+
+def identity(folder: Path) -> str:
+    return os.path.normcase(str(folder.resolve()))
+
+
+def config_directory(agent: str, profile: str | None) -> Path:
+    home = adapters.profile_home(agent, Path(profile) if profile else None)
+    return home / ".gemini" if agent == "gemini" else home
+
+
+def _log_stamp(log: Path) -> str:
+    stat = log.lstat()
+    return f"{stat.st_dev}/{stat.st_ino}/{stat.st_mtime_ns}/{stat.st_size}"
+
+
+class Projects:
+    """Only explicitly chosen local folders and individual logs are ever observed."""
+    def __init__(self, data: Path, db: Registry):
+        self.data = data
+        self.db = db
+        self._locks: dict[str, RLock] = {}
+        self._vaults: dict[str, Vault] = {}
+        self._observers: dict[str, DirectoryObserver] = {}
+        self._last_errors: dict[str, float] = {}
+        self._exit = Event()
+        self._watcher = Thread(target=self._watch, daemon=True, name="project-observer")
+        self._watcher.start()
+
+    def lock(self, key: str):
+        return self._locks.setdefault(key, RLock())
+
+    def _watch(self):
+        while not self._exit.wait(0.45):
+            try:
+                projects = self.db.projects(active_only=True)
+            except sqlite3.Error:
+                self._exit.wait(3)
+                continue
+            for row in projects:
+                if self._exit.is_set():
+                    break
+                key = row["id"]
+                if self._last_errors.get(key, 0) > time.monotonic():
+                    continue
+                if not self.lock(key).acquire(blocking=False):
+                    continue
+                try:
+                    row = self.db.project(key)
+                    if not row["active"] or row["archived"]:
+                        continue
+                    observer = self._observers.get(key)
+                    if not observer:
+                        observer = self._observers[key] = DirectoryObserver(self.root(row))
+                    if observer.due():
+                        self.capture(row, "auto")
+                    if row["log_path"] and observer.log_due():
+                        self._refresh_session(row)
+                except Exception as exc:
+                    self._stop_observing(key)
+                    self._last_errors[key] = time.monotonic() + 8
+                    code = code_for(exc)
+                    if code not in {"pending_recovery", "root_changed", "storage", "profile_changed"}:
+                        code = "protection"
+                    try:
+                        self.db.execute("UPDATE projects SET error=? WHERE id=?", (code, key))
+                    except sqlite3.Error:
+                        pass
+                finally:
+                    self.lock(key).release()
+
+    def _stop_observing(self, key: str):
+        if observer := self._observers.pop(key, None):
+            observer.close()
+        self._last_errors.pop(key, None)
+
+    def close(self):
+        self._exit.set()
+        self._watcher.join()
+        for key in list(self._observers):
+            self._stop_observing(key)
+
+    def profiles(self) -> list[dict]:
+        profiles = [{"id": agent, "profile": None, "label": "Default"} for agent in AGENTS]
+        return profiles + self.db.rows("SELECT agent AS id,label,folder AS profile FROM profiles ORDER BY label")
+
+    def resolve_profile(self, agent: str, profile: str | None) -> dict:
+        if agent not in AGENTS:
+            raise ValueError("invalid_profile")
+        if profile is None:
+            return {"id": agent, "profile": None, "label": "Default"}
+        name = identity(local_folder(profile))
+        found = self.db.rows(
+            "SELECT agent AS id,label,folder AS profile FROM profiles WHERE agent=? AND identity=?",
+            (agent, name),
+        )
+        if not found:
+            raise ValueError("invalid_profile")
+        return found[0]
+
+    def add_profile(self, agent: str, label: str, profile: str) -> dict:
+        if agent not in AGENTS:
+            raise ValueError("invalid_profile")
+        label = checked_text(label, 80, required=True)
+        folder = local_folder(profile)
+        if identity(folder) == identity(adapters.profile_home(agent)) or label.casefold() == "default":
+            raise ValueError("profile_duplicate")
+        config = config_directory(agent, str(folder))
+        if agent == "gemini" and not config.is_dir():
+            raise ValueError("gemini_home_required")
+        if overlaps(config, self.data) or any(overlaps(config, Path(p["root"])) for p in self.db.projects()):
+            raise ValueError("overlap")
+        if any(overlaps(config, config_directory(p["id"], p["profile"])) for p in self.profiles()):
+            raise ValueError("overlap")
+        try:
+            self.db.execute("INSERT INTO profiles VALUES (?,?,?,?)", (agent, label, str(folder), identity(folder)))
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("profile_duplicate") from exc
+        return {"id": agent, "label": label, "profile": str(folder)}
+
+    def remove_profile(self, agent: str, profile: str):
+        if not profile:
+            raise ValueError("invalid_profile")
+        if self.db.rows("SELECT 1 FROM projects WHERE agent=? AND profile_key=?", (agent, identity(Path(profile)))):
+            raise ValueError("profile_used")
+        self.db.execute("DELETE FROM profiles WHERE agent=? AND folder=?", (agent, profile))
+
+    def root(self, row) -> Path:
+        try:
+            root = local_folder(row["root"], project=True)
+            info = root.stat()
+            if (identity(root), str(info.st_dev), str(info.st_ino)) != (
+                    row["root_key"], row["root_device"], row["root_number"]):
+                raise ValueError("root_changed")
+            return root
+        except (ValueError, OSError) as exc:
+            raise ValueError("root_changed") from exc
+
+    def profile(self, row) -> Path | None:
+        value = Path(row["profile"]) if row["profile"] else None
+        if identity(adapters.profile_home(row["agent"], value)) != row["profile_key"]:
+            raise ValueError("profile_changed")
+        return value
+
+    def project_dir(self, key: str) -> Path:
+        folder = self.data / "projects" / key
+        if folder.is_symlink() or folder.is_junction() or folder.resolve() != folder:
+            raise ValueError("linked_folder")
+        return folder
+
+    def vault(self, row: dict) -> Vault:
+        root = self.root(row)
+        key = row["id"]
+        if key not in self._vaults:
+            self._vaults[key] = Vault(root, self.project_dir(key) / "history")
+        return self._vaults[key]
+
+    def public(self, row, language: str) -> dict:
+        result = {name: row[name] for name in (
+            "id", "root", "agent", "profile", "profile_label", "last_saved", "last_checked",
+            "snapshots", "session_id",
+        )}
+        result.update(json.loads(row["fields"]))
+        for name in ("active", "archived", "session_native"):
+            result[name] = bool(row[name])
+        for name in ("session_error", "error"):
+            result[name] = message(row[name], language) if row[name] else None
+        result["name"] = Path(row["root"]).name
+        result["session_linked"] = bool(row["log_path"])
+        result["latest"] = json.loads(row["latest"]) if row["latest"] else None
+        result["events"] = (row["event_count"] if "event_count" in row else
+                            self.db.rows("SELECT COUNT(*) n FROM events WHERE project=?", (row["id"],))[0]["n"])
+        return result
+
+    def protect(self, root, agent="codex", profile=None, goal="", profile_label=None):
+        folder = local_folder(root, project=True)
+        selected = self.resolve_profile(agent, profile)
+        if overlaps(folder, self.data):
+            raise ValueError("overlap")
+        for registered in self.profiles():
+            config = config_directory(registered["id"], registered["profile"])
+            if overlaps(folder, config):
+                raise ValueError("overlap")
+        home = adapters.profile_home(agent, Path(profile) if profile else None)
+        binding = (identity(folder), agent, identity(home))
+        found = self.db.rows("SELECT id FROM projects WHERE root_key=? AND agent=? AND profile_key=?", binding)
+        if found:
+            key = found[0]["id"]
+            self.activate(key)
+            return key
+        key = fresh_id()
+        fields = {field: "" for field in FIELDS}
+        fields["goal"] = checked_text(goal)
+        info = folder.stat()
+        with self.lock(key):
+            self.db.execute(
+                "INSERT INTO projects(id,root,root_key,root_device,root_number,agent,profile,profile_key,"
+                "profile_label,active,created,fields) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)",
+                (key, str(folder), binding[0], str(info.st_dev), str(info.st_ino), agent,
+                 selected["profile"], binding[2], selected["label"], utc(), dump(fields)),
+            )
+            try:
+                if fields["goal"]:
+                    self.db.record(key, "request", fields["goal"])
+                self._observers[key] = DirectoryObserver(folder)
+                self.capture(self.db.project(key), "initial", force=True)
+            except Exception:
+                self._stop_observing(key)
+                self.db.execute("UPDATE projects SET error='protection',active=0 WHERE id=?", (key,))
+                raise
+        return key
+
+    def set_fields(self, row, changes):
+        if not isinstance(changes, dict) or not set(changes).issubset(FIELDS):
+            raise ValueError("invalid_request")
+        fields = json.loads(row["fields"])
+        for name, text in changes.items():
+            fields[name] = checked_text(text)
+        self.db.execute("UPDATE projects SET fields=? WHERE id=?", (dump(fields), row["id"]))
+
+    def deactivate(self, key, *, archive=False):
+        with self.lock(key):
+            self.db.project(key)
+            self.db.execute("UPDATE projects SET active=0,archived=? WHERE id=?", (archive, key))
+            self._stop_observing(key)
+
+    def activate(self, key):
+        with self.lock(key):
+            row = self.db.project(key)
+            self._stop_observing(key)
+            self._observers[key] = DirectoryObserver(self.root(row))
+            try:
+                self.capture(row, "resume")
+            except Exception:
+                self._stop_observing(key)
+                raise
+            self.db.execute("UPDATE projects SET active=1,archived=0 WHERE id=?", (key,))
+
+    def sync(self, row):
+        status = self.vault(row).status()
+        latest = status["latest"]
+        if status["pending_recovery"]:
+            self.db.execute("UPDATE projects SET error='pending_recovery' WHERE id=?", (row["id"],))
+            raise ValueError("pending_recovery")
+        self.db.execute(
+            "UPDATE projects SET latest=?,snapshots=?,last_saved=?,last_checked=?,error=NULL WHERE id=?",
+            (dump(latest) if latest else None, status["snapshots"], latest["at"] if latest else None,
+             utc(), row["id"]),
+        )
+
+    def capture(self, row, reason: str, force=False):
+        vault = self.vault(row)
+        if vault.status()["pending_recovery"]:
+            raise ValueError("pending_recovery")
+        snapshot = vault.capture(reason, force=force)
+        self.sync(row)
+        return snapshot
+
+    def _refresh_session(self, row):
+        try:
+            log = Path(row["log_path"])
+            if _log_stamp(log) != row["log_stamp"] or row["session_error"]:
+                self.link(row, log, refresh=True)
+        except (ValueError, OSError, UnicodeError) as exc:
+            code = "session_missing" if isinstance(exc, OSError) else "session_changed"
+            if code != row["session_error"]:
+                self.db.execute("UPDATE projects SET session_error=?,session_native=0 WHERE id=?", (code, row["id"]))
+
+    def link(self, row, log: Path, *, refresh=False):
+        if not log.is_absolute() or str(log).startswith(("//", "\\\\")) or is_sensitive_path(log.name):
+            raise ValueError("invalid_session_file")
+        stamp = _log_stamp(log)
+        if refresh and stamp.split("/")[:2] != (row["log_stamp"] or "").split("/")[:2]:
+            raise ValueError("session_changed")
+        parsed = adapters.read_session(row["agent"], log, self.root(row), self.profile(row))
+        if not parsed.get("verified") or _log_stamp(log) != stamp:
+            raise ValueError("session_changed")
+        if refresh and parsed["session_id"] != row["session_id"]:
+            raise ValueError("session_changed")
+        self.db.append_session(row["id"], log, stamp, parsed)
+
+    def unlink(self, key: str):
+        self.db.execute(
+            "UPDATE projects SET log_path=NULL,log_stamp=NULL,session_id=NULL,"
+            "session_native=0,session_error=NULL WHERE id=?", (key,)
+        )
+
+    def native_resume(self, row):
+        if not row["log_path"] or not row["session_native"]:
+            raise ValueError("native_unavailable")
+        self.link(row, Path(row["log_path"]), refresh=True)
+        current = self.db.project(row["id"])
+        if not current["session_native"]:
+            raise ValueError("native_unavailable")
+        root = self.root(current)
+        spec = adapters.build_resume(current["agent"], root, current["session_id"], self.profile(current))
+        if os.name != "nt":
+            raise ValueError("native_unavailable")
+        subprocess.Popen(spec["argv"], cwd=root, env=adapters.child_environment(spec["env"]),
+                         shell=False, close_fds=True, creationflags=subprocess.CREATE_NEW_CONSOLE)
