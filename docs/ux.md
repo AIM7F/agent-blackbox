@@ -79,6 +79,11 @@ These runs do not establish installer behavior or human onboarding time.
 
 ### Optional packaged desktop soak
 
+Two optional exercises each require a fresh portable extraction and matching SHA-256 values. Supply only one mode at a time. The harness redirects its profile and working directory and retains the strict package inventory checks.
+
+- `--first-use` exercises the [Cafe scenario](first-use-trial.md) from the welcome page. It supplies a native folder picker response and a Markdown file path. After a real selective restore and clean relaunch, the driver verifies the four saved states and checks that the edited note did not become a default handoff. An [independent consistency checker](../acceptance/verify_first_use.py) binds the receipt to a trusted package report.
+- `--multi-project` protects Garden and Harbor. The actual UI pauses and archives Garden while Harbor keeps saving. It cancels and then confirms a JSON export and an import and verifies the two timelines after restart. Native file selection uses only the new fixtures. Neither exercise requests an agent launch.
+
 Use the [portable desktop runner](../acceptance/portable_desktop.cjs) from a
 standard Windows account after independently checking the archive and manifest.
 Supply `--root` with a **new** extraction on local NTFS drive D outside the

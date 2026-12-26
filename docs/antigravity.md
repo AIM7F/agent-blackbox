@@ -78,7 +78,13 @@ Development and testing use separate copies. At **Ready to integrate**, choose *
 
 **Accounts, models and routing.** Antigravity uses its existing default environment. Account switching and native chat recovery are unavailable here. Use **Recovery & handoff** to send a reviewed brief to a new task. Without an explicit model, Antigravity CLI may choose a model other than Gemini. If a fixed exit is required, confirm the [private policy](threat-model.md#optional-antigravity-preflight) and an explicit Gemini model before starting. The check covers one connection before an Antigravity launch. It cannot guarantee later traffic or Codex's route. Codex uses its own environment.
 
-## 验收记录与官方资料 · Evidence and references
+## 交付包验证 · Delivery build
+
+反重力编写时长转换程序，Codex 同时编写测试。两方使用不同工作目录，第三个进程随后审查。完成[并行开发](acceptance-results/windows-delivery-inspection.json)和[备份合并](acceptance-results/windows-delivery-integrated.json)后，[独立验证](acceptance-results/windows-delivery-merge.json)编译了最终文件，重跑 10 项生成测试，另查 24 个输入和命令行输出。没有把其他轮次的测试累加。本轮没有故意中断运行中的服务商代理。
+
+The delivered portable app ran Antigravity and Codex in parallel, then launched a separate Codex reviewer. After approval the merged files passed 10 generated tests, 24 additional inputs and a command-line check. The following links describe an earlier build.
+
+## 早期验收记录与官方资料 · Earlier evidence and references
 
 - [并行开发与审查 / Parallel work and review](acceptance-results/windows-live-desktop-inspection.json) — 三个独立进程，开发和测试并行，等待人工确认。Three processes, overlapping development and testing, then a pause for approval.
 - [确认合并 / Approved integration](acceptance-results/windows-live-desktop-integrated.json) — 合并前备份，写入两个已审查文件。A safety snapshot and two reviewed files integrated.

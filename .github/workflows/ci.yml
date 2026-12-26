@@ -104,6 +104,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Independent review records disagree." }
           python -I -B acceptance/verify_published_live.py --handoff-fix --self-test
           if ($LASTEXITCODE -ne 0) { throw "Handoff upgrade review records disagree." }
+          python -I -B acceptance/verify_published_live.py --delivery --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Delivery review records disagree." }
+          python -I -B acceptance/verify_first_use.py --package-report docs/acceptance-results/windows-delivery-package.json docs/acceptance-results/windows-delivery-first-use.json
+          if ($LASTEXITCODE -ne 0) { throw "First-use receipts disagree." }
           python -I -B acceptance/verify_delivery.py --self-test
           if ($LASTEXITCODE -ne 0) { throw "Delivery verifier self-test failed." }
           python -I -B scripts/handbook.py

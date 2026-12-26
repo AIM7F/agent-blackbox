@@ -4,7 +4,9 @@
     python -B acceptance/verify_published_live.py --current --self-test
     python -B acceptance/verify_published_live.py --handoff-fix --self-test
 
-This is a consistency check for this particular 11 + 24 case fixture. No
+    python -B acceptance/verify_published_live.py --delivery --self-test
+
+The delivery run has 10 generated tests, earlier runs 11, plus 24 independent cases. No
 workers, applications, tests from the fixture, archives or private receipts
 are opened. Matching records do not independently authenticate a live run.
 """
@@ -29,6 +31,7 @@ CURRENT = (
     "windows-current-merge.json", "windows-current-package.json",
 )
 HANDOFF_FIX = tuple(name.replace("windows-current-", "windows-final-") for name in CURRENT)
+DELIVERY = tuple(name.replace("windows-current-", "windows-delivery-") for name in CURRENT)
 ROLES = ("implementation", "tests", "review")
 PROVIDERS = ("antigravity", "codex", "codex")
 FILES = ("duration_tool.py", "tests/test_duration_tool.py")
@@ -152,7 +155,7 @@ def check_desktop(row, integrated):
          and len(set(refs)) == 3 and row["overlap"] == refs[:2], "distinct_author_overlap")
 
 
-def verify(inspection, integrated, merge, package):
+def verify(inspection, integrated, merge, package, *, tests=11):
     check_desktop(inspection, False)
     check_desktop(integrated, True)
     latest = trajectory(inspection["observations"])
@@ -162,7 +165,7 @@ def verify(inspection, integrated, merge, package):
          and merge["stage"] == "complete" and stamp(merge["utc"]) >= latest, "merge_verification_order")
     need(all(merge[k] is True for k in ("observed_parallel", "compiled", "unchanged", "cli_exact_output")),
          "merge_checks")
-    for key, count in (("distinct_processes", 3), ("rerun_tests", 11), ("independent_cases", 24)):
+    for key, count in (("distinct_processes", 3), ("rerun_tests", tests), ("independent_cases", 24)):
         need(type(merge[key]) is int and merge[key] == count, "verification_counts")
     for record in (inspection, integrated, merge):
         receipt = record["test_receipt"]
@@ -203,7 +206,7 @@ def verify(inspection, integrated, merge, package):
     }
 
 
-def self_test(records):
+def self_test(records, tests):
     """Mutate private in-memory copies only. Never write back to any report."""
     changes = [
         (0, ("integrated",), True), (0, ("substitutions",), []), (1, ("checks",), []),
@@ -215,7 +218,7 @@ def self_test(records):
         (1, ("overlap", 1), records[1]["process_refs"][2]),
         (1, ("test_receipt", "attempt"), True), (0, ("test_receipt", "binding"), "absolute"),
         (2, ("test_receipt", "matched_files"), [FILES[0]]), (2, ("utc",), "2000-01-01T00:00:00Z"),
-        (2, ("rerun_tests",), 10), (2, ("independent_cases",), 23), (2, ("compiled",), 1),
+        (2, ("rerun_tests",), tests - 1), (2, ("independent_cases",), 23), (2, ("compiled",), 1),
         (2, ("observed_parallel",), False), (2, ("cli_exact_output",), False), (2, ("unchanged",), False),
         (1, ("files", FILES[0]), records[0]["files"][FILES[1]]),
         (2, ("review_digest",), records[0]["binary_sha256"]), (3, ("tree_digest",), records[0]["binary_sha256"]),
@@ -230,7 +233,7 @@ def self_test(records):
             target = target[key]
         target[keys[-1]] = value
         try:
-            verify(*altered)
+            verify(*altered, tests=tests)
         except Mismatch:
             continue
         raise Mismatch("negative_case_accepted")
@@ -240,24 +243,25 @@ def self_test(records):
 def main():
     try:
         args = sys.argv[1:]
-        choices = {"--current": CURRENT, "--handoff-fix": HANDOFF_FIX}
+        choices = {"--current": CURRENT, "--handoff-fix": HANDOFF_FIX, "--delivery": DELIVERY}
         versions = [value for flag, value in choices.items() if flag in args]
         need(len(set(args)) == len(args) and set(args) <= {*choices, "--self-test"}
              and len(versions) <= 1, "arguments")
         records = load(versions[0] if versions else NAMES)
-        result = verify(*records)
+        tests = 10 if "--delivery" in args else 11
+        result = verify(*records, tests=tests)
         if versions:
             result["reports"] = list(versions[0])
         if "--self-test" in args:
-            result["rejected_in_memory_mutations"] = self_test(records)
+            result["rejected_in_memory_mutations"] = self_test(records, tests)
             if versions:
-                earlier = load(CURRENT if versions[0] == HANDOFF_FIX else NAMES)
+                earlier = load({DELIVERY: HANDOFF_FIX, HANDOFF_FIX: CURRENT}.get(versions[0], NAMES))
                 verify(*earlier)
                 for index in range(4):
                     altered = records.copy()
                     altered[index] = earlier[index]
                     try:
-                        verify(*altered)
+                        verify(*altered, tests=tests)
                     except Mismatch:
                         continue
                     raise Mismatch("mixed_receipts_accepted")

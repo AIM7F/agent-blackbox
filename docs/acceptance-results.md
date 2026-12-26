@@ -4,6 +4,25 @@
 
 **以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
 
+## 交付程序 · 57c8240
+
+**Windows x64。** [主构建](acceptance-results/windows-delivery-package.json)的安装程序 SHA-256 以 `0907a444` 开头。便携程序文件树为 `8b4fe96b…`，与[从独立源码包重建](acceptance-results/windows-delivery-rebuild.json)的文件树和便携 ZIP 完全一致。安装器摘要不同，不能宣称两份安装器逐字节相同。此次安装及强制中断采用主构建，未对宿主机实施断网或强退。
+
+| 实际测试 | 结果与范围 |
+| --- | --- |
+| [安装、卸载、重装及 Git](acceptance-results/windows-delivery-guest.json) | 全新禁网 Windows Sandbox 内 316 项测试通过，零失败、错误或跳过，14 项离线服务检查通过。核对安装和重装的 151 个文件。仅测试会话 0、LocalSystem、自选路径。 |
+| [强制中断应用](acceptance-results/windows-delivery-application-restart.json) | 在另一台新建的禁网沙箱内，安装版保存第 3 版后，测试结束自己创建的应用主进程。重开报告异常退出，保留原决定及前 3 版，再自动保存第 4 版。回读内容、数据库及外键检查通过。 |
+| [源码服务](acceptance-results/windows-delivery-source.json)与[内置服务](acceptance-results/windows-delivery-packed.json) | 21 项常规检查各自通过，包括账户目录、合成交接、导入授权、选择性恢复和记录扫描。源码摘要均为 `2b41a043…`。扫描 13 个库、4,481 行和 109 个解压数据块，未见测试用敏感标记残留。 |
+| [连续改写](acceptance-results/windows-delivery-rapid.json)与[每隔四秒改写](acceptance-results/windows-delivery-spaced.json) | 新内置服务在相同长度和时间戳下保存 60 / 60 和 5 / 5，回读字节全部相符。每次写入后都执行一次扫描。 |
+| [首次使用](acceptance-results/windows-delivery-first-use.json)与[独立核对](acceptance-results/windows-delivery-first-use-review.json) | 自动化中文桌面操作三步完成首次保存。欢迎页到确认保存 716 毫秒，恢复丢失的菜单并保留改过的营业时间，导出编辑稿后重开仍可查看四版。未请求启动模型。计时排除安装、人工选择和思考时间。 |
+| [双工程隔离](acceptance-results/windows-delivery-multi.json) | 暂停、归档第一份工程时，第二份工程都继续保存。取消导入未写入，确认后只增加 1 条带来源的未核实事件。重开后两份工程各有 3 个独立版本。 |
+| [真实代理协作](acceptance-results/windows-delivery-inspection.json) | 在新建的时长转换练习工程中，23:51:14 UTC 同时观察到 Antigravity CLI 开发与 Codex CLI 编写测试。23:52:07 UTC 前两项完成，另一个 Codex 进程在独立副本开始审查。使用现有授权环境，未启动 Claude Code 或 Gemini CLI。 |
+| [合并](acceptance-results/windows-delivery-integrated.json)与[独立复核](acceptance-results/windows-delivery-merge.json) | 本次验收由执行测试的 Codex 阅读两个文件并确认，仅操作练习副本。重开应用后复核同一变更摘要，备份并合并。独立脚本编译通过，重跑 10 项生成测试、24 个补充输入并核对命令行输出。没有把早先其他轮次的 11 项测试计入。 |
+
+运行 `python -I -B acceptance/verify_published_live.py --delivery --self-test` 核对本批桌面协作的四份公开记录，拒绝 28 个内存变异和 4 个跨版本替换。该验证器不启动代理，也不验证报告来源的真实性。隔离测试机的操作范围见[离线验收](vm-acceptance.md)。混合代理的强制中断、真实系统重启、物理掉电、真人五分钟体验均未验证。
+
+The Windows delivery build passed 316 tests in offline Session 0. A separate guest recovered after an interruption of the installed application. On a standard desktop, two real CLIs produced and tested separate files in parallel. A third process reviewed the result. The merged fixture passed ten generated tests and 24 independent inputs. An earlier same-provider run covers worker interruption. The delivery run did not interrupt live provider processes.
+
 ## 快速连续写入的回归测试
 
 在 `3a03d71` 的[安装测试](acceptance-results/windows-final-guest-incomplete.json)中，315 项单测通过 314 项。失败位于当时的 `tests/test_vault.py:359`。`test_history_pagination_and_invalid_pages` 连写五个不同的单字节版本后，第一次分页断言失败。该回执没有逐次时间戳或返回值，无法确定这一次失败是否就是时间戳重合。该批文件名中的 `final` 是当时的标识，不能视作交付版通过记录。
