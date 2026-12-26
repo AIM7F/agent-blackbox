@@ -1,0 +1,53 @@
+# Agent Blackbox
+
+[简体中文](README.md) · [Install on Windows](docs/install.md) · [User guide](docs/guide.md) · [Antigravity and Codex](docs/antigravity.md#english) · [First aid](docs/first-aid.md#windows-first-aid) · [Test results](docs/acceptance-results.md)
+
+Agent Blackbox is a Windows x64 desktop app that helps you pick up a coding project after a crash, a lost conversation or a change of agent. It saves local file history, prepares a handoff summary and coordinates coding agents in separate working copies.
+
+**File protection and recovery summaries work offline.** You can start without a coding agent, account or API key.
+
+## Protect your first project
+
+1. Run the per-user installer or extract the standalone ZIP to a private local NTFS folder and open `App\Agent Blackbox.exe`. Select **English** at the top of the window.
+2. Click **Choose project folder**, select your code folder and click **Start protection**. No agent launches at this step.
+3. Check **Protected** and **Last saved**. Open **Timeline → Versions → Browse all files** to verify that your important files are covered.
+
+Save edits in your editor as usual. Closing the window normally keeps protection running. Use the system tray to **Quit**.
+
+![Project timeline on Windows showing the files saved in a sample version](docs/images/timeline-en.png)
+
+## Continue work
+
+| What happened? | What to do |
+| --- | --- |
+| A file was overwritten | In **Timeline**, select an earlier version and choose **Compare & restore**. All changes start selected. Review every replacement and deletion before **Back up and restore**. |
+| The entire folder moved or was lost | In **Timeline**, select the version and **Save a new project copy**. Review the destination and included files, then confirm. Only protected files can be recovered. |
+| A conversation disappeared | Choose **Recover work**. Link a matching local log if available. Try **Resume session** when offered, or paste the reviewed summary into a new conversation. A summary cannot recover missing messages. |
+| A different agent needs to continue | Choose **Hand off**, check the recipient and edit the summary. Copy it, export a [versioned JSON packet](docs/protocol.md), or authorize the selected agent to start. |
+| A task needs multiple workers | In **Overview**, describe the goal, check the participants and choose **Start collaboration**. Implementation and test workers use separate copies. A reviewer checks the combined changes. Conflicts or missing test evidence block integration. You decide which files to apply. |
+
+## Agents and limits
+
+The app has adapters for Codex CLI, Claude Code, Gemini CLI and Google's official Antigravity CLI (`agy`). **Claude Code and Antigravity launches are disabled by default.** Review permissions in **Settings → Coding agents**.
+
+**Antigravity support is experimental.** It requires `agy.exe` on the Windows PATH and uses only the default environment. Installing the IDE alone is insufficient. Transcript import and native resume are unavailable. Its event stream lacks the test exit codes needed for integration, so choose a reviewer that supplies them. If a required connection check fails, Blackbox stops that launch. A successful check cannot guarantee subsequent network traffic.
+
+In a [live handoff](docs/acceptance-results.md), Codex wrote the first module. After a service restart, Antigravity used that module to finish the feature while a separate Codex worker wrote tests. Another Codex process reviewed the changes before approval. A Codex-only run also checked interrupted work. Native session recovery for every provider remains unverified. Claude Code and Gemini CLI checks used synthetic records. See [agent support](docs/agent-support.md).
+
+- Back up media, large files and other [excluded content](docs/vault.md) separately. Unsaved editor buffers are outside coverage.
+- Keep your library private. Preserve the standalone edition's entire `UserData` folder during upgrades. Never include it in a shared copy.
+- Review exports for sensitive content. Authorized agents can send project files and context to their providers and use account quota. Working copies reduce file conflicts but cannot contain unsafe code. See [privacy](docs/privacy.md) and [security](SECURITY.md).
+
+## Build locally
+
+Use Windows x64, Git, Node.js 24.19.0 and CPython 3.13.15. From the repository root, run
+
+```powershell
+npm ci --no-audit --no-fund
+npm run build
+npm run portable
+```
+
+This builds the Windows installer and standalone ZIP in `release/`. The local candidate is unsigned. No public package has been authorized. See [build and test instructions](docs/build-pipeline.md), [architecture](docs/architecture.md), [collaboration](docs/scheduler.md) and [independent acceptance](docs/acceptance.md).
+
+[Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE) · [Third-party dependencies](docs/dependencies.md) · [Binary distribution review](docs/distribution-review.md)

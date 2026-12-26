@@ -36,25 +36,36 @@ src/experimental/*
 
 A name without a slash matches that name at any depth. A leading slash or a path with slashes is relative to the root. Matching ignores case. The `*` wildcard can span slashes in a path pattern. A matching directory excludes its entire subtree. `#` begins a comment line. Negation is unsupported. Invalid or unreadable rules stop the scan rather than risk collecting private files. The file is limited to 64 KiB and 256 rules. Git ignore files control Git, independently of these exclusions.
 
-New exclusions affect future captures and writes. Earlier snapshots are retained locally. If a path fell outside the chosen snapshot's coverage, a later comparison treats its earlier contents as unknown and omits automatic deletion. Transcript detection is heuristic. Exclude custom logs and unusual formats explicitly. An authorized session goes through a separate reader, which can extract selected events without admitting the raw log to source history.
+New exclusions affect future captures and in-place writes. Earlier snapshots are retained locally. If a path fell outside the chosen snapshot's coverage, a later comparison treats its earlier contents as unknown and omits automatic deletion. Transcript detection is heuristic. Exclude custom logs and unusual formats explicitly. An authorized session goes through a separate reader, which can extract selected events without admitting the raw log to source history.
 
 ## Review and recovery
 
-1. Select the desired snapshot. Review additions, overwrites and removals in the direction from today's files to the chosen snapshot.
+1. With the original folder available, select a snapshot in Timeline and choose **Compare & restore**. Review additions, overwrites and removals in the direction from today's files to the chosen snapshot.
 2. Select only the paths you want to restore. Review the impact and confirm.
-3. If you need to undo this action, select its `before-restore` snapshot. Approved collaboration changes get a `before-merge` snapshot.
+3. To undo a change, compare against **Pre-restore backup** (`before-restore`) or **Pre-integration backup** (`before-merge`). These snapshots have the same coverage limits as other saves.
 
-The application verifies current hashes again before applying a change. If another editor has saved a different version, refresh the comparison. Keep other writers idle during restore. Multiple files can briefly be in different states while an operation is in progress.
+The application verifies current hashes again before applying a change. If another editor has saved a different version, refresh the comparison. Keep other writers idle during restore. Multiple files can briefly be in different states while an operation is in progress. If names differ only in case or Unicode spelling, or a file conflicts with a folder, the comparison stops. Resolve the names first or save a separate copy.
 
-If the app stops during a confirmed write, opening the vault replays the committed undo record. Files still equal to the planned replacement return to the backed-up version. Files already equal to their backup need no action. A different edit, a link, or a changed exclusion policy can leave the operation pending. Blackbox preserves the backup and blocks further writes to that vault. Save any later edits independently, compare with the safety snapshot and resolve the affected versions. Reopening the application retries recovery.
+If the app stops during a confirmed write, reopening the original project for protection replays the committed undo record. Files still equal to the planned replacement return to the backed-up version. Files already equal to their backup need no action. A different edit, a link, or a changed exclusion policy can leave the operation pending. Blackbox preserves the backup and blocks further writes to that vault. Save any later edits independently, compare with the safety snapshot and resolve the affected versions. Reopening the project retries recovery.
 
 File history covers source content. Native sessions, unsaved editor buffers, owner information, ACLs, alternate data streams and discarded build products require separate recovery. Keep independent backups for disk loss or corruption.
+
+### If the original folder was moved, lost or replaced
+
+Keep the local Blackbox library intact. You can read the saved file list and recover a version offline even if a different project now occupies the original path. Comparing against current files and restoring in place require the original folder.
+
+1. Select the project and snapshot in **Timeline**. A version with zero saved files cannot be copied. Use **Browse all files** to check the list. Expand **What was skipped?** if present. Skipped items require another backup.
+2. Choose **Save a new project copy**. Select a local parent folder outside protected projects, agent profiles and the library. Blackbox generates a fresh `Recovered-…` subfolder. It leaves the original project and existing folders untouched.
+3. Review the destination, counts and size. The preview lists up to 40 paths. **Create copy** includes every saved file and recorded directory. A later change to `.blackboxignore` cannot remove files already saved in that version. The confirmation is single-use and expires after ten minutes.
+4. Wait for **Project copy saved**. To continue protecting the new folder, add it in **Overview**.
+
+Blackbox verifies each file's hash before publishing the copy. An unsafe path, a link, a changed destination or a failed integrity check can stop recovery. A folder ending in `.incomplete` may contain partial work. Keep it separate and retry with a fresh preview.
 
 ### Low disk space
 
 The application warns when the library drive drops below 1 GiB free. New captures and confirmed writes aim to leave 512 MiB free on each volume they modify, plus a 4 MiB margin and the estimated cost of the operation. A capture checks the library volume. A restore or merge also checks the project volume before touching files. Estimates account for SQLite journaling and staging a file before replacement. No placeholder file is created. A competing application can still consume space between checks.
 
-If saving pauses, check the free space on the library and project drives, then retry the save or resume protection. The reserve does not prevent reading existing snapshots or trying to undo an interrupted operation. Actual disk exhaustion can still prevent recovery. Preserve the library and free space before reopening it. No history is automatically discarded.
+If saving pauses, check free space on the library, project and destination drives. A nonempty SQLite write-ahead log (WAL) can require a temporary private copy of the database and log on the library drive, even to browse saved history. Keep the library and its companion files together. Free space and retry. Blackbox can attempt to undo an interrupted write below the reserve, but an exhausted disk can still prevent recovery. No history is automatically discarded.
 
 ## Implementation and limits
 
