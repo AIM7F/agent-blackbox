@@ -6,6 +6,18 @@ import sqlite3
 
 
 MESSAGES = {
+    "snapshot_alias": ("有文件名只相差大小写或在这里指向同一项。请先统一名称，或将版本另存为新副本。",
+                       "Some names refer to the same file on this drive. Resolve the names or save the version as a new copy."),
+    "rescue_unavailable": ("此版本无法通过完整性核对。请保留历史库，尝试其他版本。",
+                           "This version could not be verified. Keep your library and try another version."),
+    "rescue_destination": ("请另选本机文件夹，避开工程、账号目录和历史库。已有文件不会被覆盖。",
+                           "Choose a local folder outside projects, account folders and the history library. Existing files are kept."),
+    "rescue_stale": ("保存位置或版本已变化，或预览已过期。请重新选择并核对。",
+                     "The folder or version changed, or the preview expired. Choose the folder and review again."),
+    "rescue_empty": ("这个版本没有已保存的文件。请尝试其他版本。",
+                     "No files were saved in this version. Try another version."),
+    "rescue_incomplete": ("副本没有写完。请检查带 .incomplete 的文件夹、权限与可用空间后重试。原始记录仍在。",
+                          "The copy is incomplete. Check the .incomplete folder, permissions and free space. Your original history is retained."),
     "storage_low": ("历史记录所在磁盘可用空间不足 1 GiB，可能无法保存新版本。请先释放空间。", "The history drive has less than 1 GiB free. Free up space before the next save."),
     "storage_full": ("空间不足，已暂停写入。请释放空间或选择其他磁盘，已有记录仍会保留。", "Free up space or use another drive. Writes have paused and saved history is retained."),
     "route_unavailable": ("未能核对指定连接，本次没有启动代理。请检查连接后再试。", "The required connection could not be verified. This agent was not started."),
@@ -16,7 +28,7 @@ MESSAGES = {
     "linked_folder": ("请直接选择原始文件夹，避开链接和挂载点。", "Select the original folder, outside links and junctions."),
     "broad_folder": ("请选择具体的工程文件夹。磁盘根目录和个人目录范围过大。", "Choose the project folder itself, below your home or drive root."),
     "overlap": ("工程、账号目录和保护库需要分开存放。请选择其他文件夹。", "Choose a folder separate from the archive and account directories."),
-    "root_changed": ("原工程已移走或被替换。请恢复原文件夹，或将新位置添加为独立工程。", "The project moved or was replaced. Restore its folder or add the new location separately."),
+    "root_changed": ("原工程已移走或被替换。可在时间线中另存已保护的版本，或将新位置添加为独立工程。", "The project moved or was replaced. Save a new copy from Timeline or add the new location separately."),
     "unknown_project": ("找不到此工程，请重新选择。", "Select an existing project."),
     "paused": ("请先继续保护这个工程。", "Resume protection for this project first."),
     "pending_recovery": ("上一次写入中断，且文件又有变化。请先核对时间线里的安全备份。", "A write was interrupted and files changed again. Review the safety backup on the timeline."),

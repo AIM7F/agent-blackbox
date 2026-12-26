@@ -35,7 +35,8 @@ function NewProject({ path, onPath, onClose }: {
     await refresh()
     selectProject(project.id)
     onClose()
-    notify(t('保护已开启，正在记录工程变化。', 'Protection is on. Project changes will be recorded.'))
+    notify(project.latest?.files === 0 ? t('已开始监控，暂时没有可恢复的文件。', 'Watching for changes. No recoverable files yet.')
+      : t('保护已开启，正在记录工程变化。', 'Protection is on. Project changes will be recorded.'))
   })
   const changePath = () => op.run(async () => {
     const next = await api.chooseFolder()
@@ -82,8 +83,8 @@ function Sidebar({ page }: { page: Page }) {
   const { state, project, go, selectProject, addProject } = useApp()
   const { t } = useLanguage()
   const projects = state.projects.filter(p => !p.archived)
-  const active = projects.filter(p => p.active && !p.error).length
-  const issues = projects.filter(p => p.error).length
+  const active = projects.filter(p => p.active && !p.error && p.latest?.files !== 0).length
+  const issues = projects.filter(p => p.error || (p.active && p.latest?.files === 0)).length
   const localOnly = !state.agents.some(agent => agent.available)
   const labelFor = (p: typeof projects[number]) => localOnly && !p.profile && !p.session_linked
     ? t('仅保护文件', 'Files only') : profileName(projectProfile(p))

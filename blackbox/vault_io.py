@@ -6,6 +6,7 @@ from contextlib import contextmanager, ExitStack
 import os
 from pathlib import Path
 import stat
+import sys
 import time
 from typing import Iterator
 
@@ -85,6 +86,80 @@ def sync_directory(path: Path) -> None:
             os.close(fd)
 
 
+def trusted_directory(path: Path) -> tuple[int, int]:
+    """Validate a local path from the volume down before resolving any names."""
+    if (not path.is_absolute() or path == Path(path.anchor) or ".." in path.parts
+            or path.drive.startswith("\\") or "\0" in str(path)):
+        raise ValueError("invalid_directory")
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        drive = ctypes.WinDLL("kernel32").GetDriveTypeW
+        drive.argtypes = [wintypes.LPCWSTR]
+        drive.restype = wintypes.UINT
+        if (not path.drive or drive(path.anchor) not in (2, 3)
+                or any(os.path.isreserved(part) for part in path.parts[1:])):
+            raise ValueError("invalid_directory")
+    for directory in (*reversed(path.parents), path):
+        info = directory.lstat()
+        if (is_link(info) or not stat.S_ISDIR(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & (
+                    stat.FILE_ATTRIBUTE_OFFLINE | 0x00040000 | 0x00400000)):
+            raise ValueError("linked_folder")
+    if path.resolve(strict=True) != path:
+        raise ValueError("invalid_directory")
+    return identity(info)
+
+
+def _publish_folder(staging: Path, destination: Path) -> None:
+    """Rename a completed directory without ever replacing an existing one."""
+    if os.name == "nt":
+        os.rename(staging, destination)
+        return
+    # POSIX os.rename can silently replace an existing empty directory.
+    # Use an exclusive rename or leave the new partial copy intact.
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    src, dst = os.fsencode(staging), os.fsencode(destination)
+    if sys.platform == "linux" and hasattr(libc, "renameat2"):
+        result = libc.renameat2(-100, src, -100, dst, 1)  # AT_FDCWD, RENAME_NOREPLACE
+    elif sys.platform == "darwin" and hasattr(libc, "renamex_np"):
+        result = libc.renamex_np(src, dst, 4)  # RENAME_EXCL
+    else:
+        raise ValueError("rescue_incomplete")
+    if result:
+        raise OSError(ctypes.get_errno(), "rescue_incomplete")
+
+
+@contextmanager
+def new_project(destination: Path, owner: tuple[int, int]) -> Iterator[Path]:
+    """Publish only a verified new tree. Never scrub an unknown or altered directory."""
+    parent = destination.parent
+    staging = destination.with_name(destination.name + ".incomplete")
+    with _pin_directory(parent):
+        if trusted_directory(parent) != owner:
+            raise ValueError("rescue_stale")
+        if os.path.lexists(destination) or os.path.lexists(staging):
+            raise ValueError("rescue_destination")
+        staging.mkdir(mode=0o700)
+        try:
+            created = directory_identity(staging)
+            with _pin_directory(staging):
+                if trusted_directory(staging) != created:
+                    raise ValueError("rescue_incomplete")
+                yield staging
+            if trusted_directory(parent) != owner or directory_identity(staging) != created:
+                raise ValueError("rescue_incomplete")
+            _publish_folder(staging, destination)
+            sync_directory(parent)
+            if directory_identity(destination) != created:
+                raise ValueError("rescue_incomplete")
+        except (ValueError, OSError) as exc:
+            raise ValueError("rescue_incomplete") from exc
+
+
 class ProjectFiles:
     """All writes operate on one unchanged, non-reparse project root."""
 
@@ -134,6 +209,15 @@ class ProjectFiles:
             stack.enter_context(_pin_directory(directory))
             if directory_identity(directory)[0] != self.identity[0]:
                 raise Excluded("link_or_special")
+
+    def make_directory(self, relative: str) -> tuple[int, int]:
+        """Create one missing rescue directory, never adopt an existing path."""
+        path = self.target(relative)
+        with ExitStack() as stack:
+            self._parents(stack, path, create=False)
+            path.mkdir(mode=0o700)
+            sync_directory(path.parent)
+            return directory_identity(path)
 
     def write(self, relative: str, content: bytes | None, expected: str | None,
               mode: int, nonce: str) -> None:

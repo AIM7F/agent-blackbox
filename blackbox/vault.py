@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter, deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import errno
@@ -16,6 +16,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import tempfile
 import threading
 import time
 from typing import Iterator
@@ -23,17 +24,17 @@ import uuid
 from weakref import WeakValueDictionary
 import zlib
 
-from .privacy import redact
+from .privacy import is_sensitive_path, redact
 from .vault_git import git_stamp, git_status
-from .vault_io import ProjectFiles, directory_identity, writer_lock
+from .vault_io import ProjectFiles, directory_identity, new_project, trusted_directory, writer_lock
 from .vault_paths import (
     MAX_ENTRIES, MAX_FILE_BYTES, MAX_PROJECT_BYTES, TEMP_PREFIX, Excluded,
-    IgnoreRules, check_project_root, check_regular, decode_source, digest, is_link, path_key,
+    IgnoreRules, check_project_root, check_regular, decode_source, digest, identity, is_link, path_key,
     read_regular, stamp, validate_content, validate_path,
 )
 
 
-__all__ = ["Vault", "validate_path", "validate_content", "available_space"]
+__all__ = ["Vault", "RescueVault", "validate_path", "validate_content", "available_space"]
 
 _HASH = re.compile(r"[a-f0-9]{64}")
 _PREVIEW_CHARS = 128 * 1024
@@ -75,6 +76,23 @@ CREATE TABLE IF NOT EXISTS recovery (
 
 def _pack(value: object) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
+
+
+def _folder_binding(root_key: str, folder: tuple[int, int]) -> str:
+    return digest(_pack([root_key, folder]).encode())
+
+
+def _shared_lock(folder: tuple[int, int]):
+    with _ROOTS_LOCK:
+        return _ROOTS.setdefault(folder, threading.RLock())
+
+
+def _history(db: sqlite3.Connection, limit: int, offset: int) -> list[dict]:
+    if (type(limit) is not int or not 0 <= limit <= 1000
+            or type(offset) is not int or not 0 <= offset <= 2**63 - 1):
+        raise ValueError("Invalid history page.")
+    return [json.loads(row[0]) for row in db.execute(
+        "SELECT detail FROM snapshots ORDER BY seq DESC LIMIT ? OFFSET ?", (limit, offset))]
 
 
 def available_space(directory: Path, required: int = 0) -> int:
@@ -149,10 +167,36 @@ def _omitted(path: str, boundaries: set[str]) -> bool:
     return any(digest("/".join(parts[:i]).encode()) in boundaries for i in range(1, len(parts) + 1))
 
 
+def _check_names(files, directories, other_files=(), other_dirs=()) -> None:
+    """A case-only rename must never become an independently actionable deletion."""
+    seen = {}
+    for paths, folder in ((files, False), (directories, True), (other_files, False), (other_dirs, True)):
+        for path in paths:
+            entry = (path, folder)
+            # Include names that can share a Windows uppercase spelling even
+            # when Unicode casefold() alone keeps them distinct.
+            if seen.setdefault(path_key(path).upper(), entry) != entry:
+                raise ValueError("snapshot_alias")
+
+
+def _check_snapshot_paths(files, directories, paths) -> None:
+    # Check the selected spelling and all of its parent names even for a
+    # direct API call that did not come from this version of the comparison.
+    parents = set()
+    for path in paths:
+        parent = path.rpartition("/")[0]
+        while parent:
+            parents.add(parent)
+            parent = parent.rpartition("/")[0]
+    _check_names(files, directories, paths, parents)
+
+
 def _content(db: sqlite3.Connection, key: str) -> bytes:
     if not isinstance(key, str) or not _HASH.fullmatch(key):
         raise ValueError("Invalid content identifier.")
-    row = db.execute("SELECT size,compressed FROM blocks WHERE digest=?", (key,)).fetchone()
+    row = db.execute("SELECT size,compressed FROM blocks WHERE digest=? "
+                     "AND typeof(compressed)='blob' AND length(compressed)<=?",
+                     (key, MAX_FILE_BYTES + 65536)).fetchone()
     if not row or not 0 <= row[0] <= MAX_FILE_BYTES:
         raise ValueError("Snapshot data unavailable.")
     try:
@@ -323,8 +367,7 @@ class Vault:
         self._files = ProjectFiles(self.root)
         # Two explicitly selected account scopes can point at the same checkout.
         # They share only this lock, never snapshots, events or app configuration.
-        with _ROOTS_LOCK:
-            self._root_lock = _ROOTS.setdefault(self._files.identity, threading.RLock())
+        self._root_lock = _shared_lock(self._files.identity)
         self._database = self.data / "vault.sqlite3"
         if not self._database.exists():
             available_space(self.data)
@@ -372,7 +415,7 @@ class Vault:
                 db.close()
 
     def _binding(self) -> str:
-        return digest(_pack([os.path.normcase(str(self.root)), self._files.identity]).encode())
+        return _folder_binding(os.path.normcase(str(self.root)), self._files.identity)
 
     def capture(self, reason: str = "auto", force: bool = False) -> dict | None:
         """Return None on unchanged polls. A forced capture always creates a checkpoint."""
@@ -423,12 +466,8 @@ class Vault:
         return metadata
 
     def history(self, limit: int = 100, offset: int = 0) -> list[dict]:
-        if (type(limit) is not int or not 0 <= limit <= 1000
-                or type(offset) is not int or not 0 <= offset <= 2**63 - 1):
-            raise ValueError("Invalid history page.")
         with self._open() as db:
-            return [json.loads(row[0]) for row in db.execute(
-                "SELECT detail FROM snapshots ORDER BY seq DESC LIMIT ? OFFSET ?", (limit, offset))]
+            return _history(db, limit, offset)
 
     def manifest(self, snapshot_id: str) -> dict[str, str]:
         if not snapshot_id:
@@ -468,9 +507,10 @@ class Vault:
             raise ValueError("Choose a stored snapshot.")
         with self._root_lock, self._open() as db:
             target = _versions(db, snapshot_id)
-            _, omitted = _coverage(db, snapshot_id)
+            directories, omitted = _coverage(db, snapshot_id)
             rules = IgnoreRules(self.root)
             current = _scan(self.root, db, rules, budget=None, force=True)
+            _check_names(target, directories, current.files, current.directories)
             result = []
             for path in sorted(current.files.keys() | target.keys()):
                 if path not in current.files and (rules.excludes(path) or current.blocked(path)):
@@ -489,10 +529,12 @@ class Vault:
         with self._root_lock, self._open() as db:
             IgnoreRules(self.root).check(path)
             before, _ = self._files.read(path)
-            _, omitted = _coverage(db, snapshot_id)
+            directories, omitted = _coverage(db, snapshot_id)
             if _omitted(path, omitted):
                 raise ValueError("This file was outside the snapshot's coverage.")
-            target = _versions(db, snapshot_id).get(path, (None,))[0]
+            files = _versions(db, snapshot_id)
+            _check_snapshot_paths(files, directories, [path])
+            target = files.get(path, (None,))[0]
             new = decode_source(_content(db, target)) if target is not None else None
         old = decode_source(before) if before is not None else None
         return {
@@ -525,7 +567,8 @@ class Vault:
             raise ValueError("Choose a stored snapshot.")
         with self._open(write=True) as db:
             target = _versions(db, snapshot_id)
-            _, omitted = _coverage(db, snapshot_id)
+            directories, omitted = _coverage(db, snapshot_id)
+            _check_snapshot_paths(target, directories, paths)
             if any(_omitted(path, omitted) for path in paths):
                 raise ValueError("A selected file was outside the snapshot's coverage.")
             desired = {path: target.get(path, (None, None)) for path in paths}
@@ -590,6 +633,7 @@ class Vault:
         with db:
             backup = self._capture(db, "before-" + reason, True)
             originals = _versions(db)
+            _check_snapshot_paths(originals, _coverage(db, backup["id"])[0], desired)
             for op in operations:
                 if originals.get(op["path"], (None,))[0] != op["before"]:
                     raise ValueError("The backup differs from the preview. No files were changed.")
@@ -695,3 +739,249 @@ class Vault:
                        "(SELECT max(start) FROM coverage WHERE start <= ?)", row)
             blocks = db.execute("DELETE FROM blocks WHERE digest NOT IN (SELECT digest FROM versions)").rowcount
             return {"snapshots": removed, "blocks": blocks}
+
+
+def _archive_parts(database: Path) -> dict[Path, str]:
+    """Do not pass a linked, shared, offline or hot rollback file to SQLite."""
+    parts = {}
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        path = database.with_name(database.name + suffix)
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            if not suffix:
+                raise
+            continue
+        check_regular(info)
+        if (info.st_nlink != 1 or getattr(info, "st_file_attributes", 0) & (
+                stat.FILE_ATTRIBUTE_OFFLINE | 0x00040000 | 0x00400000)):
+            raise ValueError("rescue_unavailable")
+        if suffix == "-journal" and info.st_size:
+            raise ValueError("rescue_unavailable")
+        if not suffix or (suffix == "-wal" and info.st_size):
+            parts[path] = stamp(info)
+    return parts
+
+
+@contextmanager
+def _archive_uri(database: Path) -> Iterator[str]:
+    """An immutable read needs no sidecars. Never ignore a committed WAL."""
+    before = _archive_parts(database)
+    if len(before) == 1:
+        yield database.as_uri() + "?mode=ro&immutable=1"
+    else:
+        # SQLite can rebuild a WAL index even on a read-only database. Let it
+        # create that index only on a private copy, never alongside the original.
+        scratch = database.parent.parent
+        sizes = {p: p.lstat().st_size for p in before}
+        available_space(scratch, sum(sizes.values()) + max(sizes.values()) // 32)
+        with tempfile.TemporaryDirectory(prefix=".vault-read-", dir=scratch) as tmp:
+            for path, size in sizes.items():
+                with path.open("rb") as source, (Path(tmp) / path.name).open("xb") as target:
+                    opened = os.fstat(source.fileno())
+                    check_regular(opened)
+                    if identity(opened) != identity(path.lstat()) or opened.st_size != size:
+                        raise ValueError("rescue_unavailable")
+                    while size:
+                        block = source.read(min(size, 1024 * 1024))
+                        if not block:
+                            raise ValueError("rescue_unavailable")
+                        target.write(block)
+                        size -= len(block)
+                    if stamp(os.fstat(source.fileno())) != stamp(opened):
+                        raise ValueError("rescue_unavailable")
+            if _archive_parts(database) != before:
+                raise ValueError("rescue_unavailable")
+            yield (Path(tmp) / database.name).as_uri() + "?mode=ro"
+    if _archive_parts(database) != before:
+        raise ValueError("rescue_unavailable")
+
+
+@dataclass
+class _RescuePlan:
+    files: dict[str, str]
+    directories: list[str]
+    summary: dict
+
+    @classmethod
+    def load(cls, db: sqlite3.Connection, snapshot_id: str, *, verify: bool):
+        """Validate the whole local manifest before creating a destination."""
+        if not isinstance(snapshot_id, str) or not re.fullmatch("[a-f0-9]{32}", snapshot_id):
+            raise ValueError("rescue_unavailable")
+        row = db.execute("SELECT seq, detail FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
+        if not row:
+            raise ValueError("rescue_unavailable")
+        seq, metadata = row[0], json.loads(row[1])
+        rows = db.execute("SELECT path,digest FROM versions WHERE start<=? AND (end IS NULL OR end>?) "
+                          "ORDER BY path LIMIT ?", (seq, seq, MAX_ENTRIES + 1))
+        files = {}
+        for path, key in rows:
+            validate_path(path)
+            if path in files or not isinstance(key, str) or not _HASH.fullmatch(key):
+                raise ValueError("rescue_unavailable")
+            files[path] = key
+        dirs, omitted = _coverage(db, snapshot_id)
+        fingerprint = db.execute("SELECT fingerprint FROM coverage WHERE start<=? "
+                                 "ORDER BY start DESC LIMIT 1", (seq,)).fetchone()[0]
+        if (not isinstance(dirs, list) or any(not isinstance(name, str) for name in dirs)
+                or dirs != sorted(set(dirs)) or len(files) + len(dirs) > MAX_ENTRIES
+                or fingerprint != digest((_pack(dirs) + _pack(sorted(omitted))).encode())
+                or metadata["id"] != snapshot_id or metadata["files"] != len(files)
+                or metadata["directories"] != len(dirs) or type(metadata["skipped"]) is not int
+                or not 0 <= metadata["skipped"] <= MAX_ENTRIES):
+            raise ValueError("rescue_unavailable")
+        folders = set(dirs)
+        _check_names(files, dirs)
+        for path in [*dirs, *files]:
+            validate_path(path)
+            if ("/" in path and path.rpartition("/")[0] not in folders) or _omitted(path, omitted):
+                raise ValueError("rescue_unavailable")
+        size = 0
+        if verify:
+            for key in files.values():
+                size += len(_content(db, key))
+                if size > MAX_PROJECT_BYTES:
+                    raise ValueError("rescue_unavailable")
+            if size != metadata["bytes"]:
+                raise ValueError("rescue_unavailable")
+        summary = {"snapshot": snapshot_id, "files": len(files), "directories": len(dirs),
+                   "bytes": size, "skipped": metadata["skipped"], "paths": list(files)[:40],
+                   "paths_omitted": max(len(files) - 40, 0)}
+        return cls(files, dirs, summary)
+
+    def materialize(self, db: sqlite3.Connection, output: Path) -> None:
+        """Stage and check the exact file and directory set before publishing."""
+        target = ProjectFiles(output)
+        identities = {"": target.identity}
+        remaining = self.summary["bytes"] + 4096 * (len(self.files) + len(self.directories))
+        for index, name in enumerate(self.directories):
+            if index % 128 == 0:
+                available_space(output, remaining)
+            identities[name] = target.make_directory(name)
+            remaining -= 4096
+        checked = 0
+        for index, (name, key) in enumerate(self.files.items()):
+            if index % 128 == 0 or checked >= _SPACE_MARGIN:
+                available_space(output, remaining)
+                checked = 0
+            data = _content(db, key)
+            target.write(name, data, None, 0o600, uuid.uuid4().hex)
+            remaining -= len(data) + 4096
+            checked += len(data)
+        verified = set()
+        for folder, expected in identities.items():
+            location = output / folder
+            if directory_identity(location) != expected:
+                raise ValueError("rescue_incomplete")
+            with os.scandir(location) as entries:
+                for item in entries:
+                    name = f"{folder}/{item.name}" if folder else item.name
+                    if name in identities:
+                        continue
+                    if name not in self.files or target.current(name)[0] != self.files[name]:
+                        raise ValueError("rescue_incomplete")
+                    verified.add(name)
+        if verified != self.files.keys():
+            raise ValueError("rescue_incomplete")
+
+
+class RescueVault:
+    """Read registered snapshots without opening, recreating or repairing a lost checkout."""
+
+    def __init__(self, data: Path, root_key: str, root_device: str, root_number: str):
+        try:
+            self.data = Path(data)
+            self._data_identity = trusted_directory(self.data)
+            self._original = Path(root_key)
+            self._folder = (int(root_device), int(root_number))
+            self._expected = _folder_binding(root_key, self._folder)
+            self._root_lock = _shared_lock(self._folder)
+        except (ValueError, TypeError, OSError):
+            raise ValueError("rescue_unavailable") from None
+
+    @contextmanager
+    def _read(self) -> Iterator[sqlite3.Connection]:
+        try:
+            with self._root_lock:
+                if trusted_directory(self.data) != self._data_identity:
+                    raise ValueError("rescue_unavailable")
+                with _archive_uri(self.data / "vault.sqlite3") as uri:
+                    db = sqlite3.connect(uri, uri=True, timeout=5)
+                    try:
+                        db.execute("PRAGMA query_only=ON")
+                        db.execute("PRAGMA trusted_schema=OFF")
+                        db.execute("PRAGMA temp_store=MEMORY")
+                        db.execute("BEGIN")
+                        if (db.execute("PRAGMA user_version").fetchone()[0] != 1
+                                or _metadata(db, "binding") != self._expected):
+                            raise ValueError("rescue_unavailable")
+                        yield db
+                    finally:
+                        db.close()
+        except OSError as exc:
+            if exc.errno == errno.ENOSPC:
+                raise
+            raise ValueError("rescue_unavailable") from None
+        except (sqlite3.Error, KeyError, TypeError, RecursionError, IndexError):
+            raise ValueError("rescue_unavailable") from None
+        except ValueError as exc:
+            if str(exc) in {"rescue_stale", "rescue_empty", "rescue_destination", "rescue_incomplete"}:
+                raise
+            raise ValueError("rescue_unavailable") from None
+
+    def history(self, limit: int = 100, offset: int = 0) -> list[dict]:
+        with self._read() as db:
+            return _history(db, limit, offset)
+
+    def manifest(self, snapshot_id: str) -> dict[str, str]:
+        with self._read() as db:
+            return _RescuePlan.load(db, snapshot_id, verify=False).files
+
+    def _destination(self, parent: Path, plan: _RescuePlan, nonce: str):
+        if not plan.files:
+            raise ValueError("rescue_empty")
+        try:
+            parent = Path(parent)
+            owner = trusted_directory(parent)
+            check_project_root(parent)
+            output = parent / ("Recovered-" + plan.summary["snapshot"][:10] + "-" + nonce[:10])
+            if (is_sensitive_path(str(parent / "scope.txt"))
+                    or any(output.is_relative_to(p) or p.is_relative_to(output)
+                           for p in (self.data, self._original))
+                    or any(directory_identity(p) == self._folder for p in (parent, *parent.parents))
+                    or os.path.lexists(output) or os.path.lexists(output.with_name(output.name + ".incomplete"))):
+                raise ValueError("rescue_destination")
+        except (OSError, ValueError, TypeError):
+            raise ValueError("rescue_destination") from None
+        # Include directory entries and every file digest, not just the visible sample.
+        proof = nonce + digest(_pack([self._expected, nonce, str(output), owner, plan.summary,
+                                     plan.files, plan.directories]).encode())
+        return output, owner, proof
+
+    @staticmethod
+    def _space(parent: Path, plan: _RescuePlan) -> None:
+        available_space(parent, plan.summary["bytes"] + 4096 * (1 + len(plan.files) + len(plan.directories)))
+
+    def preview(self, snapshot_id: str, parent: Path) -> dict:
+        with self._read() as db:
+            plan = _RescuePlan.load(db, snapshot_id, verify=True)
+            output, _, proof = self._destination(parent, plan, uuid.uuid4().hex)
+            self._space(output.parent, plan)
+            return dict(plan.summary, destination=str(output), proof=proof)
+
+    def save_as(self, snapshot_id: str, parent: Path, proof: str) -> dict:
+        """Require a reviewed plan and a new exclusive child of the selected directory."""
+        if not isinstance(proof, str) or not re.fullmatch("[a-f0-9]{96}", proof):
+            raise ValueError("rescue_stale")
+        # Close the read transaction and perform its last consistency check
+        # before publishing the fresh directory under the reviewed name.
+        with ExitStack() as publish:
+            with self._read() as db:
+                plan = _RescuePlan.load(db, snapshot_id, verify=True)
+                output, owner, reviewed = self._destination(parent, plan, proof[:32])
+                if proof != reviewed:
+                    raise ValueError("rescue_stale")
+                self._space(output.parent, plan)
+                staging = publish.enter_context(new_project(output, owner))
+                plan.materialize(db, staging)
+        return dict(plan.summary, destination=str(output))

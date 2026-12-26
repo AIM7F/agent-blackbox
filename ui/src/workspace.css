@@ -218,3 +218,12 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #11785a; outlin
   button:active:not(:disabled) { transform: none; }
 }
 
+.rescue-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 15px; }
+.rescue-choice .hint { flex: 1 1 215px; }
+.rescue-choice + .alert { margin-top: 10px; }
+.rescue-destination textarea { min-height: 66px; font: 13px/1.55 var(--mono); overflow-wrap: anywhere; user-select: text; }
+.rescue-summary { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rescue-paths { max-height: 150px; }
+.rescue-paths li { display: block; }
+.rescue-paths + .hint { margin-top: 8px; }
+

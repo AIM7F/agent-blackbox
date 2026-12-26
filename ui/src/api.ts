@@ -20,6 +20,10 @@ export type Change = {
   path: string; kind: 'added' | 'modified' | 'deleted'; before: string|null; after: string|null
   conflict?: boolean; source?: string
 }
+export type RescuePreview = {
+  snapshot: string; files: number; bytes: number; directories: number; skipped: number
+  paths: string[]; paths_omitted: number; destination: string; proof: string
+}
 export type Preview = {before: string | null; after: string | null; binary?: boolean; truncated?: boolean; before_hash?: string | null; after_hash?: string | null}
 export type RecordedEvent = { id: string; at: string; kind: string; text: string; source: string }
 export type Task = {
@@ -39,7 +43,7 @@ export type Run = {
 export type RunPage = { items: Run[]; total: number; busy_id: string|null; busy_offset: number|null }
 export type Packet = { markdown: string; json: string; packet: Record<string, unknown> }
 export type State = {
-  portable: boolean; storage_warning: string | null
+  portable: boolean; storage_warning: string | null; agy_guard: boolean
   projects: Project[]; agents: Agent[]; profiles: Profile[]; language: Language
   tray: boolean; autostart: boolean; interrupted: boolean; version: string; data_dir: string; blocked_agents: AgentId[]
 }
@@ -74,8 +78,12 @@ export const api = {
   edit: (project: string, fields: ProjectEdit) => call<Project>('edit',{project,fields}),
   archive: (project: string) => call<void>('archive',{project,confirmed:true}),
   unarchive: (project: string) => call<Project>('unarchive',{project}),
-  history: (project: string, limit = 200, offset = 0) => call<Snapshot[]>('history',{project,limit,offset}),
-  files: (project: string, snapshot: string) => call<string[]>('files',{project,snapshot}),
+  history: (project: string, limit = 200, offset = 0) => call<Snapshot[]>('history',{project,limit,offset,saved:true}),
+  files: (project: string, snapshot: string) => call<string[]>('files',{project,snapshot,saved:true}),
+  rescuePreview: (project: string, snapshot: string) => call<RescuePreview|null>('rescue_preview',{project,snapshot}),
+  rescueSave: (project: string, snapshot: string, proof: string) =>
+    call<RescuePreview>('rescue_save',{project,snapshot,proof,confirmed:true}),
+  cancelRescue: () => call<void>('forget_selection',{purpose:'rescue'}),
   diff: (project: string, snapshot: string) => call<Change[]>('diff',{project,snapshot}),
   preview: (project: string, snapshot: string, path: string) => call<Preview>('preview',{project,snapshot,path}),
   restore: (project: string, snapshot: string, changes: Change[]) => call<Result>('restore',{project,snapshot,...selection(changes)}),

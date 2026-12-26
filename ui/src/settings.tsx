@@ -137,6 +137,10 @@ function Agents() {
         </p>
         {agent.id === 'antigravity' && <p className="hint">{t('与 Gemini CLI 分开安装和授权。支持协作与交接，暂不支持原会话或独立账号环境。',
           'Installed and authorized separately from Gemini CLI. Supports collaboration and handoff. Native sessions and separate profiles are unavailable.')}</p>}
+        {agent.id === 'antigravity' && state.agy_guard && <p className="hint" data-testid="agy-guard">
+          {t('启动前核对指定代理出口。核对失败时不会启动。此检查仅在启动时进行。',
+            'A required proxy check runs before each launch. If verification fails, this agent stays stopped. The check is not continuous.')}
+        </p>}
       </div>
       <Badge tone={agent.available && !state.blocked_agents.includes(agent.id) ? 'good' : 'plain'}>
         {agent.available ? (state.blocked_agents.includes(agent.id) ? t('启动关闭', 'Launch disabled') : t('允许启动', 'Launch allowed')) : t('未检测到', 'Not detected')}

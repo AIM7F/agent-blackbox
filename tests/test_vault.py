@@ -16,7 +16,7 @@ import unittest
 from unittest.mock import patch
 import zlib
 
-from blackbox.vault import Vault, _SPACE_FLOOR, _SPACE_MARGIN, validate_path
+from blackbox.vault import RescueVault, Vault, _SPACE_FLOOR, _SPACE_MARGIN, validate_path
 from blackbox.vault_io import ProjectFiles
 from blackbox.vault_paths import MAX_FILE_BYTES, TEMP_PREFIX
 
@@ -50,6 +50,214 @@ class ProjectTest(unittest.TestCase):
         changes = self.vault.diff(snap["id"])
         expected = {d["path"]: d["before"] for d in changes if select is None or d["path"] in select}
         return self.vault.restore(snap["id"], list(expected), expected)
+
+    def rescue(self):
+        info = self.root.stat()
+        return RescueVault(self.store, os.path.normcase(str(self.root)), str(info.st_dev), str(info.st_ino))
+
+    def test_case_rename_cannot_be_selected_as_a_deletion(self):
+        original = self.write("ReadMe.txt", b"same notes")
+        snapshot = self.vault.capture()
+        renamed = original.rename(self.root / "readme.txt")
+        with patch.object(ProjectFiles, "write", side_effect=AssertionError("unexpected write")):
+            with self.assertRaisesRegex(ValueError, "snapshot_alias"):
+                self.vault.diff(snapshot["id"])
+            with self.assertRaisesRegex(ValueError, "snapshot_alias"):
+                self.vault.preview(snapshot["id"], renamed.name)
+            with self.assertRaisesRegex(ValueError, "snapshot_alias"):
+                self.vault.restore(snapshot["id"], [renamed.name], {renamed.name: sha(b"same notes")})
+        self.assertEqual(renamed.read_bytes(), b"same notes")
+        self.assertEqual(self.vault.history(), [snapshot])
+
+    def test_directory_and_unicode_aliases_do_not_erase_a_subtree(self):
+        old = self.write("caf\u00e9/src.py", b"old")
+        snapshot = self.vault.capture()
+        moved = old.parent.rename(self.root / "cafe\u0301")
+        new = moved / "work.py"
+        new.write_bytes(b"new")
+        current_name = new.relative_to(self.root).as_posix()
+        with self.assertRaisesRegex(ValueError, "snapshot_alias"):
+            self.vault.diff(snapshot["id"])
+        with self.assertRaisesRegex(ValueError, "snapshot_alias"):
+            self.vault.restore(snapshot["id"], [current_name], {current_name: sha(b"new")})
+        self.assertEqual(new.read_bytes(), b"new")
+
+    def test_rescue_after_moving_original_preserves_every_eligible_byte(self):
+        body = "Saved notes.\r\n".encode("utf-16")
+        self.write("src/info.md", body)
+        self.write(".env", b"omitted")
+        for index in range(41):
+            self.write(f"notes/{index}.txt", b"")
+        (self.root / "empty").mkdir()
+        snapshot = self.vault.capture()
+        history = self.rescue()
+        expected = self.vault.manifest(snapshot["id"])
+        prior = (self.store / "vault.sqlite3").read_bytes()
+        moved = self.root.rename(self.base / "moved")
+        with self.assertRaises(FileNotFoundError):
+            self.vault.history()
+        self.assertEqual(history.history(1), [snapshot])
+        self.assertEqual(history.history(1, offset=1), [])
+        self.assertEqual(history.manifest(snapshot["id"]), expected)
+        parent = self.base / "new home"
+        parent.mkdir()
+        preview = history.preview(snapshot["id"], parent)
+        self.assertEqual(list(parent.iterdir()), [])
+        self.assertEqual(preview["files"], 42)
+        self.assertEqual(preview["bytes"], len(body))
+        self.assertEqual(preview["skipped"], 1)
+        self.assertEqual(len(preview["paths"]), 40)
+        self.assertEqual(preview["paths_omitted"], 2)
+        receipt = history.save_as(snapshot["id"], parent, preview.pop("proof"))
+        self.assertEqual(receipt, preview)
+        output = Path(receipt["destination"])
+        self.assertEqual(output.parent, parent)
+        self.assertTrue((output / "empty").is_dir())
+        self.assertEqual({p.relative_to(output).as_posix(): sha(p.read_bytes())
+                          for p in output.rglob("*") if p.is_file()}, expected)
+        self.assertFalse(self.root.exists())
+        self.assertEqual((moved / "src/info.md").read_bytes(), body)
+        self.assertEqual((self.store / "vault.sqlite3").read_bytes(), prior)
+        self.assertEqual(list(parent.iterdir()), [output])
+
+    def test_rescue_does_not_overwrite_occupied_destination_or_follow_relocated_project(self):
+        self.write("source.py", b"print(1)")
+        first = self.vault.capture()
+        second = self.vault.capture(force=True)
+        history = self.rescue()
+        parent = self.base / "chosen"
+        parent.mkdir()
+        preview = history.preview(first["id"], parent)
+        proof = preview["proof"]
+        with self.assertRaisesRegex(ValueError, "rescue_stale"):
+            history.save_as(second["id"], parent, proof)
+        with self.assertRaisesRegex(ValueError, "rescue_stale"):
+            history.save_as(first["id"], self.base, proof)
+        with self.assertRaisesRegex(ValueError, "rescue_stale"):
+            history.save_as(first["id"], parent, "")
+        self.assertEqual(list(parent.iterdir()), [])
+        moved = self.root.rename(self.base / "relocated")
+        for forbidden in (moved, self.root, self.store, self.base / ".."):
+            with self.assertRaisesRegex(ValueError, "rescue_destination"):
+                history.preview(first["id"], forbidden)
+        occupied = Path(preview["destination"])
+        occupied.mkdir()
+        marker = occupied / "local.txt"
+        marker.write_bytes(b"untouched")
+        with self.assertRaisesRegex(ValueError, "rescue_destination"):
+            history.save_as(first["id"], parent, proof)
+        self.assertEqual(list(occupied.iterdir()), [marker])
+        self.assertEqual(marker.read_bytes(), b"untouched")
+
+    def test_rescue_checks_binding_and_all_blocks_before_creating_output(self):
+        self.write("first.py", b"first")
+        self.write("last.py", b"last")
+        snap = self.vault.capture()
+        wrong = RescueVault(self.store, os.path.normcase(str(self.root)), "0", "0")
+        with self.assertRaisesRegex(ValueError, "rescue_unavailable"):
+            wrong.history()
+        target = self.base / "new"
+        target.mkdir()
+        history = self.rescue()
+        preview = history.preview(snap["id"], target)
+        with patch("blackbox.vault._content", side_effect=[b"first", ValueError("invalid")]):
+            with self.assertRaisesRegex(ValueError, "rescue_unavailable"):
+                history.save_as(snap["id"], target, preview["proof"])
+        with patch("blackbox.vault.shutil.disk_usage", return_value=SimpleNamespace(free=0)):
+            with self.assertRaises(OSError) as caught:
+                history.save_as(snap["id"], target, preview["proof"])
+            self.assertEqual(caught.exception.errno, errno.ENOSPC)
+        self.assertEqual(list(target.iterdir()), [])
+
+    def test_rescue_reads_latest_committed_wal_and_never_checkpoints_source(self):
+        history = self.rescue()
+        target = self.base / "restore"
+        target.mkdir()
+
+        def fingerprint():
+            return {p.name: sha(p.read_bytes()) for p in self.store.glob("vault.sqlite3*")}
+
+        with self.vault._open(write=True) as db:
+            self.write("active.py", b"value = 1")
+            with db:
+                snapshot = self.vault._capture(db, "manual", True)
+            original = fingerprint()
+            self.assertGreater((self.store / "vault.sqlite3-wal").stat().st_size, 0)
+            self.assertEqual(history.history(1), [snapshot])
+            preview = history.preview(snapshot["id"], target)
+            receipt = history.save_as(snapshot["id"], target, preview["proof"])
+            self.assertEqual((Path(receipt["destination"]) / "active.py").read_bytes(), b"value = 1")
+            self.assertEqual(fingerprint(), original)
+            self.assertEqual(list(self.base.glob(".vault-read-*")), [])
+
+    def test_rescue_waits_for_background_capture_and_can_publish_while_active(self):
+        history = self.rescue()
+        self.write("example.py", b"old")
+        self.vault.capture()
+        parent = self.base / "new"
+        parent.mkdir()
+        self.write("example.py", b"current work")
+        started = threading.Event()
+
+        def prepare(key):
+            started.set()
+            return history.preview(key, parent)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with self.vault._open(write=True) as db:
+                with db:
+                    current = self.vault._capture(db, "auto", False)
+                    pending = pool.submit(prepare, current["id"])
+                    self.assertTrue(started.wait(5))
+                    self.assertFalse(pending.done())
+            plan = pending.result(timeout=10)
+        # A newer, unrelated checkpoint does not invalidate the reviewed snapshot.
+        self.write("extra.py", b"later work")
+        self.vault.capture()
+        receipt = history.save_as(current["id"], parent, plan["proof"])
+        output = Path(receipt["destination"])
+        self.assertEqual((output / "example.py").read_bytes(), b"current work")
+        self.assertFalse((output / "extra.py").exists())
+        self.assertEqual((self.root / "extra.py").read_bytes(), b"later work")
+
+    def test_rescue_empty_archive_and_changed_parent_are_refused(self):
+        history = self.rescue()
+        self.write("photo.jpg", b"image fixture")
+        snap = self.vault.capture()
+        parent = self.base / "new"
+        parent.mkdir()
+        with self.assertRaisesRegex(ValueError, "rescue_empty"):
+            history.preview(snap["id"], parent)
+        self.write("src/entry.txt", b"data")
+        latest = self.vault.capture()
+        checked = history.preview(latest["id"], parent)
+        previous = parent.rename(self.base / "previous")
+        parent.mkdir()
+        with self.assertRaisesRegex(ValueError, "rescue_stale"):
+            history.save_as(latest["id"], parent, checked["proof"])
+        self.assertEqual(list(previous.iterdir()), [])
+        self.assertEqual(list(parent.iterdir()), [])
+
+    def test_rescue_refuses_unreviewed_files_before_publication(self):
+        self.write("entry.txt", b"project")
+        snap = self.vault.capture()
+        parent = self.base / "new"
+        parent.mkdir()
+        history = self.rescue()
+        plan = history.preview(snap["id"], parent)
+        original = ProjectFiles.write
+
+        def include_other_note(files, *args):
+            original(files, *args)
+            (files.root / "other.txt").write_bytes(b"keep me")
+
+        with patch.object(ProjectFiles, "write", include_other_note):
+            with self.assertRaisesRegex(ValueError, "rescue_incomplete"):
+                history.save_as(snap["id"], parent, plan["proof"])
+        self.assertFalse(Path(plan["destination"]).exists())
+        staging = Path(plan["destination"] + ".incomplete")
+        self.assertEqual((staging / "other.txt").read_bytes(), b"keep me")
+        self.assertEqual((self.root / "entry.txt").read_bytes(), b"project")
 
     def test_incremental_history_and_sparse_storage(self):
         self.assertEqual(self.vault.history(), [])
@@ -469,6 +677,11 @@ class ProjectTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.vault.apply_changes({"src/example.py": b"new"}, {"src/example.py": None})
         self.assertEqual((external / "example.py").read_bytes(), b"other project")
+        self.write("ordinary.txt", b"in scope")
+        latest = self.vault.capture()
+        with self.assertRaisesRegex(ValueError, "rescue_destination"):
+            self.rescue().preview(latest["id"], link)
+        self.assertEqual(list(external.iterdir()), [external / "example.py"])
 
     def test_corrupt_target_refuses_restore_without_file_changes(self):
         path = self.write("one", b"expected")
@@ -479,6 +692,8 @@ class ProjectTest(unittest.TestCase):
             db.execute("UPDATE blocks SET compressed=?", (zlib.compress(b"corrupted"),))
         with self.assertRaises(ValueError):
             self.restore(first)
+        with self.assertRaisesRegex(ValueError, "rescue_unavailable"):
+            self.rescue().preview(first["id"], self.base)
         self.assertEqual(path.read_bytes(), b"current")
         self.assertEqual(len(self.vault.history()), 1)
 

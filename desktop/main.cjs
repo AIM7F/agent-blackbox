@@ -135,7 +135,7 @@ function handleState(value) {
   language = value.language
   trayEnabled = value.tray
   const projects = value.projects.filter(p => !p.archived)
-  const signature = JSON.stringify([language, trayEnabled, projects.map(p => [p.id, p.active, p.error, p.name])])
+  const signature = JSON.stringify([language, trayEnabled, projects.map(p => [p.id, p.active, p.error, p.name, p.latest?.files === 0])])
   if (menuSignature === signature) return value
   menuSignature = signature
   if (!trayEnabled) {
@@ -148,7 +148,7 @@ function handleState(value) {
     tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 20, height: 20 }))
     tray.on('click', showWindow)
   }
-  const active = projects.filter(p => p.active && !p.error).length
+  const active = projects.filter(p => p.active && !p.error && p.latest?.files !== 0).length
   tray.setToolTip('Agent Blackbox · ' + translate('保护中的工程 ', 'Projects protected ') + active)
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: translate('打开 Agent Blackbox', 'Open Agent Blackbox'), click: showWindow },
@@ -236,6 +236,22 @@ async function dispatch(method, params) {
       const location = await pick({ properties: ['openDirectory', 'createDirectory', 'dontAddToRecent'] })
       if (location) grant(purpose, location)
       return location
+    }
+    case 'rescue_preview': {
+      scopes.delete('rescue')
+      const parent = await pick({ properties: ['openDirectory', 'dontAddToRecent'],
+        title: translate('选择保存副本的位置', 'Choose a folder for the recovered copy') })
+      if (!parent) return null
+      const {project, snapshot} = params
+      const result = await bridge.request(method, {project, snapshot, parent})
+      if (typeof result?.proof !== 'string' || !result.proof || result.snapshot !== snapshot) invalid()
+      grant('rescue', result.proof, project)
+      return result
+    }
+    case 'rescue_save': {
+      const {project, snapshot, proof, confirmed} = params
+      claim('rescue', proof, project)
+      return bridge.request(method, {project, snapshot, proof, confirmed})
     }
     case 'choose_session': {
       scopes.delete('session')

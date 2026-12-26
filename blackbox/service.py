@@ -7,10 +7,10 @@ import shutil
 import time
 
 from . import __version__, adapters, continuity
-from .connections import launch_config, requires_proxy
+from .connections import configured_fields, launch_config, requires_proxy, library_route
 from .privacy import contains_secret, is_sensitive_path
-from .projects import AGENTS, Projects, checked_text
-from .storage import Registry, local_folder
+from .projects import AGENTS, Projects, checked_text, config_directory
+from .storage import Registry, local_folder, overlaps
 from .messages import message
 from .vault_paths import read_regular
 
@@ -57,15 +57,25 @@ class Service:
         self.projects = Projects(self.data, self.db)
         self.schedulers = {}
         self.comparisons = OrderedDict()
+        self.rescue = None
         self.agent_cache = []
         self.next_detection = 0.0
         self.language = self.db.setting("language", "zh")
         self.blocked = set(self.db.setting("blocked_agents", ["claude", "antigravity"]))
         if not self.db.setting("agy_consent_set", False):
             self.blocked.add("antigravity")
-        if requires_proxy():
-            self.db.set_values(agy_requires_proxy=True)
+        self.route = library_route(self.data)
+        if self.route is not None or requires_proxy():
+            flags = {"agy_requires_proxy": True}
+            if self.route is not None:
+                flags["agy_requires_file"] = True
+            for field in ({"model", "upstream"} if self.route else configured_fields()):
+                flags["agy_requires_" + field] = True
+            self.db.set_values(**flags)
         self.require_proxy = bool(self.db.setting("agy_requires_proxy", False))
+        self.require_file = bool(self.db.setting("agy_requires_file", False))
+        self.required_fields = {name for name in ("model", "upstream") if
+                                self.db.setting("agy_requires_" + name, False)}
         self._closed = False
 
     def close(self, *, clean=True):
@@ -91,6 +101,7 @@ class Service:
             self.next_detection = time.monotonic() + 30
         return {
             "portable": False, "storage_warning": warning,
+            "agy_guard": self.require_proxy,
             "projects": [self.projects.public(p, self.language) for p in self.db.projects()],
             "profiles": self.projects.profiles(), "agents": self.agent_cache, "language": self.language,
             "blocked_agents": sorted(self.blocked), "version": __version__, "data_dir": str(self.data),
@@ -136,8 +147,15 @@ class Service:
                     and self.projects.root(row) == root)
 
     def _launch_config(self, agent: str, label: str) -> dict:
-        if agent == "antigravity" and self.require_proxy and not requires_proxy():
-            raise ValueError("route_unavailable")
+        if agent == "antigravity":
+            # Never silently fall back to the ambient environment if the
+            # private file was removed, unreadable, edited or contradicted.
+            if self.route != library_route(self.data) or (self.require_file and not self.route):
+                raise ValueError("route_unavailable")
+            if self.require_proxy and not self.route and (
+                    not requires_proxy() or not self.required_fields.issubset(configured_fields())):
+                raise ValueError("route_unavailable")
+            return launch_config(agent, label, policy=self.route)
         return launch_config(agent, label)
 
     def _record_activity(self, key, event):
@@ -319,6 +337,52 @@ class Service:
             row = self.db.project(key)
             return self._project_action(row, method, params)
 
+    def _archive_reader(self, row):
+        from .vault import RescueVault
+        return RescueVault(self.projects.project_dir(row["id"]) / "history",
+                           row["root_key"], row["root_device"], row["root_number"])
+
+    def _history_source(self, row, params):
+        # The desktop viewer never opens the checkout or replays its pending
+        # transactions. Comparisons and in-place edits still require the root.
+        if params.get("saved") is True:
+            return self._archive_reader(row)
+        return self.projects.vault(row)
+
+    def _check_rescue_folder(self, parent, destination):
+        # The chosen parent can be the user's projects folder. Never put the
+        # actual new directory inside a project, profile or the app library.
+        if destination.parent != parent or not destination.is_absolute():
+            raise ValueError("rescue_destination")
+        reserved = [self.data, *(Path(item["root"]) for item in self.db.rows("SELECT root FROM projects"))]
+        reserved.extend(config_directory(p["id"], p["profile"]) for p in self.projects.profiles())
+        if any(overlaps(destination, folder) for folder in reserved):
+            raise ValueError("rescue_destination")
+
+    def _rescue(self, row, method, params):
+        current, self.rescue = self.rescue, None
+        key = row["id"]
+        version = params.get("snapshot")
+        if not isinstance(version, str) or not version or len(version) > 128:
+            raise ValueError("rescue_unavailable")
+        if method == "rescue_preview":
+            parent = local_folder(params.get("parent"), project=True)
+            result = self._archive_reader(row).preview(version, parent)
+            target = Path(result["destination"])
+            self._check_rescue_folder(parent, target)
+            self.rescue = (key, version, result["proof"], parent, target, time.monotonic() + 600)
+            return result
+        confirm(params)
+        if (not current or current[:3] != (key, version, params.get("proof"))
+                or time.monotonic() >= current[5]):
+            raise ValueError("rescue_stale")
+        # The service retrieves the grant's parent itself. No save request
+        # may redirect this operation to a different directory.
+        parent = local_folder(str(current[3]), project=True)
+        self._check_rescue_folder(parent, current[4])
+        result = self._archive_reader(row).save_as(version, parent, current[2])
+        return {**result, "proof": ""}
+
     def _project_action(self, row, method, params):
         key = row["id"]
         if row["agent"] == "antigravity" and method in {"session_directory", "link_session", "resume_session"}:
@@ -330,6 +394,16 @@ class Service:
                 raise ValueError("active_run")
             self.projects.deactivate(key, archive=method == "archive")
             return self._public(key)
+        if method == "unarchive" and row["archived"]:
+            try:
+                self.projects.root(row)
+                self.projects.profile(row, preview=True)
+            except (OSError, ValueError) as exc:
+                # Keep the record visible for independent recovery without
+                # starting an observer on an unknown folder or account.
+                problem = "root_changed" if str(exc) == "root_changed" else "profile_changed"
+                self.db.execute("UPDATE projects SET archived=0,active=0,error=? WHERE id=?", (problem, key))
+                return self._public(key)
         if method in {"resume", "unarchive"}:
             self.projects.activate(key)
             return self._public(key)
@@ -368,9 +442,11 @@ class Service:
         if method == "capture":
             return self.projects.capture(row, "manual", force=True)
         if method == "history":
-            return self.projects.vault(row).history(limit(params), offset=offset(params))
+            return self._history_source(row, params).history(limit(params), offset=offset(params))
         if method == "files":
-            return sorted(self.projects.vault(row).manifest(params["snapshot"]))
+            return sorted(self._history_source(row, params).manifest(params["snapshot"]))
+        if method in {"rescue_preview", "rescue_save"}:
+            return self._rescue(row, method, params)
         if method == "diff":
             changes = self.projects.vault(row).diff(params["snapshot"])
             comparison = (key, params["snapshot"])

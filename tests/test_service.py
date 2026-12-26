@@ -68,6 +68,67 @@ class ControllerTests(unittest.TestCase):
     def protect(self, agent="codex", **options):
         return self.call("protect", root=str(self.root), agent=agent, **options)
 
+    def test_saved_version_recovered_to_a_new_folder_even_if_original_was_replaced(self):
+        (self.root / ".env").write_bytes(b"SAMPLE=never_copy\n")
+        source = self.protect()
+        args = {"project": source["id"], "snapshot": source["latest"]["id"]}
+        parent = self.base / "recovery"
+        parent.mkdir()
+        self.call("pause", project=source["id"])
+        self.root.rename(self.base / "moved")
+        self.root.mkdir()
+        self.file.write_bytes(b"OTHER_PROJECT = 3\n")
+        self.rejected("root_changed", "history", **args)
+        self.assertEqual(self.call("history", saved=True, **args)[0]["id"], args["snapshot"])
+        self.assertEqual(self.call("files", saved=True, **args), ["calc.py"])
+        self.rejected("root_changed", "diff", **args)
+        plan = self.call("rescue_preview", parent=str(parent), **args)
+        self.assertEqual(plan["files"], 1)
+        self.assertEqual(plan["paths"], ["calc.py"])
+        target = Path(plan["destination"])
+        self.assertEqual(target.parent, parent)
+        self.assertFalse(target.exists())
+        result = self.call("rescue_save", confirmed=True, proof=plan["proof"], **args)
+        self.assertEqual(result["destination"], str(target))
+        self.assertEqual(result["proof"], "")
+        self.assertEqual([p.name for p in target.iterdir()], ["calc.py"])
+        self.assertEqual((target / "calc.py").read_bytes(), b"VALUE = 1\n")
+        self.assertEqual(self.file.read_bytes(), b"OTHER_PROJECT = 3\n")
+        self.rejected("rescue_stale", "rescue_save", confirmed=True, proof=plan["proof"], **args)
+
+    def test_unarchive_missing_project_exposes_only_saved_versions_until_explicit_resume(self):
+        saved = self.protect()
+        key = saved["id"]
+        self.call("archive", project=key, confirmed=True)
+        self.root.rename(self.base / "moved_after_archive")
+        result = self.call("unarchive", project=key)
+        self.assertFalse(result["archived"])
+        self.assertFalse(result["active"])
+        self.assertTrue(result["error"])
+        self.assertEqual(self.call("history", project=key, saved=True)[0]["id"], saved["latest"]["id"])
+        self.rejected("root_changed", "resume", project=key)
+        self.assertFalse(self.root.exists())
+
+    def test_save_copy_proof_is_single_use_expires_and_cannot_change_project(self):
+        first = self.protect()
+        second = self.protect("gemini")
+        parent = self.base / "output"
+        parent.mkdir()
+        args = {"project": first["id"], "snapshot": first["latest"]["id"]}
+        for other in (self.root, self.homes["codex"], self.data):
+            self.rejected("rescue_destination", "rescue_preview", parent=str(other), **args)
+        for cause, override in (("confirmation", {"confirmed": False}), ("rescue_stale", {"proof": "bogus"}),
+                                ("rescue_stale", {"project": second["id"]}), ("rescue_stale", {"snapshot": "different"})):
+            plan = self.call("rescue_preview", parent=str(parent), **args)
+            op = {**args, "confirmed": True, "proof": plan["proof"]}
+            self.rejected(cause, "rescue_save", **{**op, **override})
+            self.rejected("rescue_stale", "rescue_save", **op)
+        plan = self.call("rescue_preview", parent=str(parent), **args)
+        self.app.rescue = (*self.app.rescue[:-1], -1)
+        self.rejected("rescue_stale", "rescue_save", proof=plan["proof"], confirmed=True, **args)
+        self.assertEqual(list(parent.iterdir()), [])
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 1\n")
+
     def transcript(self, *, home=None, root=None, partial=False):
         sid = str(uuid4())
         if home is not None:

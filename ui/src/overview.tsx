@@ -65,12 +65,15 @@ export function Overview({ initialRun }: { initialRun?: string }) {
   const save = () => op.run(async () => {
     const saved = await api.capture(project.id)
     await refresh()
-    notify(saved ? t('已保存新版本。', 'Version saved.') : t('没有需要保存的新变化。', 'No new changes to save.'))
+    notify(saved?.files === 0 ? t('版本中没有可恢复的文件。', 'This version contains no recoverable files.')
+      : saved ? t('已保存新版本。', 'Version saved.') : t('没有需要保存的新变化。', 'No new changes to save.'))
   })
   const profile = projectProfile(project)
   const localOnly = !project.profile && !project.session_linked && !state.agents.some(agent => agent.available)
+  const empty = project.latest?.files === 0
   const status = project.error
     ? <Badge tone="bad">{t('需要检查', 'Needs attention')}</Badge>
+    : project.active && empty ? <Badge tone="warn">{t('未保存文件', 'No files saved')}</Badge>
     : project.active ? (project.last_saved
       ? <Badge tone="good">{t('保护中', 'Protected')}</Badge>
       : <Badge tone="working">{t('正在首次保存', 'Saving first version')}</Badge>)
@@ -104,6 +107,11 @@ export function Overview({ initialRun }: { initialRun?: string }) {
       </div>
       {op.error && <Alert tone="bad">{op.error}</Alert>}
       {project.error && <Alert tone="bad">{project.error}</Alert>}
+      {empty && <Alert><span data-testid="empty-coverage">{project.latest?.skipped
+        ? t('最新版本没有可恢复的文件。媒体、大文件或被排除的文件请另外备份。',
+          'The latest version has no recoverable files. Back up media, large files and excluded items separately.')
+        : t('最新版本还没有文件。请在所选文件夹中保存源代码。',
+          'There are no files in the latest version. Save a source file in the chosen folder.')}</span></Alert>}
       {!project.active && <Alert>{t('暂停期间不会自动保存。协作任务请单独暂停。', 'Automatic saves are paused. Pause collaboration runs separately.')}</Alert>}
       <div className="project-detail">
         <div className="project-fact">

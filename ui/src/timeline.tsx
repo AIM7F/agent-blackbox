@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
-import { Camera, ChevronLeft, ChevronRight, Clock3, FileCode2, Files, GitBranch, GitCompare, ListChecks, NotebookPen, Plus, Search } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Camera, ChevronLeft, ChevronRight, Clock3, FileCode2, Files, FolderPlus, GitBranch, GitCompare, ListChecks, NotebookPen, Plus, Search } from 'lucide-react'
 import { api } from './api'
-import type { RecordedEvent, Snapshot } from './api'
+import type { RecordedEvent, RescuePreview, Snapshot } from './api'
 import { readableError, useApp, useOperation, useProject } from './app-context'
 import { useLanguage } from './locale'
 import { Alert, Empty, Modal, Select, Spinner } from './shared'
@@ -98,6 +98,104 @@ function FileBrowser({ source, onClose }: { source: Comparison; onClose: () => v
   </Modal>
 }
 
+function RescueCopy({ item }: { item: Snapshot }) {
+  const project = useProject()
+  const { t, time, number } = useLanguage()
+  const op = useOperation()
+  const [view, setView] = useState<{ data: RescuePreview, saved: boolean }>()
+  const mounted = useRef(false)
+  const pending = useRef(false)
+  function forget() {
+    if (!pending.current) return
+    pending.current = false
+    void api.cancelRescue().catch(() => {})
+  }
+  // A chooser can outlive its initiating snapshot. Never reuse its grant
+  // after navigation, cancellation or an unsuccessful confirmation.
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false; forget() }
+  }, [])
+  const close = () => { forget(); op.clear(); setView(undefined) }
+  const choose = () => op.run(async () => {
+    const data = await api.rescuePreview(project.id, item.id)
+    if (!data) return
+    pending.current = true
+    if (!mounted.current) { forget(); return }
+    if (data.snapshot !== item.id || !data.proof || !data.destination) {
+      forget()
+      throw new Error(t('无法确认保存位置，请重新选择。', 'The destination could not be verified. Choose a folder again.'))
+    }
+    setView({ data, saved: false })
+  })
+  const save = () => op.run(async () => {
+    if (!view || view.saved || !pending.current) return
+    try {
+      const data = await api.rescueSave(project.id, item.id, view.data.proof)
+      pending.current = false
+      setView({ data, saved: true })
+    } finally {
+      forget()
+    }
+  })
+  const data = view?.data
+  const action = t('另存为新工程副本', 'Save a new project copy')
+  return <div>
+    <div className="rescue-choice">
+      <button type="button" className="button compact" data-testid="rescue-copy" disabled={!item.files || op.busy}
+        aria-describedby="rescue-help" onClick={choose}>
+        {op.busy && !view ? <Spinner size={15} /> : <FolderPlus size={15} />}{action}
+      </button>
+      <p className="hint" id="rescue-help">{item.files
+        ? t('选择存放位置，仅复制此版本中受保护的文件。原目录已移走也能使用。',
+          'Choose where to copy the protected files from this version. The original folder can be missing.')
+        : t('此版本没有可复制的文件。', 'This version has no files to copy.')}</p>
+    </div>
+    {!view && op.error && <Alert tone="bad">{op.error}</Alert>}
+    {view && data && <Modal title={view.saved ? t('已保存工程副本', 'Project copy saved') : action}
+      onClose={close} busy={op.busy} footer={view.saved || op.error
+        ? <button type="button" className="button" data-testid="rescue-close" onClick={close}>{t('关闭', 'Close')}</button>
+        : <>
+          <button type="button" className="button" data-testid="rescue-cancel" disabled={op.busy} onClick={close}>{t('取消', 'Cancel')}</button>
+          <button type="button" className="button primary" data-testid="rescue-confirm" disabled={op.busy || !data.files} onClick={save}>
+            {op.busy && <Spinner size={15} />}{t('确认创建副本', 'Create copy')}
+          </button>
+        </>}>
+      <div className="break"><strong>{project.name}</strong> · {time(item.at)}</div>
+      {view.saved && <div role="status" data-testid="rescue-result">
+        <Alert tone="good">{t('副本已写入下方新目录。要继续保护副本，请在总览中添加该目录。',
+          'The copy was saved in the folder below. To protect this copy, add its folder in Overview.')}</Alert>
+      </div>}
+      <label className="field rescue-destination">
+        {t('新工程目录', 'New project folder')}
+        <textarea readOnly dir="ltr" rows={2} data-testid="rescue-destination" value={data.destination}
+          onFocus={event => event.currentTarget.select()} />
+      </label>
+      <p className="rescue-summary" data-testid="rescue-summary">
+        <span>{number(data.files)}{t(' 个文件', data.files === 1 ? ' file' : ' files')}</span>
+        <span>{number(data.directories)}{t(' 个目录', data.directories === 1 ? ' folder' : ' folders')}</span>
+        <span>{number(data.bytes)}{t(' 字节', data.bytes === 1 ? ' byte' : ' bytes')}</span>
+        <span>{t('已跳过 ', '')}{number(data.skipped)}{t(' 项', ' skipped')}</span>
+      </p>
+      {!view.saved && <>
+        <p className="hint">{t('只会在新目录写入受保护的文件。跳过的内容无法恢复，原工程保持不变。',
+          'Only protected files will be written to a new folder. Skipped items cannot be recovered. The original project stays unchanged.')}</p>
+        <div>
+          <h3>{t('将复制的文件', 'Files to copy')}</h3>
+          <ul className="paths rescue-paths" tabIndex={0} data-testid="rescue-paths">
+            {data.paths.map(file => <li key={file} dir="ltr">{file}</li>)}
+          </ul>
+          {data.paths_omitted > 0 && <p className="hint">{t(
+            '另有 ' + number(data.paths_omitted) + ' 条路径未展示，也会一并复制。',
+            data.paths_omitted === 1 ? 'One more path will be copied but is not shown.'
+              : number(data.paths_omitted) + ' more paths will be copied but are not shown.')}</p>}
+        </div>
+      </>}
+      {op.error && <Alert tone="bad">{op.error}</Alert>}
+    </Modal>}
+  </div>
+}
+
 function SnapshotDetail({ item, onApplied }: { item: Snapshot; onApplied: () => void }) {
   const { t, time, number } = useLanguage()
   const { reason, exclusion } = useEventLabels()
@@ -119,6 +217,7 @@ function SnapshotDetail({ item, onApplied }: { item: Snapshot; onApplied: () => 
       <div><strong>{number(item.changes)}</strong><span>{t('文件变化', item.changes === 1 ? 'Change' : 'Changes')}</span></div>
       <div><strong>{number(item.skipped)}</strong><span>{t('已跳过', 'Skipped')}</span></div>
     </div>
+    <RescueCopy item={item} />
     {item.skipped > 0 && <details className="skip-summary">
       <summary>{t('哪些内容没有记录？', 'What was skipped?')}</summary>
       {Object.entries(item.skipped_reasons ?? {}).map(([key, value]) =>
