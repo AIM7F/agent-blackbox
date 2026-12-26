@@ -1,0 +1,35 @@
+{
+  "format": "agent-blackbox.continuity",
+  "version": "1.0",
+  "project": {
+    "ref": "p-927b674cb8735295",
+    "name": "Orbit",
+    "agent": "codex",
+    "goal": "Handle empty input.",
+    "notes": null,
+    "constraints": "No network.",
+    "architecture": null,
+    "next_steps": null
+  },
+  "target": "claude",
+  "snapshot": null,
+  "recent_changes": [],
+  "events": [
+    {
+      "ref": "e-2b5f953a57819546",
+      "kind": "claim",
+      "at": "2026-01-01T12:00:00Z",
+      "text": "All tests passed.",
+      "source": "codex:12"
+    }
+  ],
+  "runs": [],
+  "coverage": {
+    "events_omitted": 0,
+    "runs_omitted": 0,
+    "snapshots_omitted": 0,
+    "fields_shortened": 0,
+    "redacted_values": 0
+  },
+  "extensions": {}
+}
