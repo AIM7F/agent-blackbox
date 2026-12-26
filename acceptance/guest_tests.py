@@ -35,8 +35,15 @@ MODULES = ("adapters", "connections", "continuity", "handoff_scope", "licenses",
            "project_boundaries",
            "jobs_evidence", "scheduler", "scheduler_finalization", "service", "session_binding",
            "vault", "vault_stress")
-# Imported by the offline policy tests. Never invoke their live entry points.
-LEAD_HELPERS = ("acceptance/live_codex.py", "acceptance/live_handoff.py", "acceptance/live_mixed.py")
+# Imported by offline checks. Never invoke CLI entry points or profile access.
+LEAD_HELPERS = ("acceptance/live_codex.py", "acceptance/live_handoff.py", "acceptance/live_mixed.py",
+                "acceptance/ordinary_user.py")
+# Opt-in, fixed Git for Windows 2.55.0.windows.5 x64. No config, credential
+# helpers, templates, shells or tools from the user's profile are ever copied.
+GIT_SOURCE = Path("C:/Program Files/Git/mingw64/bin")
+GIT_DIR = WORK / "tools"
+GIT_FILES = ("git.exe", "libiconv-2.dll", "libintl-8.dll", "libpcre2-8-0.dll", "zlib1.dll")
+GIT_MANIFEST = "0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd"
 FIXTURES = {
     *LEAD_HELPERS,
     "LICENSE", "NOTICE", "package.json", "package-lock.json", "tests/__init__.py",
@@ -132,7 +139,35 @@ def _indexed():
     return selected
 
 
-def stage_inputs(incoming: Path) -> dict[str, str]:
+def git_fixture_files(directory):
+    """Read five fixed NTFS program files and pin both their names and their bytes."""
+    require(directory in (GIT_SOURCE, GIT_DIR) and directory.resolve(strict=True) == directory)
+    for parent in (directory, *directory.parents):
+        info = parent.lstat()
+        require(stat.S_ISDIR(info.st_mode)
+                and not info.st_file_attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_OFFLINE))
+    if directory == GIT_DIR:
+        require({f.name for f in directory.iterdir()} == set(GIT_FILES))
+    files = {}
+    for name in GIT_FILES:
+        path = directory / name
+        before = path.lstat()
+        require(stat.S_ISREG(before.st_mode) and 0 < before.st_size <= 5 * MIB
+                and not before.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        # The system installation deliberately uses hard links. The guest's copies must not.
+        require(directory == GIT_SOURCE or before.st_nlink == 1)
+        require(not before.st_file_attributes & stat.FILE_ATTRIBUTE_OFFLINE)
+        with path.open("rb") as stream:
+            require(os.path.samestat(before, os.fstat(stream.fileno())))
+            data = stream.read(5 * MIB + 1)
+            require(len(data) == before.st_size and os.path.samestat(before, path.lstat()))
+        files[name] = data
+    rows = "".join(f"{n} {sha256(data).hexdigest()}\n" for n, data in sorted(files.items()))
+    require(sha256(rows.encode("ascii")).hexdigest() == GIT_MANIFEST)
+    return files
+
+
+def stage_inputs(incoming: Path, *, include_git=False) -> dict[str, str]:
     """Controller helper. Create exactly two previously absent files in its private input folder."""
     require(os.name == "nt" and incoming.is_absolute() and incoming.is_dir()
             and not incoming.drive.startswith("\\") and ".." not in incoming.parts)
@@ -147,6 +182,9 @@ def stage_inputs(incoming: Path) -> dict[str, str]:
         for name in sorted(FIXTURES):
             archive.writestr(name, selected[name])
         archive.writestr("backend.json", json.dumps(backend, sort_keys=True))
+        if include_git:
+            for name, data in git_fixture_files(GIT_SOURCE).items():
+                archive.writestr("tools/" + name, data)
     require(payload.tell() <= 8 * MIB)
     regular(HERE)
     with script.open("xb") as output:
@@ -154,7 +192,10 @@ def stage_inputs(incoming: Path) -> dict[str, str]:
     with bundle.open("xb") as output:
         output.write(payload.getbuffer())
     require(digest(script) == digest(HERE) and digest(bundle) == sha256(payload.getbuffer()).hexdigest())
-    return {p.name: digest(p) for p in (script, bundle)}
+    evidence = {p.name: digest(p) for p in (script, bundle)}
+    if include_git:
+        evidence["git_fixture"] = GIT_MANIFEST
+    return evidence
 
 
 def guest_identity():
@@ -176,6 +217,8 @@ def guest_identity():
     require(OUTPUT.parent.is_dir() and not OUTPUT.exists())
     meta = json.loads((INPUT / "build.json").read_text(encoding="utf-8-sig"))
     require(digest(HERE) == meta["guest_tests.py"] and digest(ROOT / "unit.zip") == meta["unit.zip"])
+    if "git_fixture" in meta:
+        require(account == "system" and meta["git_fixture"] == GIT_MANIFEST)
     return meta, ("SYSTEM" if account == "system" else "WDAGUtilityAccount"), nonce
 
 
@@ -196,7 +239,7 @@ def offline(account):
                           timeout=30, creationflags=subprocess.CREATE_NO_WINDOW).returncode == 0
 
 
-def prepare(runtime: Path):
+def prepare(runtime: Path, with_git=False):
     """Make a new guest-only fixture tree. The installed runtime remains entirely unchanged."""
     require(not WORK.exists() and shutil.disk_usage(ROOT).free > 1024 * MIB)
     require(runtime.resolve(strict=True) == runtime and runtime.drive.casefold() == "c:"
@@ -225,9 +268,17 @@ def prepare(runtime: Path):
             stream.write(data)
 
     with ZipFile(ROOT / "unit.zip") as archive:
-        require(set(archive.namelist()) == FIXTURES | {"backend.json"}
-                and len(archive.infolist()) == len(FIXTURES) + 1)
-        require(all(0 < i.file_size <= 2 * MIB and not i.compress_type for i in archive.infolist()))
+        binaries = {"tools/" + name for name in GIT_FILES} if with_git else set()
+        allowed = FIXTURES | {"backend.json"} | binaries
+        require(set(archive.namelist()) == allowed and len(archive.infolist()) == len(allowed))
+        require(all(0 < i.file_size <= (5 if i.filename in binaries else 2) * MIB
+                    and not i.compress_type for i in archive.infolist()))
+        if with_git:
+            GIT_DIR.mkdir(mode=0o700)
+            for name in GIT_FILES:
+                with (GIT_DIR / name).open("xb") as destination:
+                    destination.write(archive.read("tools/" + name))
+            git_fixture_files(GIT_DIR)
         for name in sorted(FIXTURES):
             save(name, archive.read(name))
         checked = json.loads(archive.read("backend.json"))
@@ -358,7 +409,7 @@ def portable_diagnostics():
     return values
 
 
-def run_tests():
+def run_tests(with_git=False):
     """Run the complete discovered suite and emit sanitized identifiers only."""
     import unittest
 
@@ -369,6 +420,16 @@ def run_tests():
     require(not any(shutil.which(n) for n in ("git", "codex", "claude", "gemini", "agy", "node")))
     sys.path.insert(0, str(SOURCE))
     permitted = {expected, SHELL, SHELL.parents[2] / "icacls.exe"}
+    git = None
+    original_path = os.environ["PATH"]
+    if with_git:
+        from acceptance.ordinary_user import GitEvidence, EXPECTED_GIT
+        git_fixture_files(GIT_DIR)
+        git = GitEvidence(GIT_DIR / "git.exe", WORK / "tmp")
+
+    def expose_git():
+        os.environ["PATH"] = str(GIT_DIR) + os.pathsep + original_path
+        require(Path(shutil.which("git") or "") == git.binary and Path(shutil.which("git.exe") or "") == git.binary)
 
     def restrict(event, args):
         if event in ("socket.connect", "socket.getaddrinfo", "socket.sendto", "socket.bind", "os.system"):
@@ -382,11 +443,21 @@ def run_tests():
             program, _, _ = command.partition(" ")
             if program.casefold() == "powershell.exe":
                 program = shutil.which("powershell.exe") or ""
-            require(program.casefold() in {str(p).casefold() for p in permitted})
+            if git and git.active and program.casefold() == str(git.binary).casefold():
+                require(override == str(git.binary))
+            else:
+                require(program.casefold() in {str(p).casefold() for p in permitted})
             require(override is None or override.casefold() == program.casefold())
 
     sys.addaudithook(restrict)
-    suite = unittest.defaultTestLoader.discover(str(SOURCE / "tests"), top_level_dir=str(SOURCE))
+    # Discovery needs to see Git for its availability decorator. Only the
+    # designated fixture can actually run it and only with the approved argv.
+    if git:
+        expose_git()
+    try:
+        suite = unittest.defaultTestLoader.discover(str(SOURCE / "tests"), top_level_dir=str(SOURCE))
+    finally:
+        os.environ["PATH"] = original_path
     permissions = portable_diagnostics()
     planned = suite.countTestCases()
     expected_count = sum(
@@ -418,6 +489,17 @@ def run_tests():
             super().startTest(test)
             name = test.__class__.__module__.split(".")[-1]
             modules[name] = modules.get(name, 0) + 1
+            if git and ident(test) == GIT_TEST:
+                expose_git()
+                git.active = True
+                subprocess.run = git.run
+
+        def stopTest(self, test):
+            if git and git.active:
+                git.active = False
+                subprocess.run = git.original
+                os.environ["PATH"] = original_path
+            super().stopTest(test)
 
         def addSuccess(self, test):
             self.successful += 1
@@ -439,14 +521,21 @@ def run_tests():
     started = time.monotonic()
     suite.run(result)
     complete = (planned == expected_count == result.testsRun and set(modules) == {"test_" + n for n in MODULES})
+    evidence = {}
+    if git:
+        git_fixture_files(GIT_DIR)
+        require(not git.active and subprocess.run == git.original and os.environ["PATH"] == original_path)
+        evidence["git_fixture"] = dict(manifest=GIT_MANIFEST, calls=dict(git.calls), modified=git.modified,
+                                       staged=git.staged, unchanged=True)
     passed = (complete and not errors and not failures and skipped in ([], [GIT_TEST])
+              and (not git or (not skipped and git.calls == EXPECTED_GIT and git.staged and git.modified))
               and result.successful + len(skipped) == planned and not result.unexpectedSuccesses
               and not result.expectedFailures)
     return dict(planned=planned, tests_run=result.testsRun, modules=modules, successful=result.successful,
                 failures=failures[:32], errors=errors[:32], skipped=skipped[:32],
                 failure_count=len(failures), error_count=len(errors), skip_count=len(skipped),
                 seconds=round(time.monotonic() - started, 3), complete=complete,
-                passed=passed, full_pass=bool(passed and not skipped), portable_diagnostics=permissions)
+                passed=passed, full_pass=bool(passed and not skipped), portable_diagnostics=permissions, **evidence)
 
 
 def diagnostic(exc):
@@ -462,10 +551,11 @@ def diagnostic(exc):
 def main():
     try:
         meta, account, nonce = guest_identity()
+        with_git = "git_fixture" in meta
         if sys.argv[1:] == ["--worker"]:
             require(Path(sys.executable) == INTERPRETER / "python.exe"
                     and digest(Path(sys.executable)) == meta["runtime"] and offline(account))
-            print(json.dumps(run_tests(), separators=(",", ":")))
+            print(json.dumps(run_tests(with_git), separators=(",", ":")))
             return 0
         require(len(sys.argv) == 5 and sys.argv[1] == "--runtime" and sys.argv[3] == "--report")
         runtime = Path(sys.argv[2])
@@ -483,7 +573,7 @@ def main():
         checks["offline_at_start"] = offline(account)
         require(checks["offline_at_start"])
         report["stage"] = "prepare"
-        prepare(runtime)
+        prepare(runtime, with_git)
         checks["runtime_and_source"] = True
         report["stage"] = "worker"
         done = subprocess.run([str(INTERPRETER / "python.exe"), "-I", "-S", "-B", "-u", "-X", "utf8",
@@ -499,7 +589,7 @@ def main():
         result = json.loads(done.stdout)
         require(result.keys() == {"complete", "passed", "full_pass", "tests_run", "planned", "successful",
                                   "failures", "errors", "skipped", "modules", "error_count", "failure_count",
-                                  "skip_count", "seconds", "portable_diagnostics"})
+                                  "skip_count", "seconds", "portable_diagnostics"} | ({"git_fixture"} if with_git else set()))
         check_portable_diagnostics(result["portable_diagnostics"])
         report["stage"] = "offline_at_end"
         checks["offline_at_end"] = offline(account)

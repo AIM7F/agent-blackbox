@@ -4,6 +4,21 @@
 
 **以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
 
+## 本地安装候选版 · 1e925a1
+
+**313 项通过，0 失败、0 错误、0 跳过。** [来宾独立核对](acceptance-results/windows-release-guest.json)在禁网 Windows Sandbox 中检查了安装包的 151 个文件、内置运行时、14 项离线检查、单元套件、异常中断后的记录以及卸载重装流程。测试采用会话 0 和明确指定的安装目录。没有测试普通用户的默认安装路径、整个操作系统重启或物理掉电。第二次安装仍可读取最早和最新的两个版本及原有决定。
+
+| 复查 | 证据 |
+| --- | --- |
+| 便携存储 | 修正后，进程账号与文件所有者都以数值 SID 核对，访问控制列表和文件身份检查保持原样。[普通权限进程](acceptance-results/windows-sid-user.json)通过 9 项。独立[来宾复测](acceptance-results/windows-sid-sandbox.json)通过 312 项，无错误，因没有 Git 跳过一项。此前的三项异常在此轮未再出现。 |
+| 真实 Git | 随后一次全新来宾接收 5 份经核对的本机二进制文件。只允许单个测试调用本地 Git。独立报告核对了 12 次命令调用、修改和暂存结果及文件未被改动。未使用宿主仓库、账号或 Git 用户配置作为测试数据。 |
+| 重建 | [候选安装包](acceptance-results/windows-release-package.json)与[无 Git 源码重建](acceptance-results/windows-release-rebuild.json)的应用文件树和便携 ZIP 完全相同。安装器摘要不同，来宾结果只对应前者。 |
+| 服务 | [源码执行](acceptance-results/windows-sid-source.json)与[内置解释器](acceptance-results/windows-release-packaged.json)的 21 项非中断检查分别通过，源码摘要相同。后者的测试标记检查覆盖 13 个数据库、4,481 行和 109 个压缩内容块。这个结果不保证过滤器能识别所有敏感数据。 |
+
+Windows 可能为已知身份返回简写，见 Microsoft 的 [SID 字符串说明](https://learn.microsoft.com/en-us/windows/win32/secauthz/sid-strings)。程序使用 [GetNamedSecurityInfoW](https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-getnamedsecurityinfow) 返回的所有者指针，再通过 [ConvertSidToStringSidW](https://learn.microsoft.com/en-us/windows/win32/api/sddl/nf-sddl-convertsidtostringsidw) 获取与进程相同的格式。修复没有改写现有权限。
+
+The local candidate passed all 313 tests in a fresh offline Windows Sandbox with a pinned local Git fixture. Installation and reinstallation used a custom path under guest LocalSystem. No ordinary desktop or machine reboot claim follows from this result. The preceding run without Git is retained separately. The public records contain verification summaries without the guest inputs.
+
 ## 两个真实命令行工具的桌面复测
 
 `09ced0c` 的[仓库构建](acceptance-results/windows-current-package.json)与[独立源码重建](acceptance-results/windows-current-rebuild.json)得到相同的应用文件树、桌面可执行文件和便携 ZIP。安装器摘要不同，以下沙箱回执只绑定仓库构建。两次都使用本机已缓存的依赖。没有用可重复的 ZIP 推断安装器也逐字节可重复。

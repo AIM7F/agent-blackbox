@@ -127,17 +127,136 @@ def diagnostics_fixture(desktop, *, errors=True):
     return proof
 
 
-def review_fixture(proof, *args):
+def git_fixture(*, desktop=False, skipped=False):
+    """Synthetic receipts for the optional, fixed five-file offline Git input."""
+    proof, package = complete_fixture(desktop, skipped)
+    manifest = "0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd"
+    proof["artifacts"]["git_fixture"] = manifest
+    proof["unit_suite"]["git_fixture"] = {
+        "manifest": manifest, "calls": {"init": 1, "add": 2, "commit": 1, "rev-parse": 1, "config": 2, "status": 5},
+        "modified": True, "staged": True, "unchanged": True,
+    }
+    return proof, package
+
+
+def review_fixture(proof, *args, package=None):
     """Test only the verifier's JSON output with in-memory input."""
     output = StringIO()
+    receipts = [(proof, "b" * 64)]
+    if package is not None:
+        args = (*args, "--package-report", "synthetic-package.json")
+        receipts.append((package, "c" * 64))
     with (patch.object(sys, "argv", ["verify_guest.py", "synthetic.json", *args]),
-          patch.object(verify_guest, "receipt", return_value=(proof, "b" * 64)),
+          patch.object(verify_guest, "receipt", side_effect=receipts),
           redirect_stdout(output)):
         code = verify_guest.main()
     return code, json.loads(output.getvalue())
 
 
 class GuestInventory(unittest.TestCase):
+    def test_git_summary_only_for_a_complete_offline_headless_run(self):
+        proof, package = git_fixture()
+        for mode in (["--headless"], ["--headless", "--require-git"]):
+            code, report = review_fixture(proof, *mode, package=package)
+            self.assertEqual((code, report["result"]), (0, "PASS"))
+            self.assertTrue(report["checks"]["unit_git_fixture"])
+            self.assertEqual(report["git_fixture"], proof["unit_suite"]["git_fixture"])
+            self.assertEqual(report["unit_counts"]["skip_count"], 0)
+            self.assertEqual(report["strict_gui_result"], "FAIL")
+        code, report = review_fixture(proof, "--service-only")
+        self.assertEqual((code, report["result"]), (1, "PARTIAL"))
+        self.assertNotIn("git_fixture", report)
+        for args in (["--service-only", "--require-git"], ["--require-git"], ["--require-units"]):
+            code, report = review_fixture(proof, *args)
+            self.assertEqual((code, report["result"]), (1, "FAIL"))
+            self.assertNotIn("git_fixture", report)
+        wrong = dict(package, installer_sha256="9" * 64)
+        code, report = review_fixture(proof, "--headless", "--require-git", package=wrong)
+        self.assertEqual((code, report["result"]), (1, "FAIL"))
+        self.assertNotIn("git_fixture", report)
+
+    def test_git_is_optional_only_if_both_fields_are_absent(self):
+        for skipped in (None, False, True):
+            proof, _ = complete_fixture(False, skipped)
+            code, report = review_fixture(proof, "--headless")
+            self.assertEqual((code, report["result"]), (0, "PASS_WITH_SKIPS" if skipped else "PASS"))
+            self.assertNotIn("git_fixture", report)
+            code, report = review_fixture(proof, "--headless", "--require-git")
+            self.assertEqual((code, report["result"]), (1, "FAIL"))
+            self.assertFalse(report["checks"]["unit_git_fixture"])
+            self.assertNotIn("git_fixture", report)
+        for origin in ("artifacts", "unit_suite"):
+            proof, _ = git_fixture()
+            del proof[origin]["git_fixture"]
+            for args in (["--headless"], ["--service-only"]):
+                code, report = review_fixture(proof, *args)
+                self.assertEqual((code, report["result"]), (1, "FAIL"))
+                self.assertNotIn("git_fixture", report)
+        proof, _ = complete_fixture(False)
+        proof["artifacts"]["git_fixture"] = None
+        self.assertEqual(review_fixture(proof, "--headless")[0], 1)
+
+    def test_git_manifest_counts_and_result_flags_are_strict_and_redacted(self):
+        proof, _ = git_fixture()
+        fixture = proof["unit_suite"]["git_fixture"]
+        calls = fixture["calls"]
+        bad = [None, False, "private-fixture", [], {}, dict(fixture, extra="private-fixture"),
+               dict(fixture, manifest="a" * 64), dict(fixture, calls=None),
+               dict(fixture, calls=dict(calls, extra="private-fixture"))]
+        bad.extend({k: v for k, v in fixture.items() if k != missing} for missing in fixture)
+        for key in ("staged", "modified", "unchanged"):
+            bad.extend({**fixture, key: wrong} for wrong in (False, 1, None))
+        for key, count in calls.items():
+            bad.append(dict(fixture, calls={k: v for k, v in calls.items() if k != key}))
+            bad.extend(dict(fixture, calls={**calls, key: wrong})
+                       for wrong in (True, count + 1, float(count), str(count)))
+        for i, wrong in enumerate(bad):
+            with self.subTest(index=i):
+                changed = deepcopy(proof)
+                changed["unit_suite"]["git_fixture"] = wrong
+                code, report = review_fixture(changed, "--headless")
+                self.assertEqual((code, report["result"]), (1, "FAIL"))
+                self.assertFalse(report["checks"]["unit_git_fixture"])
+                self.assertNotIn("git_fixture", report)
+                self.assertNotIn("private-fixture", json.dumps(report))
+        proof["artifacts"]["git_fixture"] = "d" * 64
+        self.assertEqual(review_fixture(proof, "--headless")[0], 1)
+        fixture["manifest"] = "d" * 64  # Two matching but untrusted digests.
+        self.assertEqual(review_fixture(proof, "--headless")[0], 1)
+
+    def test_git_requires_the_same_system_run_and_zero_skips(self):
+        for desktop, skipped in ((True, False), (False, True)):
+            proof, _ = git_fixture(desktop=desktop, skipped=skipped)
+            args = [] if desktop else ["--headless"]
+            code, report = review_fixture(proof, *args)
+            self.assertEqual((code, report["result"]), (1, "FAIL"))
+            self.assertFalse(report["checks"]["unit_git_fixture"])
+            self.assertNotIn("git_fixture", report)
+        proof, _ = git_fixture()
+        changes = {
+            "entry": None, "units_requested": False, "network": "Enable", "input_read_only": False,
+            "offline_service.guest_account": "wdag-interactive", "guest.details.session_zero": False,
+            "guest.checks.offline_at_end": False, "guest.checks.hash_unit.zip": False,
+            "guest.details.unit_exit": 1, "unit_suite.worker_exit": 1, "unit_suite.account": "WDAGUtilityAccount",
+            "unit_suite.nonce_sha256": "a" * 64, "unit_suite.checks.offline_at_end": False,
+            "unit_suite.full_pass": False, "unit_suite.skipped": [verify_guest.GIT_CASE],
+            "unit_suite.error_count": 1, "unit_suite.failure_count": 1, "unit_suite.skip_count": False,
+            "unit_suite.successful": 1, "unit_summary.skips": 1, "unit_summary.result": "PASS_WITH_SKIPS",
+            "artifacts.unit.zip": [], "artifacts.guest_tests.py": proof["artifacts"]["git_fixture"],
+        }
+        for field, value in changes.items():
+            with self.subTest(field=field):
+                changed = deepcopy(proof)
+                branch, key = changed, field
+                while key not in branch:
+                    parent, key = key.split(".", 1)
+                    branch = branch[parent]
+                branch[key] = value
+                code, report = review_fixture(changed, "--headless")
+                self.assertEqual((code, report["result"]), (1, "FAIL"))
+                self.assertFalse(report["checks"]["unit_git_fixture"])
+                self.assertNotIn("git_fixture", report)
+
     def test_system_identity_cannot_claim_gui_even_with_complete_ui_fields(self):
         proof, _ = complete_fixture(True)
         proof.update(session="guest-local-system", entry="session-zero")

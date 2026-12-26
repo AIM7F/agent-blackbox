@@ -42,6 +42,8 @@ PREVIOUS_MODULES = LEGACY_MODULES | {"test_mixed_lead", "test_session_binding"}
 REVIEW_MODULES = PREVIOUS_MODULES | {"test_jobs_evidence", "test_scheduler_finalization"}
 UNIT_MODULES = REVIEW_MODULES | {"test_handoff_scope", "test_project_boundaries"}
 GIT_CASE = "tests.test_vault.ProjectTest.test_git_evidence_staged_worktree_no_config_execution"
+GIT_MANIFEST = "0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd"
+GIT_CALLS = {"init": 1, "add": 2, "commit": 1, "rev-parse": 1, "config": 2, "status": 5}
 UNIT_TOTALS = {"planned": "planned", "tests_run": "tests_run", "passed": "successful",
                "errors": "error_count", "failures": "failure_count", "skips": "skip_count"}
 PAYLOAD_ERRORS = frozenset("""
@@ -197,7 +199,35 @@ def unit_checks(proof, nonce, system, files, outcomes, details):
     }
 
 
-def assess(proof, *, require_units=False):
+def git_fixture_matches(proof, checks):
+    """Bind the optional offline Git case to an unskipped Session 0 suite."""
+    files = proof.get("artifacts") or {}
+    unit = proof.get("unit_suite") or {}
+    fixture = unit.get("git_fixture")
+    if not isinstance(fixture, dict) or fixture.keys() != {"manifest", "calls", "modified", "staged", "unchanged"}:
+        return False
+    calls = fixture["calls"]
+    return (
+        files.get("git_fixture") == fixture["manifest"] == GIT_MANIFEST
+        and isinstance(calls, dict) and calls.keys() == GIT_CALLS.keys()
+        and all(number(calls[k]) and calls[k] == n for k, n in GIT_CALLS.items())
+        and all(fixture[k] is True for k in ("modified", "staged", "unchanged"))
+        and proof.get("session") == "guest-local-system" and proof.get("entry") == "session-zero"
+        and proof.get("units_requested") is True and unit.get("account") == "SYSTEM"
+        and proof.get("core_result") == "PASS" and proof.get("result") == "PASS"
+        and unit.get("full_pass") is True and success(unit.get("skip_count"))
+        and unit.get("skipped") == [] and unit.get("successful") == unit.get("tests_run")
+        and all(checks[k] for k in (
+            "host_report_completed", "same_run_marker", "same_guest_identity", "offline_configuration",
+            "offline_at_both_boundaries", "guest_completed", "dedicated_folders", "installed_runtime_checked",
+            "unit_suite_requested_and_reported", "unit_inputs_and_account_match", "unit_counts_match",
+            "unit_failures_and_errors_absent", "unit_skips_explicit",
+        ))
+        and len({GIT_MANIFEST, files["unit.zip"], files["guest_tests.py"]}) == 3
+    )
+
+
+def assess(proof, *, require_units=False, require_git=False):
     guest = proof.get("guest") or {}
     outcomes = guest.get("checks") or {}
     details = guest.get("details") or {}
@@ -266,10 +296,13 @@ def assess(proof, *, require_units=False):
             number(core.get("sqlite_databases_checked"), 3) and number(core.get("blocks_inflated"), 3)
         ),
     }
-    include_units = (require_units or proof.get("units_requested") is True or "unit_suite" in proof
+    include_git = (require_git or "git_fixture" in files or "git_fixture" in (proof.get("unit_suite") or {}))
+    include_units = (require_units or include_git or proof.get("units_requested") is True or "unit_suite" in proof
                      or "unit.zip" in files or "unit_suite" in outcomes)
     if include_units:
         checks.update(unit_checks(proof, nonce, system, files, outcomes, details))
+    if include_git:
+        checks["unit_git_fixture"] = git_fixture_matches(proof, checks)
     report = {
         "schema": "agent-blackbox.guest-verification.v1",
         "result": "PASS" if all(checks.values()) else "FAIL",
@@ -358,9 +391,9 @@ def matching_history(proof, service):
             and reopened["versions"] >= seed["versions"])
 
 
-def assess_service(proof, *, headless=False):
+def assess_service(proof, *, headless=False, require_git=False):
     """Verify a narrower claim without assigning any UI or overall unit-suite credit."""
-    full = assess(proof)
+    full = assess(proof, require_git=require_git)
     strict = full["checks"]
     guest = proof.get("guest") or {}
     details = guest.get("details") or {}
@@ -409,8 +442,11 @@ def assess_service(proof, *, headless=False):
                 "setup_exit", "core_exit", "seed_exit", "uninstall_exit", "reinstall_exit", "reopen_exit"
             )),
         })
-        if proof.get("units_requested") or units or "unit.zip" in files:
+        if proof.get("units_requested") or units or "unit.zip" in files or "unit_git_fixture" in strict:
             checks.update({k: v for k, v in strict.items() if k.startswith("unit_")})
+    elif require_git or strict.get("unit_git_fixture") is False:
+        # Partial service review cannot satisfy a request for Git verification.
+        checks["unit_git_fixture"] = False
     result = "PASS" if all(checks.values()) else "FAIL"
     if result == "PASS" and not headless:
         result = "PARTIAL"
@@ -439,6 +475,10 @@ def assess_service(proof, *, headless=False):
         report["unit_counts"] = counts
         report["unit_result"] = (units["result"] if units.get("result") in ("PASS", "PASS_WITH_SKIPS", "FAIL")
                                  else "INCOMPLETE")
+    if headless and result == "PASS" and checks.get("unit_git_fixture") is True:
+        # Reconstruct a fixed public summary. Never copy the guest's input object.
+        report["git_fixture"] = {"manifest": GIT_MANIFEST, "calls": dict(GIT_CALLS),
+                                 "modified": True, "staged": True, "unchanged": True}
     return report
 
 
@@ -540,6 +580,8 @@ def main():
     parser.add_argument("receipt", type=Path)
     parser.add_argument("--package-report", type=Path,
                         help="require both file inventories to match a trusted check_package.py --portable report")
+    parser.add_argument("--require-git", action="store_true",
+                        help="require --headless with the pinned offline Git fixture and zero skipped tests")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--require-units", action="store_true", help="require the optional offline unit report")
     scope.add_argument("--service-only", action="store_true",
@@ -550,9 +592,9 @@ def main():
     try:
         proof, fingerprint = receipt(args.receipt, 262144)
         if args.service_only or args.headless:
-            report = assess_service(proof, headless=args.headless)
+            report = assess_service(proof, headless=args.headless, require_git=args.require_git)
         else:
-            report = assess(proof, require_units=args.require_units)
+            report = assess(proof, require_units=args.require_units, require_git=args.require_git)
         if args.package_report:
             package, _ = receipt(args.package_report, 32768)
             matched = verify_payload(proof, package)
@@ -574,6 +616,8 @@ def main():
                 report["portable_diagnostics"] = observed
             elif report["result"] in ("PASS", "PASS_WITH_SKIPS"):
                 report["result"] = "FAIL"
+        if report["result"] != "PASS":
+            report.pop("git_fixture", None)
         report["evidence_sha256"] = fingerprint
     except (AttributeError, KeyError, OSError, OverflowError, RecursionError, TypeError, ValueError):
         print("Unsupported or unreadable Sandbox receipt.", file=sys.stderr)

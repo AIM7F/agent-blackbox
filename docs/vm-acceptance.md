@@ -43,7 +43,15 @@ python -I -B acceptance/verify_guest.py --headless 'D:\BlackboxQA\headless-001\r
 - `--session-zero` 指定访客系统账户，使用自定义安装目录，跳过全部交互窗口。安装后通过产品运行时写入至少两个文件版本和一项工程决定，然后确认没有运行中的界面进程。完成卸载、原资料库摘要比对和重装后，核对同一工程的最早版本、当前版本和决定原文。`--headless` 要求完整的生命周期记录、前后离线状态及两轮历史摘要。没有这些证据就不通过。
 - 不带 `--session-zero` 的控制器尝试连接沙箱桌面，检查安装版和便携版窗口。默认复核命令仍要求这两组界面证据。无界面结果不能替代。若桌面前端异常，应停止这条路径并记录故障，不要反复重试或改动宿主系统。
 - 如需额外的离线单元测试，在控制器上加 `--unit`，使用另一个新目录。输入增加了经过核对的访客单元测试脚本和从 Git 索引提取的指定文件归档，运行时会核对产品源码。桌面报告复核可加 `--require-units` 强制要求单元报告。无界面报告在请求单元测试时自动核对。检查 `unit.json` 的标识、账号、归档摘要、模块、通过数及跳过数。缺少 Git 时允许唯一指定的 Git 用例跳过，标记 `PASS_WITH_SKIPS`。控制器在这种情况下返回非零，独立读取器可接受准确标注的跳过记录。使用情况以 JSON 里的 `result` 和具体计数为准。
+- 加上 `--unit-git` 需要同时选择 `--unit --session-zero`。此选项只接受本机已安装且校验值完全匹配的 Git for Windows 2.55.0.windows.5 x64。控制器从固定安装目录读取 git.exe 与四个依赖库，只暂存供本机离线沙箱使用的副本。其他版本请先独立复核文件来源、依赖、测试约束和摘要。不会安装或更新 Git。不可分发暂存目录及其 unit.zip。
 - `--service-only` 仅用于复核既有的局部证据。服务阶段之后的独立单元阶段可以提供第二次离线观察。它不能替代整个流程的最终离线检查。该模式的最高结果为 `PARTIAL`，退出码非零，保留原来的整轮状态。
+
+复核本地 Git 场景时使用新目录。这里的 `package.json` 指包检查器在独立临时目录中生成的报告，不能覆盖仓库根目录的同名文件。
+
+```powershell
+python -I -B acceptance/windows_sandbox.py --offline-sandbox --session-zero --unit --unit-git --work 'D:\BlackboxQA\git-001' --timeout 690
+python -I -B acceptance/verify_guest.py --headless --require-git --package-report 'D:\BlackboxQA\package.json' 'D:\BlackboxQA\git-001\report.json'
+```
 
 未指定 `--unit` 时，新报告的 `unit_summary.result` 必须为 `NOT_REQUESTED`，各计数留空。已请求但缺少有效回执时为 `INCOMPLETE`。两者都不能计入单测通过数。复核 `--existing-login` 时，无论是否提供安装包报告，都要求 `READY` 回执与本轮访客标记匹配。
 
@@ -110,5 +118,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath 'E:\Agent-Blackbox-0.1.0-x64-Setup.e
 5. Uninstall, verify project and retained history, then reinstall offline. Record evidence per VM-01 through VM-08. Mark missing evidence unverified. Revert only the guest checkpoint when finished.
 
 For the optional Sandbox test, supply only the reviewed test kit in a dedicated read-only input folder and a fresh dedicated output folder. Compare the per-run nonce digests, guest identities and individual checks in both guest reports, including the pre- and post-test network evidence. The installed runtime tests use disposable source files and a local handoff import. They cannot establish a live agent handoff, machine restart, sign-in launch or power-loss recovery. Results collected as guest LocalSystem in Session 0 also exclude ordinary account permissions and interactive usability. Do not elevate the host account.
+
+Adding `--unit-git` to `--unit --session-zero` stages the reviewed local Git for Windows 2.55.0.windows.5 x64 executable and four libraries. This optional fixture is bound to a fixed digest. Only the local Git test may run the approved arguments. Its temporary profile is empty, with no credential helpers or copied settings. The verifier's `--headless --require-git` combination requires the exact local operations, modified and staged observations, unchanged tools and zero skipped tests. Never redistribute the private test input directory or unit archive. Other builds can use the ordinary suite without these binaries and report the missing Git case explicitly.
 
 Use `--session-zero` for an explicitly headless installation lifecycle and `--headless` to verify its saved report. The optional controller flag `--unit` adds indexed test fixtures. A headless receipt automatically includes unit verification when requested. The default verifier still requires both installed and portable UI evidence. Use `--service-only` exclusively to describe a partial result, never as a release gate.

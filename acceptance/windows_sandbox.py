@@ -135,7 +135,7 @@ def unit_helper():
     return module
 
 
-def stage(work, nonce, include_units=False):
+def stage(work, nonce, include_units=False, include_git=False):
     if not work.is_absolute() or work.drive.startswith("\\") or ".." in work.parts:
         raise ValueError("Use a new local folder.")
     for parent in work.parents:
@@ -165,7 +165,7 @@ def stage(work, nonce, include_units=False):
     evidence["binary"] = digest(RELEASE / "win-unpacked" / "Agent Blackbox.exe")
     evidence["runtime"] = digest(RELEASE / "win-unpacked/resources/runtime/python.exe")
     if include_units:
-        evidence.update(unit_helper().stage_inputs(incoming))
+        evidence.update(unit_helper().stage_inputs(incoming, include_git=include_git))
     (incoming / "build.json").write_text(json.dumps(evidence), encoding="ascii")
     (incoming / "nonce.txt").write_text(nonce, encoding="ascii")
     return incoming, outgoing, evidence
@@ -277,12 +277,15 @@ def overall_result(proof, lifecycle_ok):
     return status if status in ("PASS", "PASS_WITH_SKIPS") else "FAIL"
 
 
-def exercise(work, seconds, session_zero=False, include_units=False, active_desktop=False):
+def exercise(work, seconds, session_zero=False, include_units=False, active_desktop=False,
+             include_git=False):
+    if include_git and not (session_zero and include_units):
+        raise ValueError("The optional Git fixture requires --unit and --session-zero.")
     if session_zero and active_desktop:
         raise ValueError("Choose a single guest identity.")
     nonce = uuid.uuid4().hex
     guest_id = str(uuid.uuid4())
-    incoming, outgoing, hashes = stage(work, nonce, include_units)
+    incoming, outgoing, hashes = stage(work, nonce, include_units, include_git)
     config = configuration(incoming, outgoing, nonce)
     if session_zero or active_desktop:
         xml = ET.fromstring(config)
@@ -416,9 +419,13 @@ if __name__ == "__main__":
     identity.add_argument("--existing-login", action="store_true",
                           help="Connect the new guest, verify its interactive WDAG session and dispatch once.")
     parser.add_argument("--unit", action="store_true", help="Verify indexed unit fixtures inside the guest too.")
+    parser.add_argument("--unit-git", action="store_true",
+                        help="Stage only the pinned Git for Windows fixture for --unit --session-zero.")
     args = parser.parse_args()
+    if args.unit_git and not (args.session_zero and args.unit):
+        parser.error("--unit-git requires --session-zero and --unit")
     if os.name != "nt" or not WSB.is_file():
         parser.error("Requires an existing Windows Sandbox installation and wsb CLI.")
     if shutil.disk_usage(os.environ["SystemRoot"]).free < 4 * 1024**3:
         parser.error("Insufficient host system drive headroom for a Windows Sandbox.")
-    raise SystemExit(exercise(args.work, args.timeout, args.session_zero, args.unit, args.existing_login))
+    raise SystemExit(exercise(args.work, args.timeout, args.session_zero, args.unit, args.existing_login, args.unit_git))
