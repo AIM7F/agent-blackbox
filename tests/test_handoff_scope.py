@@ -23,7 +23,7 @@ class HandoffScopeTests(unittest.TestCase):
                      "socket.create_connection", "socket.socket.connect", "blackbox.connections.HTTPSConnection"):
             guard = self.enterContext(patch(name, side_effect=AssertionError(name)))
             self.addCleanup(guard.assert_not_called)
-        homes = {name: base / name for name in ("gemini", "codex")}
+        homes = {name: base / name for name in ("gemini", "codex", "antigravity")}
         for folder in homes.values():
             folder.mkdir()
         (homes["gemini"] / ".gemini").mkdir()
@@ -61,6 +61,23 @@ class HandoffScopeTests(unittest.TestCase):
             queue._finalize(key, active, {"status": "failed", "error": "offline"})
             return next(t for t in queue.get(run["id"])["tasks"] if t["id"] == role)
 
+    def reopen(self):
+        self.app.schedulers.pop(self.project).shutdown()
+        return self.call("runs")[0]
+
+    def guarded_team(self):
+        self.call("settings", fields={"blocked_agents": ["claude"]})
+        run = self.call("start", goal="Update calc.py and tests.",
+                        agents=[{"id": "antigravity"}, {"id": "codex"}])
+        queue = self.app.schedulers[self.project]
+        key = run["id"], "implementation"
+        queue._active[key] = _Attempt()
+        try:
+            self.assertTrue(queue._require_settings(key, {"proxy": "synthetic only"}))
+        finally:
+            queue._active.pop(key)
+        return run
+
     def test_optional_partner_must_be_a_separate_codex(self):
         for partner, code in (("gemini", "invalid_profile"), ("codex", "account_switch")):
             with self.subTest(partner=partner), self.assertRaisesRegex(ValueError, "^" + code + "$"):
@@ -88,6 +105,148 @@ class HandoffScopeTests(unittest.TestCase):
         del old["_handoff"]
         queue._save(old)
         self.assertEqual(self.offline(run, "implementation")["agent"], "gemini")
+
+    def test_guarded_regular_team_keeps_route_until_explicit_reassignment(self):
+        run = self.guarded_team()
+        task = self.offline(run, "implementation")
+        self.assertEqual((task["agent"], task["status"]), ("antigravity", "queued"))
+        resumed = self.reopen()
+        self.assertEqual(resumed["tasks"][0]["agent"], "antigravity")
+        self.assertIsNone(resumed["tasks"][0].get("pid"))
+        self.assertEqual(self.offline(run, "implementation")["status"], "failed")
+        selected = self.call("control", run=run["id"], action="reassign", task="implementation",
+                             agent={"id": "codex"})
+        self.assertEqual(selected["tasks"][0]["agent"], "codex")
+        saved = self.reopen()["tasks"][0]
+        self.assertEqual((saved["agent"], saved["status"], saved["error"]), ("codex", "queued", None))
+
+    def test_old_paused_automatic_handoff_switch_is_quarantined_until_explicit_choice(self):
+        run = self.handoff()
+        self.offline(run, "implementation")
+        queue = self.app.schedulers[self.project]
+        row = queue._load(run["id"])
+        del row["_handoff"]
+        original = {"calc.py": "5" * 64}
+        row["tasks"][0]["_seed"] = original
+        queue._assign(row["tasks"][0], row["_agents"], 1)
+        row["_mode"] = "paused"
+        queue._save(row)
+        recovered = self.reopen()
+        task = recovered["tasks"][0]
+        self.assertEqual((task["agent"], task["status"], task["error"]),
+                         ("gemini", "failed", "reassign_required"))
+        self.assertNotIn("needs_assignment", task)
+        self.assertEqual(task["attempts"][0]["agent"], "gemini")
+        resumed = self.call("control", run=run["id"], action="resume")
+        self.assertEqual(resumed["tasks"][0]["status"], "failed")
+        retried = self.call("control", run=run["id"], action="retry", task="implementation")
+        self.assertEqual((retried["tasks"][0]["status"], retried["tasks"][0]["agent"]), ("queued", "gemini"))
+        queued = self.app.schedulers[self.project]._load(run["id"])["tasks"][0]
+        self.assertEqual(queued["_seed"], original)
+        self.call("control", run=run["id"], action="reassign", task="implementation", agent={"id": "codex"})
+        self.assertEqual(self.reopen()["tasks"][0]["agent"], "codex")
+
+    def test_interrupted_automatic_switch_from_guarded_route_is_not_resumed(self):
+        run = self.guarded_team()
+        self.offline(run, "implementation")
+        queue = self.app.schedulers[self.project]
+        row = queue._load(run["id"])
+        task = row["tasks"][0]
+        queue._assign(task, row["_agents"], 1)
+        foreign = {"calc.py": "6" * 64}
+        task.update(status="running", attempt=2, error=None, _materialized=2, _seed=foreign,
+                    workspace=str(queue._work.path(run["id"], task["id"], 2)))
+        queue._save(row)
+        recovered = self.reopen()
+        self.assertEqual(recovered["status"], "paused")
+        task = recovered["tasks"][0]
+        self.assertEqual((task["agent"], task["status"], task["error"]),
+                         ("antigravity", "failed", "reassign_required"))
+        self.assertEqual([a["agent"] for a in task["attempts"]], ["antigravity", "codex"])
+        self.assertEqual(self.reopen()["tasks"][0], task)
+        queue = self.app.schedulers[self.project]
+        private = queue._load(run["id"])["tasks"][0]
+        self.assertEqual(private["_quarantined_artifacts"]["_seed"], foreign)
+        self.assertNotIn("_seed", private)
+        self.assertNotIn("_materialized", private)
+        self.assertNotIn("_quarantined_artifacts", task)
+        with patch.object(queue._work, "collect", side_effect=AssertionError("must not read old copy")):
+            self.call("control", run=run["id"], action="retry", task="implementation")
+            self.call("control", run=run["id"], action="reassign", task="implementation", agent={"id": "codex"})
+            fresh = queue._work.path(run["id"], "implementation", 3)
+            with patch.object(queue._work, "materialize", return_value=fresh) as staged:
+                manual = self.call("control", run=run["id"], action="takeover", task="implementation")
+                self.assertEqual(staged.call_args.args[2], {})
+                self.assertEqual(manual["tasks"][0]["workspace"], str(fresh))
+
+    def test_completed_legacy_backup_and_its_review_are_not_forwarded_to_the_original_author(self):
+        run = self.handoff()
+        self.offline(run, "implementation")
+        queue = self.app.schedulers[self.project]
+        row = queue._load(run["id"])
+        author, tester, reviewer = row["tasks"]
+        queue._assign(author, row["_agents"], 1)
+        for task, attempt in [(author, 2), (tester, 1), (reviewer, 1)]:
+            task.update(status="done", attempt=attempt, error=None, _materialized=attempt,
+                        workspace=str(queue._work.path(run["id"], task["id"], attempt)))
+            queue._archive(task)
+        marker = "do not relay this backup"
+        author.update(_changes={"calc.py": "1" * 64}, output=marker, files=["calc.py"])
+        tester.update(_changes={"tests/test_calc.py": "2" * 64}, files=["tests/test_calc.py"])
+        reviewer.update(output=marker, evidence=[{"kind": "result", "text": marker}])
+        row["review"].update(verdict="changes_requested", reason=marker)
+        queue._save(row)
+        visible = self.reopen()
+        self.assertEqual(visible["tasks"][0]["error"], "reassign_required")
+        self.assertEqual(visible["review"]["verdict"], "pending")
+        self.assertNotIn(marker, json.dumps(visible))
+        queue = self.app.schedulers[self.project]
+        record = queue._load(run["id"])
+        self.assertEqual(record["_proposal"], tester["_changes"])
+        self.assertEqual(record["tasks"][2]["_quarantined_artifacts"]["review"]["reason"], marker)
+        with patch.object(queue._work, "collect", side_effect=AssertionError("do not reuse the backup")):
+            self.call("control", run=run["id"], action="retry", task="implementation")
+        record = queue._load(run["id"])
+        self.assertNotIn(marker, instructions(record, record["tasks"][0]))
+        self.assertNotIn("_seed", record["tasks"][0])
+
+    def test_retrying_an_author_cannot_release_an_unconfirmed_reviewer(self):
+        run = self.handoff()
+        self.offline(run, "review")
+        queue = self.app.schedulers[self.project]
+        row = queue._load(run["id"])
+        reviewer = row["tasks"][2]
+        reviewer["attempts"][0]["label"] = "Unavailable historical account"
+        queue._assign(reviewer, row["_agents"], 0)
+        row["_mode"] = "paused"
+        queue._save(row)
+        visible = self.reopen()["tasks"][2]
+        self.assertEqual(visible["error"], "reassign_required")
+        self.assertTrue(visible["needs_assignment"])
+        self.assertNotIn("_must_reassign", visible)
+        retried = self.call("control", run=run["id"], action="retry", task="implementation")
+        self.assertEqual(retried["tasks"][2]["status"], "failed")
+        self.assertTrue(retried["tasks"][2]["needs_assignment"])
+        with self.assertRaisesRegex(ValueError, "^reassign_required$"):
+            self.call("control", run=run["id"], action="retry", task="review")
+        # The user can explicitly confirm the already shown authorized environment.
+        self.assertEqual(visible["agent"], "gemini")
+        with self.assertRaisesRegex(ValueError, "^confirmation$"):
+            self.call("control", run=run["id"], action="reassign", task="review",
+                      agent={"id": "gemini"}, confirmed=False)
+        self.assertTrue(self.call("runs")[0]["tasks"][2]["needs_assignment"])
+        selected = self.call("control", run=run["id"], action="reassign", task="review", agent={"id": "gemini"})
+        self.assertEqual((selected["tasks"][2]["agent"], selected["tasks"][2]["status"]), ("gemini", "queued"))
+        self.assertNotIn("needs_assignment", selected["tasks"][2])
+        persisted = self.reopen()["tasks"][2]
+        self.assertEqual(persisted["agent"], "gemini")
+        self.assertNotIn("needs_assignment", persisted)
+
+    def test_an_ordinary_preexisting_failover_is_not_quarantined(self):
+        run = self.call("start", goal="Update calc.py", agents=self.selected)
+        self.offline(run, "implementation")
+        task = self.reopen()["tasks"][0]
+        self.assertEqual((task["agent"], task["status"]), ("codex", "queued"))
 
     def test_regular_team_can_still_fail_over_even_with_handoff_words_in_its_goal(self):
         run = self.call("start", goal="Continue the unfinished project task described in the reviewed handoff.",

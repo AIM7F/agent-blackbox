@@ -70,7 +70,7 @@ if mode == "wait" or (mode == "wait-worker" and role == "implementation"):
     for lifecycle in ("item.started","item.completed"):
         print(json.dumps({"type":lifecycle,"item":{"type":"command_execution","id":"c1",
                     "command":"echo private-value","aggregated_output":"never-emit-live"}}), flush=True)
-    Path("partial.py" if role=="implementation" else "test_partial.py").write_text("SAVED = True\n")
+    Path("partial.py" if role=="implementation" else "test_partial.txt").write_text("SAVED = True\n")
     time.sleep(60)
 if mode == "quota":
     print(json.dumps({"type":"turn.failed","error":{"message":"Provider quota exhausted"}}))
@@ -107,7 +107,7 @@ else:
              exit_code=result.returncode,aggregated_output=result.stdout+result.stderr)
     files = ["app.py","tests/test_app.py"]
     if Path("partial.py").exists(): files.append("partial.py")
-    if Path("test_partial.py").exists(): files.append("test_partial.py")
+    if Path("test_partial.txt").exists(): files.append("test_partial.txt")
     item("agent_message",text=json.dumps({"verdict":"approve","reviewed_files":files,
          "reason":"Compared the actual rendered code and tests."}))
 if provider != "antigravity":

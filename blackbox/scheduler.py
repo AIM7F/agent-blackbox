@@ -17,15 +17,16 @@ from typing import Any
 
 from . import adapters
 from .jobs_activity import Activity, category
-from .jobs_plan import instructions, owns, plan, review_events, review_result, roles
+from .jobs_plan import current_test_receipt, instructions, owns, plan, review_events, review_result, roles
 from .jobs_process import execute
 from .jobs_workspace import Workspaces
-from .privacy import redact
+from .privacy import contains_secret, redact
 from .storage import InstanceLock, dump, fresh_id, local_folder, overlaps, utc
 from .vault_paths import Excluded, IgnoreRules, check_regular, path_key, validate_content, validate_path
 
 
 _PENDING = {"verdict": "pending", "reviewed_files": [], "tests": "unverified", "reason": ""}
+_STALE_REVIEW = "The saved approval needs a fresh independent review before integration."
 _ACTIVE = ("running", "collecting")
 _LEGACY_HANDOFF_GOALS = {
     "根据已确认的交接材料继续未完成的工程任务。",
@@ -64,6 +65,8 @@ def _task(run: dict, task_id: str) -> dict:
 
 def _eligible(run: dict, task: dict) -> bool:
     return (task["status"] == "queued"
+            and (not run["_applied"] or task["id"] == "review")
+            and not task.get("_must_reassign")
             and all(_task(run, name)["status"] == "done" for name in task["depends"])
             and (task["id"] != "review" or bool(run["_proposal"] and not run["conflicts"])))
 
@@ -77,7 +80,10 @@ def _needs_resume(run: dict) -> bool:
 def _public(value: Any) -> Any:
     """Internal proposal IDs, paths to agent profiles and shared memory stay in the service."""
     if isinstance(value, dict):
-        return {key: _public(item) for key, item in value.items() if not key.startswith("_")}
+        visible = {key: _public(item) for key, item in value.items() if not key.startswith("_")}
+        if value.get("_must_reassign"):
+            visible["needs_assignment"] = True
+        return visible
     if isinstance(value, list):
         return [_public(item) for item in value]
     return value
@@ -119,9 +125,66 @@ def _combine(run: dict) -> None:
     run["conflicts"] = sorted(conflicts)
 
 
+def _history_binding(run: dict) -> str:
+    """Identify the exact team and text previously shown, not a new event-log summary."""
+    recipients = [(a["id"], a["label"], a["identity"]) for a in run["_agents"]]
+    record = ["history-v1", run["id"], run["_snapshot"], run["goal"], recipients, run["_context"]]
+    return sha256(json.dumps(record, separators=(",", ":")).encode()).hexdigest()
+
+
+def _history_pending(run: dict) -> bool:
+    # Older ordinary collaborations could attach a summary without explicit selection.
+    return bool(run.get("_context")) and run.get("_history_approval") != _history_binding(run)
+
+
+def _fixed_provider(run: dict, agent: dict) -> bool:
+    """Handoffs, protected routes and partial merges never delegate on a connection error."""
+    handoff = run.get("_handoff", run["goal"] in _LEGACY_HANDOFF_GOALS and run["plan"].get("handoff"))
+    guarded = agent["id"] == "antigravity" and ("proxy" in agent.get("_requires", ()) or agent.get("_policy_failed"))
+    return bool(handoff or run["_applied"] or guarded)
+
+
+def _review_binding(run: dict, verdict: dict, evidence: list) -> str:
+    """A consistency fingerprint, not authentication. Mint only from a completed live review."""
+    roles_seen = [(t["id"], t["attempt"], t["agent"], t["_choice"],
+                   run["_agents"][t["_choice"]]["identity"]) for t in run["tasks"]]
+    record = ["review-v1", run["id"], run["_snapshot"], run["_ignore"], run["_proposal"],
+              run["goal"], run["_context"], run["plan"], roles_seen, verdict, evidence]
+    return sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _current_approval(run: dict) -> bool:
+    task = _task(run, "review")
+    verdict, evidence = run["review"], task.get("evidence")
+    return (verdict["verdict"] == "approve" and verdict.get("tests") == "passed"
+            and bool(run["_proposal"]) and not run["conflicts"]
+            and all(t["status"] == "done" and t["attempt"] > 0 for t in run["tasks"])
+            and verdict.get("reviewed_files") == sorted(run["_proposal"])
+            and type(task.get("exit_code")) is int and task["exit_code"] == 0 and not task.get("error")
+            and isinstance(evidence, list) and bool(evidence)
+            and current_test_receipt(verdict, list(run["_proposal"]))
+            and bool(task.get("_review_binding"))
+            and task["_review_binding"] == _review_binding(run, verdict, evidence))
+
+
+def _expire_review(run: dict) -> bool:
+    # A finished merge remains history. Resolve pending Vault writes before
+    # deciding whether any still-unapplied changes need a new review.
+    if (run["_mode"] in ("integrated", "committing") or run["review"]["verdict"] != "approve"
+            or _current_approval(run)):
+        return False
+    reviewer = _task(run, "review")
+    run["_stale_approval"] = {"review": run["review"], "attempt": reviewer["attempt"],
+                              "binding": reviewer.get("_review_binding"), "evidence": reviewer.get("evidence")}
+    reviewer["detail"] = _STALE_REVIEW
+    run["review"] = {**_PENDING, "verdict": "unverified", "reason": _STALE_REVIEW}
+    return True
+
+
 def _derive_state(run: dict) -> None:
     """Derive the user-facing state from persisted work, never from a worker's summary."""
     _combine(run)
+    _expire_review(run)
     tasks = run["tasks"]
     review = _task(run, "review")
     if run["_mode"] != "active":
@@ -177,6 +240,7 @@ class Scheduler:
         self._active: dict[tuple[str, str], _Attempt] = {}
         self._pending_modes: dict[str, str] = {}
         self._previews: dict[str, dict] = {}
+        self._history_preview: tuple[str, str, str] | None = None
         self._closed = False
         self._capacity, self._timeout = max_workers, timeout
         self._authorize = authorize
@@ -228,6 +292,8 @@ class Scheduler:
                 (run["id"], run["at"], run["status"], dump(run)),
             )
         self._previews.pop(run["id"], None)
+        if self._history_preview and self._history_preview[0] == run["id"]:
+            self._history_preview = None
         if self._on_event:
             for item in run["tasks"]:
                 self._emit(run, item)
@@ -263,6 +329,7 @@ class Scheduler:
             run = json.loads(raw)
             tasks = run["tasks"]
             if (run["id"] != run_id or not re.fullmatch("[a-f0-9]{32}", run_id)
+                    or not isinstance(run["_context"], str) or len(run["_context"]) > 32_000
                     or [t["id"] for t in tasks] != list(_DAG)):
                 raise ValueError
             for task in tasks:
@@ -280,6 +347,8 @@ class Scheduler:
             applied = run["_applied"] + run.get("_commit", [])
             if len(set(applied)) != len(applied) or not set(applied).issubset(run["_proposal"]):
                 raise ValueError
+            if applied and any(t["status"] != "done" for t in tasks if t["id"] != "review"):
+                raise ValueError
             combined = dict(run)
             _combine(combined)
             if (combined["_proposal"] != run["_proposal"] or combined["conflicts"] != run["conflicts"]):
@@ -290,6 +359,10 @@ class Scheduler:
                         or review["verdict"] != "approve" or review["tests"] != "passed"
                         or set(review["reviewed_files"]) != set(run["_proposal"])):
                     raise ValueError
+            if run["_context"]:
+                _history_binding(run)  # validate recipient and snapshot fields before any preview
+            if _expire_review(run):
+                _derive_state(run)
             return run
         except (TypeError, ValueError, IndexError, KeyError, AttributeError, RecursionError):
             raise ValueError(_CORRUPT) from None
@@ -322,6 +395,8 @@ class Scheduler:
                 self._save(run)
                 continue
             if not any(t["status"] in _ACTIVE for t in run["tasks"]) and not _needs_resume(run):
+                if self._quarantine_switches(run):
+                    self._save(run)
                 continue
             mode = "stopped" if run["_mode"] == "stopped" else "paused"
             for task in run["tasks"]:
@@ -330,6 +405,7 @@ class Scheduler:
                                 finished_at=utc())
                     self._archive(task)
                     task["pid"] = None
+            self._quarantine_switches(run)
             run.update(_mode=mode, detail="Recovered local progress after interruption. Resume when ready.")
             self._save(run)
 
@@ -341,6 +417,8 @@ class Scheduler:
     def _view(self, run: dict) -> dict:
         """A volatile completion is neither a live process nor a durable success."""
         result = _public(run)
+        if run["_mode"] not in {"integrated", "committing"} and _history_pending(run):
+            result["needs_history_review"] = True
         mode = self._pending_modes.get(run["id"])
         if mode:
             result.update(status=mode, pending_save=True, detail=_SAVE_DETAIL)
@@ -590,6 +668,8 @@ class Scheduler:
                 "_ignore": IgnoreRules(self.root).fingerprint, "_applied": [], "plan": blueprint,
                 "tasks": [], "review": dict(_PENDING), "conflicts": [], "changes": 0,
             }
+            if context:
+                run["_history_approval"] = _history_binding(run)
             reviewer = next((i for i, a in enumerate(selected) if a["id"] == "codex"), 0)
             for index, descriptor in enumerate(roles(blueprint)):
                 choice = reviewer if descriptor["id"] == "review" else index % len(selected)
@@ -611,8 +691,10 @@ class Scheduler:
                 or any(a.result is not None for a in self._active.values())):
             return
         run = self._load(run_id)
-        if run["_mode"] != "active":
+        if run["_mode"] != "active" or _history_pending(run):
             return
+        if self._quarantine_switches(run):
+            self._save(run)
         for task in run["tasks"]:
             if len(self._active) >= self._capacity:
                 return
@@ -729,6 +811,8 @@ class Scheduler:
                 self._finalize(key, active, result)
 
     def _perform(self, key: tuple, active: _Attempt, run: dict, task: dict) -> dict:
+        if _history_pending(run):
+            raise ValueError("history_review")
         agent = run["_agents"][task["_choice"]]
         if not self._permitted(agent):
             return dict(_DENIED)
@@ -821,8 +905,15 @@ class Scheduler:
                         "detail": "The reviewer modified its working copy. The review cannot be trusted."}
             verdict = review_result(parsed["text"], review_events(parsed), list(additions), workspace=workspace)
             verdict["reason"] = self._clean(verdict["reason"], run, settings)
-            return {**fields, "status": "done", "detail": verdict["reason"], "_review": verdict}
+            return self._completed_review(run, verdict, fields)
         return {**fields, **self._result(task["id"], self._work.collect(run, task))}
+
+    @staticmethod
+    def _completed_review(run: dict, verdict: dict, fields: dict) -> dict:
+        result = {**fields, "status": "done", "detail": verdict["reason"], "_review": verdict}
+        if verdict["verdict"] == "approve":
+            result["_review_binding"] = _review_binding(run, verdict, fields["evidence"])
+        return result
 
     @staticmethod
     def _result(role: str, proposals: dict) -> dict:
@@ -919,11 +1010,7 @@ class Scheduler:
             task["_retries"] += 1
             self._retain_partial(run, task)
             choices = run["_agents"]
-            # The selected handoff reviewer is not a backup developer (or vice
-            # versa). Only an explicit reassignment may change that allocation.
-            # Old records predate the dispatch flag and used fixed service goals.
-            handoff = run.get("_handoff", run["goal"] in _LEGACY_HANDOFF_GOALS and run["plan"].get("handoff"))
-            if task["error"] == "offline" and not handoff:
+            if task["error"] == "offline" and not _fixed_provider(run, choices[task["_choice"]]):
                 backup = next((i for i, a in enumerate(choices) if a["id"] != task["agent"]), None)
                 if backup is not None:
                     self._assign(task, choices, backup)
@@ -937,6 +1024,78 @@ class Scheduler:
     @staticmethod
     def _assign(task: dict, choices: list[dict], index: int) -> None:
         task.update(_choice=index, agent=choices[index]["id"], label=choices[index]["label"])
+
+    @staticmethod
+    def _detach_artifacts(run: dict, task: dict) -> None:
+        """Retain provenance without giving the next attempt a path to reuse these files."""
+        task["_quarantined_attempt"] = task["attempt"]
+        keys = ("_seed", "_materialized", "_changes", "_review_binding", "output", "evidence",
+                "feedback", "files", "activity", "exit_code")
+        saved = task["_quarantined_artifacts"] = {k: task.pop(k) for k in keys if k in task}
+        task.update(_changes={}, output="", evidence=[], feedback="", files=[], activity=None, exit_code=None)
+        if task["id"] == "review":
+            saved["review"] = run["review"]
+            run["review"] = dict(_PENDING)
+
+    def _quarantine_switches(self, run: dict) -> bool:
+        """Earlier queues could persist an automatic backup before pausing.
+
+        A manual assignment resets the retry counter, so never undo a user's
+        selection. Ignore a pause recorded while that backup was running.
+        Preserve already-integrated history and approved partial proposals.
+        """
+        changed = detached_source = False
+        choices = run["_agents"]
+        for task in run["tasks"]:
+            if not task.get("_retries") or task.get("_quarantined_attempt") == task["attempt"]:
+                continue
+            terminal = task["status"] in ("done", "failed", "blocked")
+            if terminal:
+                if run["_applied"]:
+                    continue
+            elif task["status"] not in ("queued", "paused", "stopped"):
+                continue
+            # The last record may be the backup's completed attempt. Trace it
+            # to the previous selection, even when interrupted during review.
+            prior = next((a for a in reversed(task["attempts"])
+                          if a["status"] not in ("paused", "stopped")
+                          and not (terminal and task.get("error") != "reassign_required"
+                                   and a["attempt"] == task["attempt"])), None)
+            if not prior or prior.get("error") != "offline":
+                continue
+            recovering = task.get("error") == "reassign_required" and prior["attempt"] != task["attempt"]
+            if not recovering and (prior["agent"], prior.get("label")) == (task["agent"], task["label"]):
+                continue
+            candidates = [i for i, a in enumerate(choices) if a["id"] == prior["agent"]]
+            # Automatic retries never have authority to switch accounts on
+            # the same provider. If the source is unknown, require a choice.
+            if (candidates and prior["agent"] != task["agent"]
+                    and not any(_fixed_provider(run, choices[i]) for i in candidates)):
+                continue
+            if prior["attempt"] != task["attempt"]:
+                # An old resume may already have replaced the original seed
+                # with the backup's files. Keep that evidence locally but
+                # never seed, review or offer manual edits in the wrong copy.
+                self._detach_artifacts(run, task)
+                detached_source |= task["id"] != "review"
+            matching = [i for i in candidates if choices[i]["label"] == prior.get("label")]
+            if len(matching) == 1:
+                self._assign(task, choices, matching[0])
+            else:
+                task["_must_reassign"] = True
+            task.update(status="failed", error="reassign_required", pid=None,
+                        detail="Automatic reassignment was cancelled. Confirm the environment before continuing.")
+            changed = True
+        reviewer = _task(run, "review")
+        if (detached_source and reviewer["attempt"] and reviewer["status"] not in _ACTIVE
+                and reviewer.get("_quarantined_attempt") != reviewer["attempt"]):
+            # A completed reviewer may quote the invalid proposal in feedback
+            # that would otherwise be sent to the newly authorized author.
+            self._detach_artifacts(run, reviewer)
+            if reviewer.get("error") != "reassign_required":
+                reviewer.update(status="queued", detail="Waiting for an updated proposal.",
+                                finished_at=None, pid=None, error=None, _retries=0)
+        return changed
 
     def _retain_partial(self, run: dict, task: dict) -> None:
         """Never replay an unconfirmed deletion from a crashed or interrupted worker."""
@@ -967,11 +1126,41 @@ class Scheduler:
     @staticmethod
     def _invalidate_review(run: dict, task: dict) -> None:
         review = _task(run, "review")
+        review.pop("_review_binding", None)
         task["feedback"] = run["review"].get("reason", "")
         run["review"] = dict(_PENDING)
-        if task["id"] != "review":
+        if task["id"] != "review" and review.get("error") != "reassign_required":
             review.update(status="queued", detail="Waiting for an updated proposal.", finished_at=None,
                           pid=None, output="", evidence=[], files=[], error=None, _retries=0, activity=None)
+
+    def review_history(self, run_id: str, *, approval: dict | None = None) -> dict:
+        """An upgrade must never turn an old automatic attachment into a new grant."""
+        with self._controls, self._lock:
+            self._flush_pending()
+            run = self._load(run_id)
+            if (not _history_pending(run) or self._unsaved(run_id)
+                    or any(key[0] == run_id for key in self._active)
+                    or run["_mode"] in {"integrated", "committing"}):
+                raise ValueError("history_review")
+            text = run["_context"]
+            if (not isinstance(text, str) or len(text) > 32_000 or "\0" in text
+                    or contains_secret(text) or redact(text) != text):
+                raise ValueError("unsafe_text")
+            for member in run["_agents"]:
+                self._verify_profile(member)
+            recipients = [{"id": a["id"], "label": a["label"]} for a in run["_agents"]]
+            binding = _history_binding(run)
+            previous, self._history_preview = self._history_preview, None
+            if approval is None:
+                proof = fresh_id() + fresh_id()
+                self._history_preview = run_id, binding, proof
+                return {"text": text, "proof": proof, "recipients": recipients}
+            if previous != (run_id, binding, approval.get("proof")) or approval.get("text") != text:
+                raise ValueError("history_review")
+            run["_history_approval"] = binding
+            # Consent does not resume, consume quota, or grant an additional member.
+            self._save(run)
+            return self._view(run)
 
     def control(
         self, run_id: str, action: str, task_id: str | None = None, agent: dict | None = None,
@@ -993,11 +1182,17 @@ class Scheduler:
                 if action in ("pause", "resume", "stop") and task_id:
                     raise ValueError("Use pause, resume or stop on the collaboration.")
                 if action not in ("pause", "stop"):
+                    if _history_pending(run):
+                        raise ValueError("history_review")
+                    if run["_applied"] and action != "resume" and (action != "retry" or task_id != "review"):
+                        raise ValueError("partial_integration")
                     if self.busy_id(except_run=run_id):
                         raise ValueError("active_run")
                     if self._profile_resolver:
                         for member in run["_agents"]:
                             self._verify_profile(member)
+                    if run["_applied"] and any(row["conflict"] for row in self._work.preview(run)):
+                        raise ValueError("stale")
                 choice = None
                 if action == "resume":
                     if mode not in ("paused", "stopped"):
@@ -1016,8 +1211,8 @@ class Scheduler:
                     targets = {t["id"] for t in run["tasks"]}
                 else:
                     task = _task(run, task_id)
-                    if run["_applied"]:
-                        raise ValueError("Some files were already integrated. Start a fresh run to revise the proposal.")
+                    if task.get("_must_reassign") and action != "reassign":
+                        raise ValueError("reassign_required")
                     if action == "reassign":
                         selected = self._agent(agent)
                         choice = next((i for i, a in enumerate(run["_agents"])
@@ -1075,6 +1270,7 @@ class Scheduler:
                         self._invalidate_review(run, task)
                         if choice is not None:
                             self._assign(task, run["_agents"], choice)
+                            task.pop("_must_reassign", None)
                         task.update(status="queued", detail="Queued for another attempt.", files=[], _changes={},
                                     _retries=0, error=None)
                 finally:
@@ -1110,7 +1306,7 @@ class Scheduler:
             run = self._load(run_id)
             if self.busy_id(except_run=run_id):
                 raise ValueError("active_run")
-            if run["status"] != "ready" or run["review"]["verdict"] != "approve" or run["review"]["tests"] != "passed":
+            if run["status"] != "ready" or not _current_approval(run):
                 raise ValueError("An independent review with passing test evidence is required before integration.")
             previous = self._previews.get(run_id, {})
             current = {item["path"]: item for item in self._work.preview(run)}

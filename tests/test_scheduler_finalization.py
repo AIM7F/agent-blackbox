@@ -1,10 +1,13 @@
 """Offline queue transitions. No threads, CLI launches, real profiles or process control."""
+from copy import deepcopy
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+from blackbox.jobs_plan import review_result
 from blackbox.scheduler import Scheduler
 from blackbox.vault import Vault
 
@@ -14,13 +17,17 @@ class FinalizationTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         base = Path(temporary.name)
+        self.enterContext(patch.object(Path, "home", return_value=base))
+        for name in ("subprocess.Popen", "blackbox.scheduler.execute", "blackbox.adapters.build_job",
+                     "socket.create_connection", "socket.socket.connect", "blackbox.connections.HTTPSConnection"):
+            guard = self.enterContext(patch(name, side_effect=AssertionError(name)))
+            self.addCleanup(guard.assert_not_called)
         self.root, self.data, profile = base / "project", base / "queue", base / "profile"
         self.root.mkdir()
         profile.mkdir()
         (self.root / "app.py").write_text("x = 0\n", encoding="utf-8")
         self.vault = Vault(self.root, base / "history")
         self.agents = [{"id": "codex", "profile": str(profile), "label": "Fixture"}]
-        self.enterContext(patch("blackbox.scheduler.execute", side_effect=AssertionError("no processes")))
         self.dispatched = []
         self.open()
         self.run_id = self.q.start("Update app.py and its tests.", self.agents)["id"]
@@ -50,6 +57,36 @@ class FinalizationTests(unittest.TestCase):
         with self.q._lock:
             self.q._finalize(key, active, result)
         return active
+
+    def review(self):
+        run = self.q._load(self.run_id)
+        events = [{"kind": "test", "command": "python -B -m unittest discover -s tests -v",
+                   "exit_code": 0, "output": "test_one (test_app.Case.test_one) ... ok\nRan 1 test in 0.010s\nOK\n"}]
+        message = json.dumps({"verdict": "approve", "reason": "Synthetic receipt.",
+                              "reviewed_files": ["app.py", "tests/test_app.py"]})
+        verdict = review_result(message, events, list(run["_proposal"]), workspace=run["tasks"][2]["workspace"])
+        self.assertEqual(verdict["verdict"], "approve")
+        fields = {"exit_code": 0, "evidence": self.q._evidence(events, run, {})}
+        return self.q._completed_review(run, verdict, fields)
+
+    def approved(self):
+        for role, path, data in (("implementation", "app.py", b"x = 2\n"),
+                                 ("tests", "tests/test_app.py", b"def test_one(): pass\n")):
+            self.complete(role, self.q._result(role, {path: self.q._work.store(data)}))
+        self.complete("review", self.review())
+        row = self.q._load(self.run_id)
+        self.assertEqual(row["status"], "ready")
+        return row
+
+    def replace_stored(self, row):
+        with self.q._db:
+            self.q._db.execute("UPDATE runs SET status=?,payload=? WHERE id=?",
+                               (row["status"], json.dumps(row), self.run_id))
+
+    def merge(self, *paths):
+        preview = {row["path"]: row for row in self.q.preview(self.run_id)}
+        return self.q.integrate(self.run_id, list(paths), {p: preview[p]["before"] for p in paths},
+                                proposed={p: preview[p]["after"] for p in paths})
 
     def test_heartbeat_failure_does_not_stop_a_worker_or_lose_final_progress(self):
         key = self.run_id, "implementation"
@@ -95,9 +132,8 @@ class FinalizationTests(unittest.TestCase):
     def test_approved_review_survives_failed_save_and_duplicate_callback(self):
         self.complete()
         self.complete("tests")
-        receipt = {"verdict": "approve", "reason": "Synthetic receipt.", "tests": "passed",
-                   "reviewed_files": ["app.py", "tests/test_app.py"]}
-        result = {"status": "done", "_review": receipt}
+        result = self.review()
+        receipt = result["_review"]
         with patch.object(self.q, "_save", side_effect=OSError()):
             active = self.complete("review", result)
             self.q._finalize((self.run_id, "review"), active, {"status": "failed"})
@@ -107,6 +143,136 @@ class FinalizationTests(unittest.TestCase):
         self.assertEqual(recovered["review"], receipt)
         self.assertEqual(len(recovered["tasks"][2]["attempts"]), 1)
         self.assertEqual(self.dispatched.count("review"), 1)
+
+    def test_saved_approval_requires_matching_files_roles_proof_and_worker_evidence(self):
+        valid = self.approved()
+        for part in ("legacy", "binding", "test", "same_paths", "attempt", "account", "evidence", "code",
+                     "goal", "context", "plan"):
+            with self.subTest(part=part):
+                row = deepcopy(valid)
+                reviewer = row["tasks"][2]
+                if part in ("legacy", "test"):
+                    del row["review"]["test_receipt"]
+                if part in ("legacy", "binding"):
+                    del reviewer["_review_binding"]
+                if part == "same_paths":
+                    replacement = self.q._work.store(b"x = 123\n")
+                    row["tasks"][0]["_changes"]["app.py"] = row["_proposal"]["app.py"] = replacement
+                if part == "attempt":
+                    author = row["tasks"][0]
+                    author["attempt"] += 1
+                    author["workspace"] = str(self.q._work.path(self.run_id, author["id"], author["attempt"]))
+                if part == "account":
+                    row["_agents"][0]["identity"] = "7" * 64
+                if part == "evidence":
+                    reviewer["evidence"][0]["exit_code"] = 1
+                if part == "code":
+                    reviewer["exit_code"] = False
+                if part == "goal":
+                    row["goal"] = "Alternate task"
+                if part == "context":
+                    row["_context"] = "Different acceptance criteria"
+                if part == "plan":
+                    row["plan"]["features"] = ["Different feature"]
+                self.replace_stored(row)
+                visible = self.q.get(self.run_id)
+                self.assertEqual((visible["status"], visible["review"]["verdict"]), ("review", "unverified"))
+                self.assertNotIn("_stale_approval", visible)
+                self.assertNotIn("_review_binding", visible["tasks"][2])
+                with self.assertRaisesRegex(ValueError, "independent review"):
+                    self.merge("app.py")
+        self.assertEqual((self.root / "app.py").read_text(), "x = 0\n")
+        self.replace_stored(valid)
+        self.q.shutdown()
+        self.open()
+        self.assertEqual(self.q.get(self.run_id)["status"], "ready")
+        self.assertEqual(self.dispatched, ["implementation", "tests", "review"])
+
+    def test_consistent_fingerprint_does_not_replace_a_valid_python_test_receipt(self):
+        valid = self.approved()
+        for invalid in ({"runner": "unknown"}, {"executed": False}, {"executed": 0},
+                        {"binding": "unverified"}, {"matched_files": ["tests/test_other.py"]}):
+            with self.subTest(invalid=invalid):
+                row = deepcopy(valid)
+                row["review"]["test_receipt"].update(invalid)
+                reviewer = row["tasks"][2]
+                fields = {"exit_code": 0, "evidence": reviewer["evidence"]}
+                stamped = self.q._completed_review(row, row["review"], fields)
+                reviewer["_review_binding"] = stamped["_review_binding"]
+                self.replace_stored(row)
+                self.assertEqual(self.q.get(self.run_id)["review"]["verdict"], "unverified")
+
+    def test_interrupted_old_partial_commit_recovers_existing_files_without_replaying_or_approving_more(self):
+        legacy = self.approved()
+        del legacy["tasks"][2]["_review_binding"]
+        del legacy["review"]["test_receipt"]
+        legacy.update(status="committing", _mode="committing", _commit=["app.py"])
+        self.replace_stored(legacy)
+        (self.root / "app.py").write_bytes(b"x = 2\n")
+        self.q.shutdown()
+        with patch.object(self.vault, "apply_changes", side_effect=AssertionError("No replay")):
+            self.open()
+            recovered = self.q.get(self.run_id)
+            self.assertEqual(recovered["recovery"], "matched")
+            self.assertEqual(recovered["integrated_files"], ["app.py"])
+            self.assertEqual(recovered["status"], "review")
+            with self.assertRaisesRegex(ValueError, "independent review"):
+                self.merge("tests/test_app.py")
+        self.assertFalse((self.root / "tests" / "test_app.py").exists())
+
+    def test_partial_legacy_approval_reopens_only_for_safe_review_then_finishes(self):
+        self.approved()
+        self.merge("app.py")
+        legacy = self.q._load(self.run_id)
+        del legacy["tasks"][2]["_review_binding"]
+        del legacy["review"]["test_receipt"]
+        self.replace_stored(legacy)
+        self.q.shutdown()
+        self.open()
+        run = self.q.get(self.run_id)
+        self.assertEqual(run["status"], "review")
+        self.assertEqual(run["integrated_files"], ["app.py"])
+        self.assertIn("fresh independent review", run["review"]["reason"])
+        for action, role in (("retry", "tests"), ("takeover", "implementation"), ("complete", "tests"),
+                             ("reassign", "review"), ("reassign", "implementation")):
+            with self.subTest(action=action, role=role), self.assertRaisesRegex(ValueError, "^partial_integration$"):
+                self.q.control(self.run_id, action, role, self.agents[0])
+        self.q.control(self.run_id, "pause")
+        self.assertEqual(self.q.control(self.run_id, "resume")["status"], "review")
+        self.assertEqual(self.dispatched, ["implementation", "tests", "review"])
+        self.q.control(self.run_id, "retry", "review")
+        self.q.control(self.run_id, "stop")
+        self.q.control(self.run_id, "resume")
+        self.assertEqual(self.dispatched, ["implementation", "tests", "review", "review", "review"])
+        self.complete("review", self.review())
+        after = self.q._load(self.run_id)
+        self.assertEqual(after["_stale_approval"]["review"], legacy["review"])
+        self.assertEqual(after["_proposal"], legacy["_proposal"])
+        self.assertEqual(self.merge("tests/test_app.py")["run"]["status"], "integrated")
+        historical = self.q._load(self.run_id)
+        del historical["tasks"][2]["_review_binding"]
+        del historical["review"]["test_receipt"]
+        self.replace_stored(historical)
+        self.q.shutdown()
+        self.open()
+        self.assertEqual(self.q.get(self.run_id)["status"], "integrated")
+        self.assertEqual((self.root / "app.py").read_text(), "x = 2\n")
+
+    def test_drift_on_either_side_of_partial_merge_prevents_new_review(self):
+        self.approved()
+        self.merge("app.py")
+        self.q.control(self.run_id, "pause")
+        for path in ("app.py", "tests/test_app.py"):
+            with self.subTest(path=path):
+                (self.root / "app.py").write_bytes(b"x = 2\n")
+                file = self.root / path
+                file.parent.mkdir(exist_ok=True)
+                file.write_bytes(b"external = True\n")
+                for action, task in (("retry", "review"), ("resume", None)):
+                    with self.assertRaisesRegex(ValueError, "^stale$"):
+                        self.q.control(self.run_id, action, task)
+                self.assertEqual(file.read_bytes(), b"external = True\n")
+        self.assertEqual(self.dispatched, ["implementation", "tests", "review"])
 
     def test_error_after_commit_does_not_duplicate_a_failed_attempt_or_retry(self):
         self.complete("tests")
