@@ -107,6 +107,8 @@ class AdapterTests(unittest.TestCase):
             ("claude", [self.claude, {**self.claude, "sessionId": str(uuid4())}]),
             ("claude", [{"type": "user", "message": {"content": "x"}}]),
             ("gemini", [{**self.gemini, "projectHash": "a" * 64}]),
+            ("gemini", [{"sessionId": self.session, "directories": [str(self.project)]}]),
+            ("gemini", [{"id": "earlier", "type": "user", "content": "foreign"}, self.gemini]),
             ("gemini", [self.gemini, {"$set": {"projectHash": "b" * 64}}]),
             ("gemini", [self.gemini, {"$set": {"sessionId": str(uuid4())}}]),
             ("gemini", [{**self.gemini, "directories": [str(self.base)]}]),
@@ -122,6 +124,8 @@ class AdapterTests(unittest.TestCase):
                     adapters.read_session("gemini", self.base / name, self.project, self.profile)
         self.log.write_text(json_lines(self.meta), encoding="utf-8")
         with patch.object(_reader, "MAX_LOG_SIZE", 1), self.assertRaisesRegex(ValueError, "too_large"):
+            adapters.read_session("codex", self.log, self.project, self.profile)
+        with patch.object(_reader, "MAX_JSON_SEPARATORS", 1), self.assertRaisesRegex(ValueError, "too_large"):
             adapters.read_session("codex", self.log, self.project, self.profile)
         duplicate = self.base / "another.jsonl"
         os.link(self.log, duplicate)
@@ -231,6 +235,16 @@ class AdapterTests(unittest.TestCase):
         ))
         self.assertFalse(gemini["failed"])
         self.assertEqual(gemini["text"], "First answer.")
+        self.assertEqual(gemini["events"][0]["source"], "gemini:2")
+
+    def test_unicode_paragraph_separators_are_not_jsonl_delimiters(self):
+        text = "part A\u2028code\u2029part B"
+        parsed = adapters.parse_output("codex", json_lines(
+            {"type": "item.completed", "item": {"type": "agent_message", "text": text}},
+            {"type": "turn.completed"},
+        ))
+        self.assertFalse(parsed["failed"])
+        self.assertEqual(parsed["text"], text)
 
     def test_vendor_failure_incomplete_malformed_and_cross_session_streams_fail(self):
         for agent, records in (

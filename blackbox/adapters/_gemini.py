@@ -23,6 +23,8 @@ class GeminiReader(Reader):
         super().__init__(*args)
         self.messages: dict[str, tuple[int, dict]] = {}
         self.deltas: list[str] = []
+        self.delta_line = 0
+        self.delta_at = None
 
     def _metadata(self, line: int, row: dict) -> None:
         if row.get("kind") == "subagent" or row.get("subagentMetadata"):
@@ -38,7 +40,7 @@ class GeminiReader(Reader):
                 raise ValueError("session_project_mismatch")
             self.verified = True
         for folder in row.get("directories", []):
-            self.match_root(folder)
+            self.match_root(folder, within=True)
         if "messages" in row:
             if not isinstance(row["messages"], list) or len(row["messages"]) > MAX_RECORDS:
                 raise ValueError("invalid_session_record")
@@ -47,13 +49,25 @@ class GeminiReader(Reader):
                 self._insert(index if line == 1 else line, message)
 
     def _insert(self, line: int, message: dict) -> None:
+        if not self.verified or not self.session_id:
+            raise ValueError("unverified_session_project")
         if not isinstance(message, dict) or not isinstance(message.get("id"), str):
             raise ValueError("invalid_session_record")
         if "sessionId" in message:
             self.identify(message["sessionId"])
         if "projectHash" in message:
             self._metadata(line, {"projectHash": message["projectHash"]})
-        self.messages[message["id"]] = (line, message)
+        # Gemini can replay a patch against an older message. Keep the fields
+        # it can affect, dropping private thoughts, large read-file results,
+        # and unrelated tool metadata as soon as each JSONL line is decoded.
+        public = {key: message[key] for key in ("type", "timestamp", "content", "displayContent")
+                  if key in message}
+        public["toolCalls"] = [
+            {key: tool[key] for key in ("name", "id", "args", "status", "result", "timestamp") if key in tool}
+            for tool in message.get("toolCalls", [])
+            if isinstance(tool, dict) and tool.get("name") == "run_shell_command"
+        ]
+        self.messages[message["id"]] = (line, public)
 
     def _patch(self, line: int, patch: dict) -> None:
         for change in (patch, *patch.get("updates", [])):
@@ -116,20 +130,26 @@ class GeminiReader(Reader):
                     self.events.result(line, command, _shell_output(tool["result"]),
                                        failed=tool.get("status") == "error", at=at)
 
-    def _flush(self, line: int, at: object) -> None:
+    def _flush(self) -> None:
         if self.deltas:
             self.answer = "".join(self.deltas)
-            self.events.add(line, "claim", self.answer, at)
+            self.events.add(self.delta_line, "claim", self.answer, self.delta_at)
             self.deltas.clear()
 
     def stream(self, line: int, row: dict) -> None:
         event, at = row.get("type"), row.get("timestamp")
         if event == "message" and row.get("role") == "assistant":
-            if not row.get("delta"):
-                self.deltas.clear()
-            self.deltas.append(text_parts(row.get("content")))
+            text = text_parts(row.get("content"))
+            if self.deltas and not row.get("delta"):
+                if text.startswith("".join(self.deltas)):
+                    self.deltas.clear()
+                else:
+                    self._flush()
+            if not self.deltas:
+                self.delta_line, self.delta_at = line, at
+            self.deltas.append(text)
             return
-        self._flush(line, at)
+        self._flush()
         if event == "init":
             self.identify(row.get("session_id"))
         elif event == "message" and row.get("role") == "user":

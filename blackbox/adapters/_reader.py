@@ -14,6 +14,7 @@ from ._launch import local_path, profile_home, session_uuid
 MAX_LOG_SIZE = 64 * 1024 * 1024
 MAX_LINE_SIZE = 8 * 1024 * 1024
 MAX_RECORDS = 100_000
+MAX_JSON_SEPARATORS = 500_000
 _DENIED = {
     "settings.json", "settings.local.json", "config.json", "credentials.json",
     "auth.json", "oauth_creds.json", ".credentials.json", ".claude.json",
@@ -46,6 +47,10 @@ def _reject_duplicate_keys(pairs: list[tuple]) -> dict:
 
 
 def _parse(raw: bytes) -> dict:
+    # Bound the cost of a compact record that would expand to millions of
+    # Python containers before the provider-specific parser saw any fields.
+    if sum(raw.count(mark) for mark in (b",", b"{", b"[")) > MAX_JSON_SEPARATORS:
+        raise ValueError("session_too_large")
     row = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_reject_duplicate_keys)
     if not isinstance(row, dict):
         raise ValueError("invalid_session_record")
@@ -66,11 +71,14 @@ def _check_file(log: Path, agent: str) -> os.stat_result:
     relative = log.relative_to(provider_root) if provider_root else log
     if is_sensitive_path(relative.as_posix()):
         raise ValueError("invalid_session_file")
-    for path in (log, *log.parents):
+    # Reject parent links before inspecting any child behind them.
+    for path in (*reversed(log.parents), log):
         if path.is_symlink() or path.is_junction():
             raise ValueError("invalid_session_file")
     info = log.stat(follow_symlinks=False)
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+    attributes = getattr(info, "st_file_attributes", 0)
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+            attributes & (stat.FILE_ATTRIBUTE_OFFLINE | stat.FILE_ATTRIBUTE_REPARSE_POINT)):
         raise ValueError("invalid_session_file")
     if info.st_size > MAX_LOG_SIZE:
         raise ValueError("session_too_large")
@@ -147,7 +155,7 @@ class Reader:
         if not value:
             return
         if isinstance(id_, str) and id_:
-            self.commands[id_] = value
+            self.commands[id_] = clean(value)[:MAX_TEXT + 1]
         self.events.add(line, "command", value, at)
 
     def fail(self, line: int, error: object, at: object = None) -> None:
@@ -200,7 +208,9 @@ class Reader:
         if not isinstance(stdout, str) or len(stdout) > MAX_LOG_SIZE:
             raise ValueError("invalid_agent_output")
         try:
-            for number, line in enumerate(stdout.splitlines(), start=1):
+            # Unicode line/paragraph separators are legitimate inside a JSON
+            # string. Only LF delimits an event on the provider wire.
+            for number, line in enumerate(stdout.split("\n"), start=1):
                 if number > MAX_RECORDS or len(line) > MAX_LINE_SIZE:
                     self.error = "agent_output_too_large"
                     break

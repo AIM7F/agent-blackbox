@@ -1,6 +1,7 @@
 """OpenAI Codex rollout JSONL and the separate codex exec --json event stream."""
 
 from collections import Counter
+from hashlib import sha256
 import json
 
 from ._events import clean, command_text, text_parts
@@ -23,7 +24,8 @@ class CodexReader(Reader):
         # Modern rollouts often duplicate a message in response_item and event_msg.
         # Only collapse a corresponding provider mirror, never repeated user turns.
         other = "event_msg" if record == "response_item" else "response_item"
-        key = (kind, text)
+        # Retain only a small fingerprint while looking for a duplicate record.
+        key = (kind, sha256(text.encode("utf-8", errors="replace")).digest())
         if self.mirrors[other, key]:
             self.mirrors[other, key] -= 1
             return

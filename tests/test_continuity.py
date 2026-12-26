@@ -106,6 +106,9 @@ class ContinuityTests(unittest.TestCase):
         self.assertEqual(packet["runs"], [])
         english = render_packet(packet, "en")
         self.assertIn("Unknown", english)
+        self.assertEqual(english.count("Unknown"), 1)
+        self.assertLessEqual(len(english.splitlines()), 5)
+        self.assertIn("Ask the owner", english)
         self.assertIn("does not restore a native session", english)
         self.assertIn("未知", render_packet(packet, "zh-CN"))
         self.assertNotIn("complete", english)
@@ -115,8 +118,9 @@ class ContinuityTests(unittest.TestCase):
         packet = build_packet(project(), [events()[1]], [], [])
         brief = render_packet(packet, "en")
         self.assertIn("Unverified agent claim", brief)
-        self.assertIn("Recorded tests · Unknown", brief)
-        self.assertIn("Collaboration progress · Unknown", brief)
+        missing = next(line for line in brief.splitlines() if line.startswith("Unknown · "))
+        self.assertIn("test results", missing)
+        self.assertIn("collaboration progress", missing)
         self.assertIn("未核实", render_packet(packet))
         self.assertNotIn("Test record, not rerun", brief)
 
@@ -207,6 +211,12 @@ class ContinuityTests(unittest.TestCase):
             self.assertNotIn("isolated", record["project"]["goal"])
             if "%" not in location:
                 self.assertIn("then check tests", record["project"]["goal"])
+
+    def test_mixed_encoded_paths_still_produce_a_valid_export(self):
+        for text in ("%5Ccmd /private/notes", "alpha%2F! //test", "See https%253A%252F%252Fisolated.invalid"):
+            packet = build_packet({"goal": text}, [], [], [])
+            self.assertNotIn("isolated", dump_packet(packet))
+            self.assertEqual(packet, load_packet(dump_packet(packet)))
 
     def test_short_brief_prioritizes_the_original_goal_and_plan(self):
         rows = [{"id": i, "kind": "note", "text": "Long note " + str(i) + "x" * 500} for i in range(120)]
@@ -313,6 +323,52 @@ class ContinuityTests(unittest.TestCase):
 
 
 class ImportSafetyTests(unittest.TestCase):
+    def test_service_preview_and_authorized_transfer_only_add_an_unverified_note(self):
+        from blackbox.service import Service
+
+        with TemporaryDirectory() as folder:
+            base = Path(folder)
+            for name in ("source", "receiver", "codex", "claude", "gemini"):
+                (base / name).mkdir()
+            (base / "source" / "calc.py").write_text("value = 12\n", encoding="utf-8")
+            existing = base / "receiver" / "readme.md"
+            existing.write_text("Original content.\n", encoding="utf-8")
+
+            with patch("blackbox.adapters.profile_home", side_effect=lambda name, profile=None: base / name), \
+                 patch("blackbox.adapters.detect", return_value=[]):
+                app = Service(base / "records")
+                try:
+                    src = app.request("protect", {"agent": "codex", "root": str(base / "source"),
+                                                  "goal": "Support empty input."})
+                    dst = app.request("protect", {"agent": "gemini", "root": str(base / "receiver")})
+                    app.db.record(src["id"], "claim", "The task is done.", source="codex:10")
+                    app.db.record(src["id"], "test", "One assertion failed.", source="codex:11")
+                    out = app.request("packet", {"project": src["id"], "target": "gemini", "language": "en"})
+                    preview = app.request("inspect_packet", {"text": out["json"], "language": "en"})
+                    self.assertEqual(out["json"], preview["json"])
+                    self.assertIn("Unverified agent claim", preview["markdown"])
+                    self.assertEqual([], app.request("events", {"project": dst["id"]}))
+                    transfer = {"project": dst["id"], "text": out["json"]}
+                    with self.assertRaisesRegex(ValueError, "confirmation"):
+                        app.request("import_packet", transfer)
+                    self.assertEqual([], app.request("events", {"project": dst["id"]}))
+                    app.request("import_packet", dict(transfer, confirmed=True))
+                    notes = app.request("events", {"project": dst["id"]})
+                    self.assertEqual([(e["kind"], e["source"]) for e in notes], [("note", "import")])
+                    forward = app.request("packet", {"project": dst["id"], "target": "claude", "language": "en"})
+                    packet = load_packet(forward["json"])
+                    self.assertIsNone(packet["project"]["goal"])
+                    self.assertEqual([e["kind"] for e in packet["events"]], ["note"])
+                    self.assertIn("Unverified imported note", forward["markdown"])
+                    self.assertIn("Support empty input.", forward["markdown"])
+                    self.assertFalse(any(line.startswith("Test record, not rerun ·")
+                                         for line in forward["markdown"].splitlines()))
+                    self.assertNotIn("calc.py", packet["snapshot"]["paths"])
+                    self.assertEqual([existing], list((base / "receiver").iterdir()))
+                    self.assertEqual("Original content.\n", existing.read_text(encoding="utf-8"))
+                finally:
+                    app.close()
+
     def test_bad_json_values_and_duplicates(self):
         text = dump_packet(sample())
         for value in (
@@ -329,6 +385,7 @@ class ImportSafetyTests(unittest.TestCase):
                 load_packet(value)
 
     def test_import_rejects_capabilities_unrecognized_versions_and_unsafe_text(self):
+        forbidden_extension = "example.token"
         for path, bad in (
             (("version",), "1.1"), (("format",), "another-tool"), (("target",), "cmd.exe"),
             (("snapshot", "at"), "2020-02-31T12:00:00Z"), (("snapshot", "changes"), -2),
@@ -340,6 +397,7 @@ class ImportSafetyTests(unittest.TestCase):
             (("project", "notes"), "\ud800"), (("project", "name"), r"C:\Local\private"),
             (("project", "executable"), "run-anything"), (("project", "__proto__"), {}),
             (("extensions",), {"example.metadata": {"$ref": "https://example.invalid"}}),
+            (("extensions",), {forbidden_extension: SYNTHETIC_MARKER}),
             (("extensions",), {"constructor": "evil"}), (("extensions",), {"example.limit": 9000}),
         ):
             packet = sample()
