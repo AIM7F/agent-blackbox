@@ -110,7 +110,7 @@ class Events:
 
     def result(
         self, line: int, command: str, output: str, code: object = None,
-        *, failed: bool = False, at: object = None,
+        *, failed: bool = False, at: object = None, classify_test: bool = True,
     ) -> None:
         exit_code = code if type(code) is int else None
         suppressed = _unsafe_capture(command)
@@ -118,7 +118,7 @@ class Events:
         output = "[REDACTED]" if suppressed else clean(output)
         if failed or exit_code not in (None, 0):
             kind = "error"
-        elif _TEST.match(_SHELL.sub("", command[:1024]).strip("\"' ")):
+        elif classify_test and _TEST.match(_SHELL.sub("", command[:1024]).strip("\"' ")):
             kind = "test"
         else:
             kind = "result"

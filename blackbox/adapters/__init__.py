@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from ._antigravity import AntigravityReader
 from ._claude import ClaudeReader
 from ._codex import CodexReader
 from ._gemini import GeminiReader
@@ -15,12 +16,17 @@ __all__ = [
     "profile_home", "read_session", "session_directory",
 ]
 
-_READERS = {"codex": CodexReader, "claude": ClaudeReader, "gemini": GeminiReader}
+_READERS = {
+    "codex": CodexReader, "claude": ClaudeReader, "gemini": GeminiReader,
+    "antigravity": AntigravityReader,
+}
 
 
 def read_session(agent: str, log: Path, root: Path, profile: Path | None = None) -> dict:
     """Parse only this selected log. Native resume additionally requires matching profile storage."""
     check_agent(agent)
+    if agent == "antigravity":
+        raise ValueError("native_unavailable")
     return _READERS[agent](agent, directory(root)).transcript(Path(log), profile)
 
 

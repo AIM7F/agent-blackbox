@@ -10,6 +10,7 @@ _PRIVATE_DIRS = frozenset({
     ".git", ".hg", ".svn", ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker",
     ".config", ".claude", ".codex", ".gemini", ".npm", ".netrc", ".pki", ".gcloud",
     ".agent-blackbox", "credentials", "secrets", ".secrets", ".password-store",
+    ".antigravity", ".antigravity-cli", ".antigravity-server", "antigravity-cli",
 })
 _PRIVATE_FILES = frozenset({
     "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".npmrc", ".pypirc", ".yarnrc",
@@ -18,6 +19,9 @@ _PRIVATE_FILES = frozenset({
     ".git-credentials", ".gitconfig", "login data", "cookies", "cookies.txt", "cookies.json",
     "master.key", "service-account.json", "service_account.json", "kubeconfig", "htpasswd",
     ".htpasswd", "private_key", "terraform.tfstate", "local.settings.json", "oauth_creds.json",
+    ".bash_history", ".zsh_history", ".python_history", "consolehost_history.txt", ".envrc",
+    ".pgpass", ".s3cfg", "settings-security.xml", ".authinfo", ".my.cnf", ".credentials",
+    "sftp.json", "auth-config.json", "auth_config.json", ".curlrc", "_curlrc", ".wgetrc",
 })
 _PRIVATE_SUFFIXES = (
     ".pem", ".pfx", ".p12", ".der", ".key", ".pkcs12", ".keystore", ".jks", ".kdbx",
@@ -61,29 +65,134 @@ _TOKENS = re.compile(
     r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{5,})"
 )
 _AUTH = re.compile(r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9_./=+~%-]{4,}")
-_URL_CREDENTIAL = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,30}://)[^/\s@<>]{1,1024}@")
-_COOKIES = re.compile(r"(?im)((?:^|[\s'\x22])(?:set-cookie|cookie|authorization|proxy-authorization)['\x22]?\s*:\s*)[^\r\n]+")
+_URL_CREDENTIAL = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,30}://)[^/\s<>]{1,1024}@")
+_BARE_USERINFO = re.compile(
+    r"""(?i)(?<![\w.-])[\w.-]{1,128}:[^\s@/'"<>]{1,1024}@(?=[a-z0-9\[])"""
+)
+_COOKIES = re.compile(
+    r"""(?im)((?:^|[\s'"])(?:set-cookie|cookie|authorization|proxy-authorization)['"]?[ \t]*:[ \t]*)([^\r\n]+)"""
+)
+# A JSON-quoted note in the recovery brief has a closing quote after the
+# placeholder. Never discard that delimiter, or the second filter pass will
+# misclassify a sanitized brief as containing a new credential.
+_CLEAN_HEADER = re.compile(
+    r"""['"]?\[REDACTED\](?:\\?['"])?[ \t]*(?:[,}\]]+|· [a-z]-[0-9a-f]{16})?[ \t]*"""
+)
 _KEY = (
-    r"(?:[a-z0-9_.-]{0,64}[-_.])?(?:api[-_]?key|access[-_]?key(?:[-_]?id)?|"
+    r"(?:[a-z0-9][a-z0-9_.-]{0,63}[-_.])?(?:api[-_]?key|access[-_]?key(?:[-_]?id)?|"
     r"access[-_]?token|refresh[-_]?token|auth[-_]?token|token|secret(?:[-_]?key)?|"
-    r"password|passwd|passphrase|pwd|client[-_]?secret|private[-_]?key|session[-_]?id|"
+    r"(?:cleartext|db|database|proxy|user|admin|pg|mysql|root)?password|passwd|passphrase|pwd|"
+    r"client[-_]?secret|private[-_]?key|session[-_]?id|"
+    r"session[-_]?token|api[-_]?token|secret[-_]?access[-_]?key|access[-_]?key[-_]?secret|"
     r"auth(?:orization)?|cookie|signature|sig|x[-_]?api[-_]?key|密[码碼]|密钥|金鑰|令牌)"
 )
+_QUOTED = (
+    r"""(?:[bfru]{1,2}|\$)?(?:"{3}[\s\S]*?(?:"{3}|\Z)|'{3}[\s\S]*?(?:'{3}|\Z)|"""
+    r""""(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?|\x60[^\x60]*\x60?)"""
+)
 _ASSIGNMENT = re.compile(
-    rf"""(?ix)(?<![a-z0-9])({_KEY}['"]?[ \t]*[:=][ \t]*)"""
-    r"""(\[REDACTED\]|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;&'"<>\]\x7d]+)"""
+    rf"""(?ix)(?<![a-z0-9])({_KEY}['"]?[ \t]*[:=][ \t]*(?:\r?\n[ \t]*)?)"""
+    rf"""({_QUOTED}|\[REDACTED\][^\s,;&'"<>\]\x7d]*|[^\s,;&'"<>\]\x7d]+)"""
+)
+_QUERY_KEY = re.compile(r"""(?i)([?&]key=)([^&\s#'"<>]+)""")
+_BLOCK = re.compile(rf"""(?i)(?<![a-z0-9]){_KEY}['"]?[ \t]*:[ \t]*[|>][-+0-9]*[ \t]*(?:#[^\n]*)?\r?\n""")
+_FALLBACK = re.compile(
+    rf"""(?i)(?<![a-z0-9])({_KEY}[ \t]*=[ \t]*)os\.(?:environ\.get|getenv)\([^,\r\n()]*,[ \t]*"""
+    rf"""(?:{_QUOTED}|[^\s,)]+)\)?"""
 )
 _OPTION = re.compile(
-    rf"""(?ix)(--{_KEY}\s+)("(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s]+)"""
+    rf"""(?ix)(--{_KEY}[ \t]+)({_QUOTED}|[^\s]+)"""
 )
+_USER_OPTION = re.compile(
+    rf"""(?i)(?<!\S)((?:--(?:proxy-)?user(?:[ \t]+|=)|-u[ \t]*))({_QUOTED}|[^\s]+)"""
+)
+_POWERSHELL = re.compile(
+    rf"""(?i)(\bSet-Variable[ \t]+(?:-Name[ \t]+)?['"]?{_KEY}['"]?[ \t]+(?:-Value[ \t]+)?)({_QUOTED}|\S+)"""
+)
+_SHORT_PASSWORD = re.compile(
+    r"""(?i)(\b(?:sshpass|mysql(?:admin|dump)?|mariadb|sqlcmd|(?:docker|podman)[ \t]+login)\b"""
+    rf"""[^\r\n]{{0,512}}?[ \t]-p[ \t]*)({_QUOTED}|[^\s-][^\s]*)"""
+)
+_SECURE_STRING = re.compile(
+    rf"""(?i)(\bConvertTo-SecureString[ \t]+(?:-String[ \t]+)?)({_QUOTED}|[^\s-]\S*)"""
+)
+_TERRAFORM = re.compile(
+    rf"""(?i)(\bvariable\s+['"]{_KEY}['"]\s*\x7b[^\x7b\x7d]*?\bdefault\s*=\s*)({_QUOTED}|\S+)"""
+)
+_XML_ELEMENT = re.compile(rf"(?i)(<{_KEY}[ \t]*>)[^<]+")
+_XML_SETTING = re.compile(
+    rf"""(?i)(<setting\b[^<>]{{0,1024}}?\bname\s*=\s*['"]{_KEY}['"][^<>]{{0,2048}}>\s*<value\s*>)[^<]+"""
+)
+_XML_TAG = re.compile(r"(?i)<(?:add|property|parameter|param|entry|meta)\b[^<>]*>")
+_XML_NAME = re.compile(rf"""(?i)\b(?:key|name)\s*=\s*['"]{_KEY}['"]""")
+_XML_VALUE = re.compile(rf"""(?i)(\b(?:value|content)\s*=\s*)({_QUOTED}|[^\s>]+)""")
 _EMPTY = {"", "null", "none", "false", "true", "undefined", REDACTED.lower(), "redacted"}
+_REFERENCE = re.compile(r"(?:os\.environ(?:\.get)?[\[(]?|process\.env\.[A-Za-z_][A-Za-z0-9_]*)")
+_ESCAPED_QUOTES = re.compile(r"""(?<!\\)\\+(['"])""")
+_PERCENT_ENCODING = re.compile(r"%[0-9a-fA-F]{2}")
+
+
+def _hide_header(match: re.Match) -> str:
+    if _CLEAN_HEADER.fullmatch(match.group(2)):
+        return match.group(0)
+    return match.group(1) + REDACTED
+
+
+def _hide_xml_tag(match: re.Match) -> str:
+    text = match.group(0)
+    if _XML_NAME.search(text):
+        return _XML_VALUE.sub(lambda m: m.group(1) + '"' + REDACTED + '"', text)
+    return text
+
+
+def _hide_user_option(match: re.Match) -> str:
+    # curl -u and --proxy-user frequently carry user:password pairs. Do not
+    # confuse the Python unbuffered flag before a Windows path with a password.
+    value = match.group(2).strip("'\"")
+    if ":" not in value or re.match(r"^[A-Za-z]:[\\/]", value):
+        return match.group(0)
+    return match.group(1) + REDACTED
 
 
 def _hide_value(match: re.Match) -> str:
     value = match.group(2).strip("'\"")
-    if value.casefold() in _EMPTY or value.startswith(("$", "os.environ", "process.env.")):
+    if value.casefold() in _EMPTY or _REFERENCE.fullmatch(match.group(2)):
         return match.group(0)
     return match.group(1) + REDACTED
+
+
+def _filter_plain(text: str) -> str:
+    value = _PEM.sub(REDACTED, text) if "-----" in text else text
+    if "<" in value:
+        value = _XML_ELEMENT.sub(r"\1" + REDACTED, value)
+        value = _XML_SETTING.sub(r"\1" + REDACTED, value)
+        value = _XML_TAG.sub(_hide_xml_tag, value)
+    if "@" in value:
+        value = _URL_CREDENTIAL.sub(r"\1" + REDACTED + "@", value)
+        value = _BARE_USERINFO.sub(REDACTED + "@", value)
+    if ":" in value:
+        if "\n" in value and ("|" in value or ">" in value) and _BLOCK.search(value):
+            # An indentation-sensitive scalar can span arbitrary lines.
+            return REDACTED
+        value = _COOKIES.sub(_hide_header, value)
+    value = _AUTH.sub(REDACTED, value)
+    if "-" in value:
+        value = _USER_OPTION.sub(_hide_user_option, value)
+        value = _POWERSHELL.sub(_hide_value, value)
+        value = _SECURE_STRING.sub(_hide_value, value)
+        if "-p" in value or "-P" in value:
+            value = _SHORT_PASSWORD.sub(_hide_value, value)
+    if "{" in value and "=" in value:
+        value = _TERRAFORM.sub(_hide_value, value)
+    if ":" in value or "=" in value:
+        if "os." in value:
+            value = _FALLBACK.sub(r"\1" + REDACTED, value)
+        if "?" in value or "&" in value:
+            value = _QUERY_KEY.sub(_hide_value, value)
+        value = _ASSIGNMENT.sub(_hide_value, value)
+    if "--" in value:
+        value = _OPTION.sub(_hide_value, value)
+    return _TOKENS.sub(REDACTED, value)
 
 
 def redact(text: str) -> str:
@@ -92,15 +201,15 @@ def redact(text: str) -> str:
         raise TypeError("text required")
     if not text:
         return text
-    value = _PEM.sub(REDACTED, text)
-    value = _URL_CREDENTIAL.sub(r"\1" + REDACTED + "@", value)
-    value = _COOKIES.sub(r"\1" + REDACTED, value)
-    value = _AUTH.sub(REDACTED, value)
-    value = _ASSIGNMENT.sub(_hide_value, value)
-    value = _OPTION.sub(_hide_value, value)
-    value = _TOKENS.sub(REDACTED, value)
+    # JSON inside a command line or a log message may have escaped keys and
+    # values. A partial replacement of the outer text risks leaving the value.
+    if '\\"' in text or "\\'" in text:
+        decoded = _ESCAPED_QUOTES.sub(r"\1", text)
+        if _filter_plain(decoded) != decoded:
+            return REDACTED
+    value = _filter_plain(text)
     # Cover percent-encoded credentials without rewriting ordinary URLs.
-    if "%" in value:
+    if "%" in value and _PERCENT_ENCODING.search(value):
         value = re.sub(r"[^\s<>]+", _hide_encoded, value)
     return value
 
@@ -108,10 +217,14 @@ def redact(text: str) -> str:
 def _hide_encoded(match: re.Match) -> str:
     item = match.group(0)
     if "%" in item:
-        decoded = unquote(item)
-        if decoded != item and (_TOKENS.search(decoded) or _URL_CREDENTIAL.search(decoded)
-                                or _ASSIGNMENT.sub(_hide_value, decoded) != decoded):
-            return REDACTED
+        decoded = item
+        for _ in range(3):
+            previous = decoded
+            decoded = unquote(previous)
+            if decoded == previous:
+                break
+            if _filter_plain(decoded) != decoded:
+                return REDACTED
     return item
 
 
