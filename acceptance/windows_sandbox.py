@@ -9,10 +9,10 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 from hashlib import file_digest, sha256
+import importlib.util
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import time
@@ -22,6 +22,41 @@ import xml.etree.ElementTree as ET
 HERE = Path(__file__).resolve().parent
 RELEASE = HERE.parent / "release"
 WSB = Path(os.getenv("LOCALAPPDATA", "")) / "Microsoft/WindowsApps/wsb.exe"
+STAGES = frozenset(("preflight", "integrity", "install", "offline-service", "unit-suite", "seed-history",
+                    "installed-ui", "uninstall", "reinstall", "reopen-history", "portable-extract",
+                    "portable-ui", "finished"))
+CORE_CHECKS = frozenset(("fresh_fixture", "empty_library", "fresh_library_launch_policy", "protect_and_capture",
+                         "bad_edit_preview", "selective_restore", "pre_restore_backup", "local_handoff_import",
+                         "automatic_capture", "interrupt_owned_service", "restart_and_recover",
+                         "watcher_resumed", "clean_reopen", "sqlite_integrity_and_sentinel"))
+
+
+class SandboxFailure(RuntimeError):
+    """Only controller-owned labels belong in the host report."""
+
+
+class CommandExit(SandboxFailure):
+    def __init__(self, code):
+        self.returncode = code
+        super().__init__("cli_nonzero")
+
+
+def cli_status(code=None, *, error=None):
+    """Classify the host CLI, never infer a guest exit code from its console output."""
+    if isinstance(error, (CommandExit, subprocess.CalledProcessError)):
+        code = error.returncode
+    elif error is not None:
+        for cls, label in ((subprocess.TimeoutExpired, "timeout"), (PermissionError, "permission_denied"),
+                           (FileNotFoundError, "not_found"), (OSError, "os_error"),
+                           (RuntimeError, "runtime_error")):
+            if isinstance(error, cls):
+                return {"status": label}
+        return {"status": "unexpected_error"}
+    if code is None:
+        return {"status": "running"}
+    if type(code) is not int or not -(2**31) <= code < 2**32:
+        return {"status": "unknown_exit"}
+    return {"status": "nonzero" if code else "zero", "exit_code": code}
 
 
 def digest(file: Path):
@@ -38,12 +73,9 @@ def now():
 def command(*args: str, timeout=80):
     done = subprocess.run([str(WSB), *args, "--raw"], capture_output=True, stdin=subprocess.DEVNULL,
                           timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW, shell=False)
-    output = (done.stdout + done.stderr).decode("utf-8-sig", errors="replace").strip()
     if done.returncode:
-        # Never record host contexts, object identifiers or console text.
-        codes = re.findall(r"0x[0-9A-Fa-f]+", output)
-        raise RuntimeError(f"Sandbox {args[0]} exited {done.returncode} {','.join(codes)}")
-    return output
+        raise CommandExit(done.returncode)
+    return (done.stdout + done.stderr).decode("utf-8-sig", errors="replace").strip()
 
 
 def is_running(guest_id):
@@ -69,15 +101,38 @@ def configuration(incoming, outgoing, nonce, memory=2304):
 
 
 def read_receipt(file: Path, nonce):
-    if file.is_symlink() or not file.is_file() or file.stat().st_nlink != 1 or file.stat().st_size > 65536:
-        return None
+    def unique(items):
+        row = dict(items)
+        if len(row) != len(items):
+            raise ValueError
+        return row
+
     try:
-        obj = json.loads(file.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeError, ValueError):
+        if file.is_symlink() or not file.is_file() or file.stat().st_nlink != 1:
+            return None
+        with file.open("rb") as stream:
+            raw = stream.read(65537)
+        if len(raw) > 65536:
+            return None
+        obj = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique)
+    except (OSError, UnicodeError, ValueError, RecursionError):
         return None
     if not isinstance(obj, dict) or obj.get("nonce_sha256") != sha256(nonce.encode()).hexdigest():
         return None
     return obj
+
+
+def unit_helper():
+    """Load only the adjacent helper even under python -I. Never add a directory to sys.path."""
+    path = HERE / "guest_tests.py"
+    if path.is_symlink() or not path.is_file() or path.resolve(strict=True) != path or path.stat().st_nlink != 1:
+        raise SandboxFailure("invalid_unit_helper")
+    spec = importlib.util.spec_from_file_location("_blackbox_guest_tests", path)
+    if spec is None or spec.loader is None:
+        raise SandboxFailure("missing_unit_helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def stage(work, nonce, include_units=False):
@@ -110,36 +165,116 @@ def stage(work, nonce, include_units=False):
     evidence["binary"] = digest(RELEASE / "win-unpacked" / "Agent Blackbox.exe")
     evidence["runtime"] = digest(RELEASE / "win-unpacked/resources/runtime/python.exe")
     if include_units:
-        if __package__:
-            from .guest_tests import stage_inputs
-        else:
-            from guest_tests import stage_inputs
-        evidence.update(stage_inputs(incoming))
+        evidence.update(unit_helper().stage_inputs(incoming))
     (incoming / "build.json").write_text(json.dumps(evidence), encoding="ascii")
     (incoming / "nonce.txt").write_text(nonce, encoding="ascii")
     return incoming, outgoing, evidence
 
 
-def existing_login(guest_id, nonce, outgoing, startup):
+def existing_login(guest_id, nonce, outgoing, startup, proof):
     """Probe only the WDAG desktop we just connected. Dispatch setup at most once."""
     base = ["exec", "--id", guest_id, "--run-as", "ExistingLogin", "--command"]
     line = (r"powershell.exe -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden "
             r"-ExecutionPolicy RemoteSigned -File C:\ABXInput\guest.ps1 -Nonce " + nonce)
+    probes = proof["login_probes"] = []
+
+    def ready():
+        receipt = read_receipt(outgoing / "ready.json", nonce)
+        if (receipt and receipt.get("stage") == "desktop-ready" and receipt.get("result") == "READY"
+                and receipt.get("nonce_sha256") == sha256(nonce.encode()).hexdigest()):
+            # Keep the first valid observation even if dispatch fails or a late probe rewrites the file.
+            proof["ready"] = {key: receipt[key] for key in ("stage", "result", "nonce_sha256")}
+            return True
+        return False
+
     for attempt in range(12):
         if not is_running(guest_id):
-            raise RuntimeError("Test guest exited before a user session was available.")
+            raise SandboxFailure("guest_ended_before_login")
+        if attempt and ready():  # A previous probe may finish after the CLI times out.
+            break
         try:
             command(*base, line + " -ProbeDesktop", timeout=22)
-        except (RuntimeError, subprocess.TimeoutExpired):
-            pass  # Still require a receipt even if exec itself returned success.
-        ready = read_receipt(outgoing / "ready.json", nonce)
-        if ready and ready.get("stage") == "desktop-ready" and ready.get("result") == "READY":
-            return subprocess.Popen([str(WSB), *base, line, "--raw"], stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                    startupinfo=startup, shell=False)
+            probes.append(cli_status(0))
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            probes.append(cli_status(error=exc))
+        if ready():
+            break
         if attempt != 11:
             time.sleep(4)
-    raise RuntimeError("Offline foreground guest profile could not be verified. Setup was not requested.")
+    else:
+        raise SandboxFailure("no_verified_desktop")
+    try:
+        return subprocess.Popen([str(WSB), *base, line, "--raw"], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                startupinfo=startup, shell=False)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        proof["worker_status"] = cli_status(error=exc)
+        raise SandboxFailure("dispatch_failed") from None
+
+
+def unit_summary(units, expected):
+    """Count successful test cases, never infer passes from tests_run or the process exit code."""
+    fields = {"planned": "planned", "tests_run": "tests_run", "passed": "successful", "errors": "error_count",
+              "failures": "failure_count", "skips": "skip_count"}
+    summary = dict.fromkeys(fields)
+    summary["result"] = "INCOMPLETE" if expected else "NOT_REQUESTED"
+    if not expected or not units or units.get("unit_sha256") != expected:
+        return summary
+    for key, field in fields.items():
+        count = units.get(field)
+        if type(count) is int and 0 <= count < 2**31:
+            summary[key] = count
+    if units.get("result") == "FAIL" or summary["errors"] or summary["failures"]:
+        summary["result"] = "FAIL"
+        return summary
+    checks = units.get("checks")
+    skipped = units.get("skipped")
+    if (None in summary.values() or not summary["passed"] or summary["tests_run"] != summary["planned"]
+            or summary["passed"] + summary["skips"] != summary["tests_run"]
+            or units.get("errors") != [] or units.get("failures") != [] or not isinstance(skipped, list)
+            or summary["skips"] != len(skipped) or units.get("passed") is not True
+            or units.get("full_pass") is not (not skipped) or units.get("stage") != "finished"
+            or type(units.get("worker_exit")) is not int or units["worker_exit"] != 0
+            or not isinstance(checks, dict) or not all(v is True for v in checks.values())
+            or not all(checks.get(key) is True for key in (
+                "offline_at_start", "offline_at_end", "runtime_and_source", "suite_complete"))):
+        return summary
+    if skipped:
+        if skipped == [unit_helper().GIT_TEST] and units.get("result") == "PASS_WITH_SKIPS":
+            summary["result"] = "PASS_WITH_SKIPS"
+    elif units.get("result") == "PASS":
+        summary["result"] = "PASS"
+    return summary
+
+
+def collect_subreports(proof, outgoing, nonce):
+    """Keep the offline service and unit evidence even if a later UI phase times out."""
+    core = read_receipt(outgoing / "offline.json", nonce)
+    proof["offline_service"] = core
+    proof["core_result"] = "INCOMPLETE"
+    if core:
+        checks = core.get("checks")
+        if (core.get("schema") == "agent-blackbox.guest.v1" and core.get("result") == "PASS"
+                and core.get("passed") is True and isinstance(checks, dict) and CORE_CHECKS <= checks.keys()
+                and all(v is True for v in checks.values())):
+            proof["core_result"] = "PASS"
+        elif core.get("result") == "FAIL" or core.get("passed") is False:
+            proof["core_result"] = "FAIL"
+    if proof["units_requested"]:
+        units = read_receipt(outgoing / "unit.json", nonce)
+        proof["unit_suite"] = units
+        proof["unit_summary"] = unit_summary(units, proof["artifacts"]["unit.zip"])
+    else:
+        proof["unit_summary"] = unit_summary(None, None)
+
+
+def overall_result(proof, lifecycle_ok):
+    if not lifecycle_ok or proof["core_result"] != "PASS":
+        return "FAIL"
+    status = proof["unit_summary"]["result"]
+    if not proof["units_requested"]:
+        return "PASS" if status == "NOT_REQUESTED" else "FAIL"
+    return status if status in ("PASS", "PASS_WITH_SKIPS") else "FAIL"
 
 
 def exercise(work, seconds, session_zero=False, include_units=False, active_desktop=False):
@@ -158,15 +293,18 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
     proof["session"] = "guest-local-system" if session_zero else "guest-desktop"
     proof["entry"] = "existing-login" if active_desktop else ("session-zero" if session_zero else "logon")
     proof["units_requested"] = include_units
+    proof["core_result"] = "INCOMPLETE"
+    proof["unit_summary"] = unit_summary(None, hashes.get("unit.zip"))
     if is_running(guest_id):
-        raise RuntimeError("Unexpected existing sandbox ID.")
+        raise SandboxFailure("unexpected_existing_guest")
     created = False
+    desktop = worker = None
     try:
         print(now(), "Starting a new offline Windows Sandbox", flush=True)
         created = True
         raw = command("start", "--id", guest_id, "--config", config, timeout=150)
         if json.loads(raw).get("Id", "").lower() != guest_id or not is_running(guest_id):
-            raise RuntimeError("Could not identify the newly created test sandbox.")
+            raise SandboxFailure("new_guest_not_identified")
         # A desktop connection is required by the Sandbox CLI for the guest's
         # WDAGUtilityAccount session. Connect only to the nonce-bound new guest.
         start = subprocess.STARTUPINFO()
@@ -184,22 +322,21 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
                                    stderr=subprocess.DEVNULL, startupinfo=start, shell=False)
         if active_desktop:
             # LogonCommand was removed. The readiness probe never invokes the installer.
-            worker = existing_login(guest_id, nonce, outgoing, start)
-            proof["ready"] = read_receipt(outgoing / "ready.json", nonce)
+            worker = existing_login(guest_id, nonce, outgoing, start, proof)
         else:
             worker = desktop
         end = time.monotonic() + seconds
         login = time.monotonic() + 100
         while time.monotonic() < end:
             state = read_receipt(outgoing / "state.json", nonce)
-            if state and (not proof["stages"] or state["stage"] != proof["stages"][-1]):
+            if (state and isinstance(state.get("stage"), str) and state["stage"] in STAGES
+                    and (not proof["stages"] or state["stage"] != proof["stages"][-1])):
                 proof["stages"].append(state["stage"])
                 print(now(), "Guest phase:", state["stage"], flush=True)
             result = read_receipt(outgoing / "result.json", nonce)
             if result:
-                core = read_receipt(outgoing / "offline.json", nonce)
+                collect_subreports(proof, outgoing, nonce)
                 proof["guest"] = result
-                proof["offline_service"] = core
                 phases = ("installed", "reinstalled" if session_zero else "portable")
                 proof["payload"] = {p: read_receipt(outgoing / f"payload-{p}.json", nonce) for p in phases}
                 payload_ok = all(item and item.get("phase") == phase and item.get("result") == "PASS"
@@ -214,30 +351,40 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
                     history_ok = (first and last and first.get("verified") is True and last.get("verified") is True
                                   and first.get("binding") == last.get("binding") and first.get("versions", 0) >= 2
                                   and last.get("versions", 0) >= 2)
-                units_ok = not include_units
-                if include_units:
-                    units = read_receipt(outgoing / "unit.json", nonce)
-                    proof["unit_suite"] = units
-                    units_ok = (units and units.get("passed") is True and units.get("tests_run", 0) > 0
-                                and units.get("unit_sha256") == hashes["unit.zip"])
-                proof["result"] = "PASS" if (
-                    result.get("result") == "PASS" and result.get("checks", {}).get("offline_at_start")
-                    and result["checks"].get("offline_at_end") and all(result["checks"].values())
-                    and core and core.get("passed") is True and core.get("checks")
-                    and all(core["checks"].values()) and units_ok and history_ok and payload_ok
-                ) else "FAIL"
+                checks = result.get("checks")
+                proof["result"] = overall_result(proof, (
+                    result.get("result") == "PASS" and result.get("stage") == "finished"
+                    and isinstance(checks, dict) and checks.get("offline_at_start") is True
+                    and checks.get("offline_at_end") is True and checks.get("offline_core") is True
+                    and (not include_units or checks.get("unit_suite") is True)
+                    and all(v is True for v in checks.values()) and history_ok and payload_ok
+                ))
                 break
-            if not proof["stages"] and (time.monotonic() >= login or
-                                        ((session_zero or active_desktop) and worker.poll() is not None)):
-                proof["connect_status"] = worker.poll()
-                raise RuntimeError("No signed-in sandbox guest report.")
+            # Host wsb exec may exit before the guest writes its first receipt.
+            if not proof["stages"] and time.monotonic() >= login:
+                raise SandboxFailure("no_guest_report")
             time.sleep(1)
         if proof["result"] == "INCOMPLETE":
-            raise RuntimeError("Guest acceptance timed out.")
+            raise SandboxFailure("guest_timeout")
     except Exception as exc:
-        proof["error"] = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+        proof["error"] = str(exc) if isinstance(exc, SandboxFailure) else cli_status(error=exc)["status"]
+        if isinstance(exc, CommandExit):
+            proof["cli_failure"] = cli_status(error=exc)
         print("Incomplete:", proof["error"], flush=True)
     finally:
+        for label, process in (("connect_status", None if session_zero else desktop),
+                               ("worker_status", worker if active_desktop or session_zero else None)):
+            if process is not None:
+                try:
+                    proof[label] = cli_status(process.poll())
+                except Exception as exc:
+                    proof[label] = cli_status(error=exc)
+        if proof["result"] == "INCOMPLETE":
+            try:
+                collect_subreports(proof, outgoing, nonce)
+            except Exception:
+                # Receipt trouble must never prevent disposal of this new guest.
+                proof["subreports_unavailable"] = True
         if created:
             for attempt in range(2):
                 try:
@@ -251,8 +398,9 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
         proof["finished"] = now()
         if not proof["stopped"]:
             proof["result"] = "INCOMPLETE"
-            print("Check disposal of only this new sandbox:", guest_id, flush=True)
+            print("Disposal of this test sandbox could not be verified.", flush=True)
         (work / "report.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
+    print("Offline core:", proof["core_result"], "Unit suite:", json.dumps(proof["unit_summary"]), flush=True)
     print("Guest acceptance:", proof["result"], "Disposed:", proof["stopped"], flush=True)
     return 0 if proof["result"] == "PASS" else 1
 

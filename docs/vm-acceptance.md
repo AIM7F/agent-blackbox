@@ -36,18 +36,26 @@ Windows Sandbox 可单独检查一次性安装和离线操作。关闭后销毁�
 [控制器](../acceptance/windows_sandbox.py) 需要已启用 Windows Sandbox 的隔离测试机、可用的 `wsb.exe`、仓库中已核对的构建产物和一个尚不存在的本地工作目录。每次使用新的目录。只在获准的测试机使用控制器，不要直接执行访客入口。下例中的路径仅为可丢弃的实验目录。
 
 ```powershell
-python -B acceptance/windows_sandbox.py --offline-sandbox --session-zero --work 'D:\BlackboxQA\headless-001'
-python -B acceptance/verify_guest.py --headless 'D:\BlackboxQA\headless-001\report.json'
+python -I -B acceptance/windows_sandbox.py --offline-sandbox --session-zero --work 'D:\BlackboxQA\headless-001'
+python -I -B acceptance/verify_guest.py --headless 'D:\BlackboxQA\headless-001\report.json'
 ```
 
 - `--session-zero` 指定访客系统账户，使用自定义安装目录，跳过全部交互窗口。安装后通过产品运行时写入至少两个文件版本和一项工程决定，然后确认没有运行中的界面进程。完成卸载、原资料库摘要比对和重装后，核对同一工程的最早版本、当前版本和决定原文。`--headless` 要求完整的生命周期记录、前后离线状态及两轮历史摘要。没有这些证据就不通过。
 - 不带 `--session-zero` 的控制器尝试连接沙箱桌面，检查安装版和便携版窗口。默认复核命令仍要求这两组界面证据。无界面结果不能替代。若桌面前端异常，应停止这条路径并记录故障，不要反复重试或改动宿主系统。
-- 如需额外的离线单元测试，在控制器上加 `--unit`，使用另一个新目录。输入增加了经过核对的访客单元测试脚本和从 Git 索引提取的指定文件归档，运行时会核对产品源码。桌面报告复核可加 `--require-units` 强制要求单元报告。无界面报告在请求单元测试时自动核对。检查 `unit.json` 的标识、账号、归档摘要、模块、通过数及跳过数。缺少 Git 时允许唯一指定的 Git 用例跳过，标记 `PASS_WITH_SKIPS`。不把跳过用例计入通过数。
+- 如需额外的离线单元测试，在控制器上加 `--unit`，使用另一个新目录。输入增加了经过核对的访客单元测试脚本和从 Git 索引提取的指定文件归档，运行时会核对产品源码。桌面报告复核可加 `--require-units` 强制要求单元报告。无界面报告在请求单元测试时自动核对。检查 `unit.json` 的标识、账号、归档摘要、模块、通过数及跳过数。缺少 Git 时允许唯一指定的 Git 用例跳过，标记 `PASS_WITH_SKIPS`。控制器在这种情况下返回非零，独立读取器可接受准确标注的跳过记录。使用情况以 JSON 里的 `result` 和具体计数为准。
 - `--service-only` 仅用于复核既有的局部证据。服务阶段之后的独立单元阶段可以提供第二次离线观察。它不能替代整个流程的最终离线检查。该模式的最高结果为 `PARTIAL`，退出码非零，保留原来的整轮状态。
+
+未指定 `--unit` 时，新报告的 `unit_summary.result` 必须为 `NOT_REQUESTED`，各计数留空。已请求但缺少有效回执时为 `INCOMPLETE`。两者都不能计入单测通过数。复核 `--existing-login` 时，无论是否提供安装包报告，都要求 `READY` 回执与本轮访客标记匹配。
+
+控制器只接受本次新客体返回的第一份有效就绪回执。命令行客户端退出码和内部安装状态分开保存。微软的 [Sandbox CLI 文档](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-cli#exec)说明，`ExistingLogin` 需要已经存在的活动用户会话。登录时运行的 [WDAGUtilityAccount](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-configure-using-wsb-file#logon-command) 也不能直接证明程序以普通用户权限运行。
+
+新单测回执中的 `portable_diagnostics` 使用布尔值和空值区分进程提升、[新对象的默认所有者](https://learn.microsoft.com/en-us/windows/win32/secauthz/owner-of-a-new-object)、所有者文本别名和访问权限。测试只检查新建的客体目录和标记文件，不保存实际账户标识或权限描述，不改写原有目录权限。
 
 ### 安装内容逐项核对
 
 新的访客脚本在使用安装版、重装版或免安装版之前，都会先执行[独立的目录核对](../acceptance/guest_payload.py)。它对比同轮便携 ZIP 和实际文件，拒绝额外目录、重解析点、硬链接、文件变化和摘要不符。安装版不应出现便携标志，允许一个单独核验格式的 NSIS 卸载程序。为便于比较应用目录摘要，仅在计算摘要时加入 ZIP 中的便携标志。不要把卸载程序的格式检查理解为数字签名。
+
+访客身份、输入或输出位置未通过前置核对时，脚本不写文件。之后的目录核对失败会保留有限的错误分类。独立核验器只在阶段、本轮标记、核对脚本和预期便携包摘要相符时输出 `payload_failures`。预期摘要不能证明已安装文件通过核对。
 
 正常运行的交互式沙箱若未执行登录脚本，可另建一轮，使用 `--existing-login`。此模式移除登录启动命令，只在确认新访客的交互式测试身份、用户目录、离线状态及本轮标记后，调用一次安装步骤。探测没有成功时不安装。不能把 `wsb connect` 返回零视为已经成功登录。不要同时指定 `--session-zero`。
 

@@ -42,6 +42,13 @@ PREVIOUS_MODULES = LEGACY_MODULES | {"test_mixed_lead", "test_session_binding"}
 REVIEW_MODULES = PREVIOUS_MODULES | {"test_jobs_evidence", "test_scheduler_finalization"}
 UNIT_MODULES = REVIEW_MODULES | {"test_handoff_scope", "test_project_boundaries"}
 GIT_CASE = "tests.test_vault.ProjectTest.test_git_evidence_staged_worktree_no_config_execution"
+UNIT_TOTALS = {"planned": "planned", "tests_run": "tests_run", "passed": "successful",
+               "errors": "error_count", "failures": "failure_count", "skips": "skip_count"}
+PAYLOAD_ERRORS = frozenset("""
+    redirected folder regular_file not_local file_changed zip_digest zip_size zip_metadata
+    readme zip_scope zip_path marker zip_inventory unexpected_entry tree_size inventory
+    nsis_header phase payload_mismatch tree_changed build python_manifest verification_incomplete
+""".split())
 
 
 def digest(value):
@@ -80,6 +87,69 @@ def ordered(proof, core):
     # Host timestamps have whole-second precision. Allow small guest clock skew.
     tolerance = timedelta(seconds=3)
     return start < end and start - tolerance <= before < after <= end + tolerance
+
+
+def entry_matches(proof):
+    """Do not need a package report to check the first desktop receipt."""
+    if "entry" not in proof:
+        # Older receipts predate the separate login mode and payload checks.
+        return (not {"login_probes", "ready", "payload"}.intersection(proof)
+                and "guest_payload.py" not in (proof.get("artifacts") or {}))
+    if proof["entry"] != "existing-login":
+        return ("ready" not in proof and "login_probes" not in proof
+                and (proof.get("session"), proof["entry"]) in (
+                    ("guest-local-system", "session-zero"), ("guest-desktop", "logon")))
+    nonce = (proof.get("guest") or {}).get("nonce_sha256")
+    ready = proof.get("ready")
+    return (proof.get("session") == "guest-desktop" and digest(nonce) and isinstance(ready, dict)
+            and ready.get("nonce_sha256") == nonce and ready.get("result") == "READY"
+            and ready.get("stage") == "desktop-ready")
+
+
+def host_completed(proof):
+    """A skip must be reflected at both ends of the same guest run."""
+    if proof.get("error") or not entry_matches(proof):
+        return False
+    unit = proof.get("unit_suite") or {}
+    actual = proof.get("result")
+    if not {"unit_summary", "core_result", "login_probes"}.intersection(proof):
+        # Earlier controllers lacked a summary. Independent unit checks below
+        # still force any observed skip to appear in the final classification.
+        return actual == "PASS"
+    summary = proof.get("unit_summary")
+    if (type(proof.get("units_requested")) is not bool or proof.get("core_result") != "PASS"
+            or not isinstance(summary, dict) or summary.keys() != UNIT_TOTALS.keys() | {"result"}):
+        return False
+    if not proof["units_requested"]:
+        guest = proof.get("guest") or {}
+        return (actual == "PASS" and summary["result"] == "NOT_REQUESTED"
+                and all(summary[k] is None for k in UNIT_TOTALS) and "unit_suite" not in proof
+                and not {"unit.zip", "guest_tests.py"}.intersection(proof.get("artifacts") or {})
+                and not {"unit_suite", "hash_unit.zip", "hash_guest_tests.py"}.intersection(guest.get("checks") or {})
+                and "unit_exit" not in (guest.get("details") or {}))
+    requested = "PASS_WITH_SKIPS" if unit.get("skipped") == [GIT_CASE] else "PASS"
+    return (actual == requested == unit.get("result") == summary["result"]
+            and all(number(summary[k]) and summary[k] == unit.get(v) for k, v in UNIT_TOTALS.items()))
+
+
+def core_checks(proof):
+    if "core_result" in proof or "guest_payload.py" in (proof.get("artifacts") or {}):
+        return CORE_CHECKS | {"fresh_library_launch_policy"}
+    return CORE_CHECKS
+
+
+def ownership_flags(unit):
+    """Export only fixed boolean measurements, never paths, raw ACLs or identities."""
+    fields = {"elevated", "token_owner_is_user"} | {
+        f"{item}_{field}" for item in ("directory", "marker")
+        for field in ("owner_is_user", "owner_is_token_owner", "owner_alias", "owner_text_is_user",
+                      "dacl_protected", "dacl_matches_policy", "policy_accepts")
+    }
+    raw = unit.get("portable_diagnostics")
+    if not isinstance(raw, dict) or raw.keys() != fields or any(
+            value is not None and type(value) is not bool for value in raw.values()):
+        return None
+    return {key: raw[key] for key in sorted(fields)}
 
 
 def unit_checks(proof, nonce, system, files, outcomes, details):
@@ -133,7 +203,7 @@ def assess(proof, *, require_units=False):
         scope += (" Guest LocalSystem in Session 0 cannot establish ordinary user permissions, "
                   "default install location or interactive UX.")
     checks = {
-        "host_report_completed": proof.get("result") == "PASS" and not proof.get("error"),
+        "host_report_completed": host_completed(proof),
         "dedicated_folders": (
             proof.get("input_read_only") is True and proof.get("output") == "separate new directory"
         ),
@@ -180,7 +250,7 @@ def assess(proof, *, require_units=False):
             and success(core.get("provider_launches_requested")) and success(details.get("core_exit"))
             and outcomes.get("offline_core") is True
         ),
-        "service_checks_present_and_passed": flags(core.get("checks"), CORE_CHECKS),
+        "service_checks_present_and_passed": flags(core.get("checks"), core_checks(proof)),
         "sqlite_and_content_blocks_inspected": (
             number(core.get("sqlite_databases_checked"), 3) and number(core.get("blocks_inflated"), 3)
         ),
@@ -300,7 +370,7 @@ def assess_service(proof, *, headless=False):
         "schema": "agent-blackbox.guest-headless-verification.v1",
         "mode": "headless-install-lifecycle" if headless else "service-only",
         "result": result,
-        "original_guest_result": proof.get("result") if proof.get("result") in ("PASS", "FAIL") else "INCOMPLETE",
+        "original_guest_result": proof.get("result") if proof.get("result") in ("PASS", "PASS_WITH_SKIPS", "FAIL") else "INCOMPLETE",
         "service_result": "PASS" if service_passed else "FAIL",
         "strict_gui_result": full["result"],
         "checks": checks,
@@ -311,7 +381,7 @@ def assess_service(proof, *, headless=False):
                   "interactive desktop, portable UI, first-use, reboot, power loss or live agent claim."),
     }
     if service_passed:
-        report["core"] = {"required_checks": len(CORE_CHECKS), "databases": service["sqlite_databases_checked"],
+        report["core"] = {"required_checks": len(core_checks(proof)), "databases": service["sqlite_databases_checked"],
                           "inflated_blocks": service["blocks_inflated"]}
     if headless and checks["same_history_across_reinstall"]:
         report["history_versions"] = {phase: proof["history"][phase]["versions"] for phase in ("seed", "reopen")}
@@ -344,6 +414,30 @@ def receipt(path, max_bytes):
     return json.loads(raw, object_pairs_hook=unique, parse_constant=invalid_constant), sha256(raw).hexdigest()
 
 
+def payload_failures(proof):
+    """Export only a fixed code from a failed phase bound to this run and these inputs."""
+    guest = proof.get("guest") or {}
+    checks = guest.get("checks") or {}
+    nonce = guest.get("nonce_sha256")
+    files = proof.get("artifacts") or {}
+    records = proof.get("payload") or {}
+    if (not digest(nonce) or not entry_matches(proof) or "entry" not in proof
+            or not all(digest(files.get(k)) and checks.get("hash_" + k) is True
+                       for k in ("guest_payload.py", "portable.zip"))):
+        return {}
+    failures = {}
+    for phase in ("installed", "reinstalled" if proof["session"] == "guest-local-system" else "portable"):
+        item = records.get(phase) or {}
+        if (checks.get("runtime_" + phase) is True and checks.get("payload-" + phase) is False
+                and item.get("schema") == "agent-blackbox.guest-payload.v1" and item.get("phase") == phase
+                and item.get("result") == "FAIL" and item.get("nonce_sha256") == nonce
+                and item.get("expected_portable_sha256") == files["portable.zip"]
+                and item.get("helper_sha256") == files["guest_payload.py"]
+                and isinstance(item.get("error"), str) and item["error"] in PAYLOAD_ERRORS):
+            failures[phase] = item["error"]
+    return failures
+
+
 def verify_payload(proof, package):
     """Relate two guest file inventories to a separately verified local build."""
     headless = proof.get("session") == "guest-local-system"
@@ -354,8 +448,6 @@ def verify_payload(proof, package):
     hashes = proof.get("artifacts") or {}
     nonce = guest.get("nonce_sha256")
     version = package.get("version")
-    optional_probe = proof.get("entry") == "existing-login"
-    ready = proof.get("ready") or {}
     if not (
         proof.get("session") in ("guest-desktop", "guest-local-system")
         and package.get("result") == "PASS" and package.get("service_smoke") == "passed"
@@ -369,9 +461,7 @@ def verify_payload(proof, package):
         and digest(hashes.get("guest_payload.py")) and checks.get("hash_guest_payload.py") is True
         and digest(nonce) and records.keys() == set(phases)
         and (proof.get("offline_service") or {}).get("checks", {}).get("fresh_library_launch_policy") is True
-        and (proof.get("entry") == "session-zero" if headless else proof.get("entry") in ("logon", "existing-login"))
-        and (not optional_probe or (ready.get("nonce_sha256") == nonce
-             and ready.get("result") == "READY" and ready.get("stage") == "desktop-ready"))
+        and "entry" in proof and entry_matches(proof)
     ):
         return None
     for phase in phases:
@@ -419,10 +509,21 @@ def main():
             report["checks"]["payload_matches_package"] = bool(matched)
             if matched:
                 report["payload"] = matched
-                if "core" in report:
-                    report["core"]["required_checks"] = len(CORE_CHECKS) + 1
             else:
                 report["result"] = "FAIL"
+        failures = payload_failures(proof)
+        if failures:
+            report["payload_failures"] = failures
+        units = proof.get("unit_suite") or {}
+        if ("portable_diagnostics" in units and unit_breakdown(units) is not None
+                and digest(units.get("unit_sha256"))
+                and units["unit_sha256"] == (proof.get("artifacts") or {}).get("unit.zip")
+                and digest(units.get("nonce_sha256"))
+                and units["nonce_sha256"] == (proof.get("guest") or {}).get("nonce_sha256")):
+            flags = ownership_flags(units)
+            if flags is None:
+                raise ValueError
+            report["portable_diagnostics"] = flags
         report["evidence_sha256"] = fingerprint
     except (AttributeError, KeyError, OSError, OverflowError, RecursionError, TypeError, ValueError):
         print("Unsupported or unreadable Sandbox receipt.", file=sys.stderr)

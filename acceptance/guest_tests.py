@@ -259,6 +259,105 @@ def environment(nonce, account):
     return env
 
 
+PORTABLE_FIELDS = frozenset({"elevated", "token_owner_is_user"} | {
+    f"{object_type}_{field}" for object_type in ("directory", "marker")
+    for field in ("owner_is_user", "owner_is_token_owner", "owner_alias", "owner_text_is_user",
+                  "dacl_protected", "dacl_matches_policy", "policy_accepts")
+})
+
+
+def check_portable_diagnostics(values):
+    require(type(values) is dict and values.keys() == PORTABLE_FIELDS
+            and all(value is None or type(value) is bool for value in values.values()))
+
+
+def describe_permissions(values, kind, sddl, account, policy):
+    """Separate a literal owner-prefix mismatch from the remaining access rules."""
+    folder = kind == "directory"
+    values[f"{kind}_policy_accepts"] = policy(sddl, account, folder=folder)
+    match = re.fullmatch(r"O:([A-Z]{2}|S-[0-9-]+)D:(.*)", sddl)
+    if match:
+        owner, dacl = match.groups()
+        values[f"{kind}_owner_alias"] = len(owner) == 2
+        values[f"{kind}_owner_text_is_user"] = owner == account
+        values[f"{kind}_dacl_protected"] = "P" in dacl.partition("(")[0]
+        # Hypothetical text only. Never apply a descriptor or alter a test verdict.
+        values[f"{kind}_dacl_matches_policy"] = policy(f"O:{account}D:{dacl}", account, folder=folder)
+
+
+def portable_diagnostics():
+    """Inspect this offline worker's token and two disposable objects. No identity leaves this function."""
+    values = dict.fromkeys(sorted(PORTABLE_FIELDS))
+    try:
+        from ctypes import wintypes as w
+        from blackbox import portable
+
+        advapi = ctypes.WinDLL("advapi32.dll", winmode=0x800)
+        kernel = ctypes.WinDLL("kernel32.dll", winmode=0x800)
+        ptr = ctypes.POINTER(w.LPVOID)
+        advapi.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+        advapi.GetTokenInformation.argtypes = [w.HANDLE, w.INT, w.LPVOID, w.DWORD, ctypes.POINTER(w.DWORD)]
+        advapi.EqualSid.argtypes = [w.LPVOID, w.LPVOID]
+        advapi.GetNamedSecurityInfoW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, ptr, ptr, ptr, ptr, ptr]
+        advapi.GetNamedSecurityInfoW.restype = w.DWORD
+        kernel.CloseHandle.argtypes = [w.HANDLE]
+        kernel.LocalFree.argtypes = [w.LPVOID]
+        kernel.LocalFree.restype = w.LPVOID
+        token = w.HANDLE()
+
+        def token_info(number):
+            length = w.DWORD()
+            advapi.GetTokenInformation(token, number, None, 0, ctypes.byref(length))
+            require(0 < length.value < 65536)
+            data = ctypes.create_string_buffer(length.value)
+            require(advapi.GetTokenInformation(token, number, data, length, ctypes.byref(length)))
+            return data
+
+        require(advapi.OpenProcessToken(w.HANDLE(-1), 0x0008, ctypes.byref(token)))  # TOKEN_QUERY
+        try:
+            values["elevated"] = bool(w.DWORD.from_buffer(token_info(20)).value)  # TokenElevation
+            user_data, owner_data = token_info(1), token_info(4)  # TokenUser, TokenOwner
+            user, default_owner = w.LPVOID.from_buffer(user_data), w.LPVOID.from_buffer(owner_data)
+            require(user and default_owner)
+            values["token_owner_is_user"] = bool(advapi.EqualSid(user, default_owner))
+        finally:
+            kernel.CloseHandle(token)
+        account = portable.process_sid()
+
+        def inspect(path, kind):
+            owner, descriptor = w.LPVOID(), w.LPVOID()
+            # Compare binary identities independently of Windows' canonical SDDL abbreviations.
+            if not advapi.GetNamedSecurityInfoW(str(path), 1, 1, ctypes.byref(owner), None, None,
+                                                None, ctypes.byref(descriptor)):
+                try:
+                    if owner:
+                        values[f"{kind}_owner_is_user"] = bool(advapi.EqualSid(owner, user))
+                        values[f"{kind}_owner_is_token_owner"] = bool(advapi.EqualSid(owner, default_owner))
+                finally:
+                    kernel.LocalFree(descriptor)
+            describe_permissions(values, kind, portable._security_descriptor(path), account, portable._private)
+
+        scratch = WORK / "tmp" / "owner-probe"
+        require(scratch.parent.resolve(strict=True) == scratch.parent)
+        scratch.mkdir(mode=0o700)
+        try:
+            inspect(scratch, "directory")
+            marker = scratch / "probe"
+            with marker.open("xb"):
+                pass
+            try:
+                inspect(marker, "marker")
+            finally:
+                marker.unlink()
+        finally:
+            scratch.rmdir()
+    except Exception:
+        # Unavailable observations remain null. Never serialize an exception, SID, path or SDDL.
+        pass
+    check_portable_diagnostics(values)
+    return values
+
+
 def run_tests():
     """Run the complete discovered suite and emit sanitized identifiers only."""
     import unittest
@@ -288,6 +387,7 @@ def run_tests():
 
     sys.addaudithook(restrict)
     suite = unittest.defaultTestLoader.discover(str(SOURCE / "tests"), top_level_dir=str(SOURCE))
+    permissions = portable_diagnostics()
     planned = suite.countTestCases()
     expected_count = sum(
         1 for module in MODULES
@@ -346,7 +446,7 @@ def run_tests():
                 failures=failures[:32], errors=errors[:32], skipped=skipped[:32],
                 failure_count=len(failures), error_count=len(errors), skip_count=len(skipped),
                 seconds=round(time.monotonic() - started, 3), complete=complete,
-                passed=passed, full_pass=bool(passed and not skipped))
+                passed=passed, full_pass=bool(passed and not skipped), portable_diagnostics=permissions)
 
 
 def diagnostic(exc):
@@ -399,7 +499,8 @@ def main():
         result = json.loads(done.stdout)
         require(result.keys() == {"complete", "passed", "full_pass", "tests_run", "planned", "successful",
                                   "failures", "errors", "skipped", "modules", "error_count", "failure_count",
-                                  "skip_count", "seconds"})
+                                  "skip_count", "seconds", "portable_diagnostics"})
+        check_portable_diagnostics(result["portable_diagnostics"])
         report["stage"] = "offline_at_end"
         checks["offline_at_end"] = offline(account)
         require(checks["offline_at_end"])

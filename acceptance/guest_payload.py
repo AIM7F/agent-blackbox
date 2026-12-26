@@ -23,6 +23,12 @@ INPUT = Path(r"C:\ABXInput")
 OUTPUT = Path(r"C:\ABXResult")
 GUEST = Path(r"C:\Users\WDAGUtilityAccount")
 PHASES = ("installed", "reinstalled", "portable")
+SCHEMA = "agent-blackbox.guest-payload.v1"
+FAILURE_CODES = frozenset("""
+    redirected folder regular_file not_local file_changed zip_digest zip_size zip_metadata
+    readme zip_scope zip_path marker zip_inventory unexpected_entry tree_size inventory
+    nsis_header phase payload_mismatch tree_changed build python_manifest verification_incomplete
+""".split())
 DESKTOP = "Agent Blackbox.exe"
 RUNTIME = "resources/runtime/python.exe"
 PREFIX = "Agent Blackbox/App/"
@@ -277,6 +283,11 @@ def main():
         app, phase, target, meta, nonce_hash = arguments()
     except Exception:
         return 2  # No writes without the full guest and destination checks.
+    # Bind failures to the validated inputs, without presenting expected hashes
+    # as measurements of any files that could not be verified.
+    report = dict(schema=SCHEMA, phase=phase, result="FAIL", nonce_sha256=nonce_hash,
+                  expected_portable_sha256=meta["portable.zip"], helper_sha256=meta["guest_payload.py"],
+                  error="verification_incomplete")
     try:
         reference, readme = portable_reference(ROOT / "portable.zip", meta["portable.zip"])
         require(reference[DESKTOP] == meta["binary"] and reference[RUNTIME] == meta["runtime"], "build")
@@ -285,12 +296,13 @@ def main():
         rows = "".join(f"{name} {runtime[name]}\n" for name in sorted(runtime))
         require(sha256(rows.encode()).hexdigest() == PYTHON_MANIFEST, "python_manifest")
         evidence = compare(app, phase, reference, readme)
-        report = dict(schema="agent-blackbox.guest-payload.v1", phase=phase, result="PASS",
+        report = dict(schema=SCHEMA, phase=phase, result="PASS",
                       nonce_sha256=nonce_hash, portable_sha256=meta["portable.zip"], **evidence)
     except Invalid as exc:
-        report = {"error": str(exc)}
+        if str(exc) in FAILURE_CODES:
+            report["error"] = str(exc)
     except Exception:
-        report = {"error": "verification_incomplete"}
+        pass  # No raw exception text in guest evidence.
     try:
         with target.open("x", encoding="ascii") as stream:
             json.dump(report, stream, separators=(",", ":"))
