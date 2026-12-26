@@ -1,0 +1,31 @@
+{
+  "result": "PASS",
+  "synthetic_only": true,
+  "passed": 24,
+  "checks": [
+    "local",
+    "no-history",
+    "ci",
+    "digest",
+    "duplicate",
+    "path",
+    "extra",
+    "json-duplicate",
+    "lock",
+    "manifest",
+    "commit",
+    "unlisted",
+    "zip-link",
+    "zip-case",
+    "zip-traversal",
+    "source-private",
+    "userdata",
+    "marker",
+    "backend",
+    "pack",
+    "reports",
+    "pin",
+    "hardlink",
+    "directory"
+  ]
+}

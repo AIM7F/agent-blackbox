@@ -4,6 +4,21 @@ The Windows checks exercise a service process through the release-matched JSON-l
 
 See [observed results and remaining gaps](acceptance-results.md), [recording performance](performance.md) and the [guest-only Windows procedure](vm-acceptance.md).
 
+The [control coverage table](interaction-coverage.md) separates synthetic renderer checks from operations observed in a real process. Run the following checks without provider login. The browser checks require a local Chromium installation compatible with Playwright or a local Chrome installation. They use fresh offline contexts.
+
+~~~powershell
+python -I -B acceptance/verify_protocol.py
+python -I -B acceptance/verify_published_live.py --self-test
+python -I -B acceptance/verify_delivery.py --self-test
+python -I -B scripts/handbook.py
+npm run ui
+node acceptance/ui_states.cjs
+node acceptance/ui_recovery.cjs
+node acceptance/handbook.cjs
+~~~
+
+The protocol exercise uses synthetic packets. Published-receipt checks validate relationships between historical reports without launching agents. The delivery self-test creates a synthetic file set in a temporary folder. To check a real local review directory, provide its directory name in place of `--self-test`. Pin `--commit` and `--sums-sha256` to trusted values obtained separately. The verifier reads the delivery without unpacking it. It cannot verify the identity of the person who built the executables.
+
 ## Reproduce
 
 Use Python 3.13 and Git from the repository root. Choose a new report filename for each run. On a development machine, use `--no-faults` to skip intentional process interruptions, malformed-frame cases, one-shot access failures and the pre-launch argument probe. The source audit guard remains in place but skips loopback calibration.

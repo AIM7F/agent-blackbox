@@ -1,0 +1,22 @@
+{
+  "agent_labels": 20,
+  "invalid_records": 35,
+  "invalid_wire": 13,
+  "missing_fields": 68,
+  "observation": {
+    "same_task_success_clears_warning": true,
+    "warning_for_nonzero_exit_with_reported_pass": true
+  },
+  "previous_reports": {
+    "desktop_preview": true,
+    "prior_brief_summaries": 2,
+    "prior_rejections": {
+      "packaged-interpreter": 15,
+      "source-process": 15
+    },
+    "rerun": false
+  },
+  "result": "PASS",
+  "scope": "offline-synthetic-packet-only",
+  "version": "1.0"
+}

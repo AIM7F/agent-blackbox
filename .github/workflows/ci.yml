@@ -86,6 +86,16 @@ jobs:
       - name: Exercise source tests on temporary projects
         run: python -m unittest discover -s tests -t .
 
+      - name: Verify the offline protocol, historical receipts and delivery verifier
+        run: |
+          python -I -B -X utf8 acceptance/verify_protocol.py
+          if ($LASTEXITCODE -ne 0) { throw "Protocol checks failed." }
+          python -I -B acceptance/verify_published_live.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Independent review records disagree." }
+          python -I -B acceptance/verify_delivery.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Delivery verifier self-test failed." }
+          python -I -B scripts/handbook.py
+
       - name: Verify the standalone service and crash recovery
         run: python acceptance/run.py --report acceptance/results/windows-source.json
 
@@ -103,6 +113,16 @@ jobs:
 
       - name: Build the renderer
         run: npm run ui
+
+      - name: Test offline onboarding, recovery and handoff consent
+        run: |
+          node node_modules/playwright/cli.js install chromium --no-shell
+          if ($LASTEXITCODE -ne 0) { throw "Chromium test runtime unavailable." }
+          node acceptance/ui_states.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Renderer state tests failed." }
+          node acceptance/ui_recovery.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Recipient and recovery tests failed." }
+          node acceptance/handbook.cjs
 
       - name: Exercise the built renderer in Electron
         run: npm run test:desktop
@@ -215,6 +235,8 @@ jobs:
           }
           $sums | Set-Content -LiteralPath (Join-Path $review 'SHA256SUMS') -Encoding ascii
           $sums
+          python -I -B acceptance/verify_delivery.py $review --version $version --commit $build.commit
+          if ($LASTEXITCODE -ne 0) { throw "The review delivery did not pass verification." }
 
       - name: Store this candidate in the workflow run for seven days
         if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'

@@ -1,0 +1,17 @@
+{
+  "result": "PASS",
+  "service_smoke": "passed",
+  "files": 151,
+  "unpacked_bytes": 397359044,
+  "source": "source-manifest",
+  "version": "0.1.0",
+  "installer_bytes": 140918042,
+  "installer_sha256": "3f5ab110b664a205d81c1478c1191fd31fbfbcfdd0ae59348089fbcd5c5e3c8d",
+  "desktop_sha256": "22a36d09bebe00ed75412e441000490f12eed63c44b7112ad995601f9953c3c8",
+  "asar_members": 9,
+  "python_sources": 32,
+  "tree_digest": "7f59d26f174519a69705f343a5d38fca8dd28215fcf401865ee90e4b146c71dd",
+  "portable_bytes": 169867898,
+  "portable_members": 153,
+  "portable_sha256": "41ffeb1d8f7ad35e97a603c30bb4e9b02be166d14285b66defbd79c212fa6dd9"
+}
