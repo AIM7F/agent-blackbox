@@ -106,6 +106,7 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(preview["files"], 42)
         self.assertEqual(preview["bytes"], len(body))
         self.assertEqual(preview["skipped"], 1)
+        self.assertEqual(preview["policy_skipped"], 0)
         self.assertEqual(len(preview["paths"]), 40)
         self.assertEqual(preview["paths_omitted"], 2)
         receipt = history.save_as(snapshot["id"], parent, preview.pop("proof"))
@@ -422,6 +423,185 @@ class ProjectTest(unittest.TestCase):
         for name in names:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.vault.apply_changes({name: b"replacement"}, {name: sha(b"not user-selected")})
+
+    def test_blackbox_export_names_and_incomplete_siblings_are_never_read(self):
+        names = (
+            "handoffs/Agent-Blackbox-2026-05-01T22-07-03.json",
+            "Agent-Blackbox-2026-05-01T22-07-03.MD",
+            "copy/.blackbox-export-0dd27abd-0ea7-4d2a-baf3-7eecb12a5051",
+        )
+        for name in names:
+            self.write(name, b"An incomplete or edited export")
+        with patch("blackbox.vault.read_regular", side_effect=AssertionError("opened an export")):
+            snapshot = self.vault.capture(force=True)
+        self.assertEqual(snapshot["files"], 0)
+        self.assertEqual(snapshot["skipped_reasons"]["sensitive_path"], len(names))
+
+    def test_renamed_blackbox_packets_and_briefs_excluded_but_related_source_kept(self):
+        from blackbox.continuity import build_packet, dump_packet, render_packet
+
+        marker = "synthetic-handoff-history"
+        packet = build_packet({"id": "sample", "goal": marker}, [], [], [])
+        body = dump_packet(packet)
+        exports = {
+            "renamed.json": body.encode(),
+            "notes.txt": body.replace('"format"', r'"\u0066ormat"').encode("utf-16"),
+            "notes/en": render_packet(packet, "en").replace("\n", "\r\n").encode("utf-8-sig"),
+            "notes/zh.md": render_packet(packet, "zh").encode("utf-32"),
+        }
+        source = {
+            "Agent-Blackbox-2026-05-01.md": b"Release notes",
+            "docs/agent-blackbox.md": b"# Agent Blackbox\nHand off tasks.",
+            "schema.json": b'{"properties":{"format":{"const":"agent-blackbox.continuity"}}}',
+            "other.json": b'{"format":"agent-blackbox.continuity-extension","project":{}}',
+            "example.py": b'example = ' + body.replace(marker, "demo").encode(),
+            "guide.txt": "Read this first.\nAgent Blackbox · Project continuity brief · 1.0\n".encode(),
+        }
+        for name, raw in {**exports, **source}.items():
+            self.write(name, raw)
+        snapshot = self.vault.capture(force=True)
+        self.assertEqual(self.vault.manifest(snapshot["id"]), {k: sha(v) for k, v in source.items()})
+        self.assertEqual(snapshot["skipped_reasons"]["sensitive_content"], len(exports))
+        for name, raw in exports.items():
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.vault.apply_changes({"proposal.txt": raw}, {"proposal.txt": None})
+        db = self.db()
+        for (compressed,) in db.execute("SELECT compressed FROM blocks"):
+            self.assertIn(zlib.decompress(compressed), source.values())
+        self.assertNotIn(marker, "\n".join(db.iterdump()))
+
+    def test_legacy_export_blocks_rechecked_before_reuse_and_restore(self):
+        from blackbox.continuity import build_packet, dump_packet
+        from blackbox.jobs_workspace import Workspaces
+        from blackbox.vault_paths import IgnoreRules
+
+        name = "old-notes.txt"
+        raw = dump_packet(build_packet({"id": "sample", "goal": "Private context"}, [], [], [])).encode()
+        path = self.write(name, raw)
+        # Create a disposable archive with the old eligibility policy and cache.
+        with patch("blackbox.vault._CACHE_POLICY", b"source-policy-4\0"), \
+             patch("blackbox.vault_paths._agent_records", return_value=False):
+            old = self.vault.capture(force=True)
+        files = self.vault.manifest(old["id"])
+        self.assertEqual(files, {name: sha(raw)})
+        current = self.vault.capture()
+        self.assertEqual(self.vault.manifest(current["id"]), {})
+        self.assertEqual(current["paths"], [])
+        self.assertEqual(path.read_bytes(), raw)
+        # The same staging pass used by the scheduler, without starting a process.
+        work = Workspaces(self.root, self.base / "work", self.vault)
+        destination = self.base / "attempt"
+        destination.mkdir()
+        with self.vault.reader() as content, self.assertRaisesRegex(ValueError, "sensitive_content"):
+            work._materialize_files(files, {}, destination, IgnoreRules(self.root), threading.Event(), content)
+        self.assertEqual(list(destination.iterdir()), [])
+        parent = self.base / "new home"
+        parent.mkdir()
+        with self.assertRaisesRegex(ValueError, "rescue_unavailable"):
+            self.rescue().preview(old["id"], parent)
+        self.assertEqual(list(parent.iterdir()), [])
+        path.write_bytes(b"current")
+        with self.assertRaises(ValueError):
+            self.vault.preview(old["id"], name)
+        with self.assertRaises(ValueError):
+            self.vault.restore(old["id"], [name], {name: sha(b"current")})
+        self.assertEqual(path.read_bytes(), b"current")
+        self.assertEqual(self.vault.history(), [current, old])
+
+    def _legacy_mix(self):
+        """One old snapshot, including files the current rules would not admit."""
+        source = {"src/main.py": b"print(1)\r\n", "notes.md": b""}
+        restricted = {
+            "Agent-Blackbox-2026-05-01T10-20-30.json": b"partial export",
+            "earlier.txt": b'{"format":"agent-blackbox.continuity","note":"fixture"}',
+            "src/old.txt": b"pass" + b'word = "synthetic-placeholder"',
+        }
+        for name, raw in {**source, **restricted, ".env": b"never stored"}.items():
+            self.write(name, raw)
+        with patch("blackbox.vault._CACHE_POLICY", b"source-policy-4\0"), \
+             patch("blackbox.vault_paths._agent_log_path", return_value=False), \
+             patch("blackbox.vault_paths._agent_records", return_value=False), \
+             patch("blackbox.vault_paths.contains_secret", return_value=False):
+            old = self.vault.capture(force=True)
+        self.assertEqual(old["files"], len(source) + len(restricted))
+        self.assertEqual(old["skipped"], 1)
+        archive = self.rescue()
+        self.root.rename(self.base / "moved")
+        parent = self.base / "new home"
+        parent.mkdir()
+        return archive, old["id"], parent, source, restricted
+
+    def test_legacy_rescue_omits_only_private_items_and_reports_the_safe_copy(self):
+        archive, version, parent, source, restricted = self._legacy_mix()
+        prior = (self.store / "vault.sqlite3").read_bytes()
+        self.assertEqual(archive.manifest(version), {p: sha(raw) for p, raw in source.items()})
+        preview = archive.preview(version, parent)
+        self.assertFalse(self.root.exists())
+        self.assertEqual(list(parent.iterdir()), [])
+        self.assertEqual(preview["skipped"], len(restricted) + 1)
+        self.assertEqual(preview["policy_skipped"], len(restricted))
+        self.assertEqual(preview["paths"], sorted(source))
+        self.assertEqual(preview["files"], len(source))
+        self.assertEqual(preview["bytes"], sum(map(len, source.values())))
+        self.assertEqual(preview["paths_omitted"], 0)
+        for name, raw in restricted.items():
+            self.assertNotIn(name, str(preview))
+            self.assertNotIn(sha(raw), str(preview))
+            self.assertNotIn(raw.decode(), str(preview))
+        receipt = archive.save_as(version, parent, preview.pop("proof"))
+        self.assertEqual(receipt, preview)
+        target = Path(receipt["destination"])
+        self.assertEqual({p.relative_to(target).as_posix(): p.read_bytes()
+                          for p in target.rglob("*") if p.is_file()}, source)
+        self.assertEqual((self.store / "vault.sqlite3").read_bytes(), prior)
+        self.assertFalse(self.root.exists())
+
+    def test_legacy_rescue_rejects_stale_hidden_scope_and_changed_hidden_blocks(self):
+        archive, version, parent, _, restricted = self._legacy_mix()
+        preview = archive.preview(version, parent)
+        original = "earlier.txt"
+        raw = restricted[original]
+        changed = raw.replace(b"fixture", b"changed")
+        db = self.db()
+        for path, content in (("another.txt", raw), (original, changed)):
+            with db:
+                db.execute("INSERT OR IGNORE INTO blocks VALUES(?,?,?)",
+                           (sha(content), len(content), zlib.compress(content)))
+                db.execute("UPDATE versions SET path=?,digest=? WHERE path IN ('earlier.txt','another.txt')",
+                           (path, sha(content)))
+            # The shown count, copied paths and total bytes are all unchanged.
+            with self.assertRaisesRegex(ValueError, "rescue_stale"):
+                archive.save_as(version, parent, preview["proof"])
+            self.assertEqual(list(parent.iterdir()), [])
+
+    def test_legacy_rescue_checks_integrity_and_encoding_even_for_a_hidden_export(self):
+        archive, version, parent, _, restricted = self._legacy_mix()
+        preview = archive.preview(version, parent)
+        name = next(iter(restricted))
+        raw = restricted[name]
+        db = self.db()
+        for data, key in ((b"x" * len(raw), sha(raw)), (b"\xff" * len(raw), sha(b"\xff" * len(raw)))):
+            with db:
+                db.execute("INSERT OR REPLACE INTO blocks VALUES(?,?,?)", (key, len(data), zlib.compress(data)))
+                db.execute("UPDATE versions SET digest=? WHERE path=?", (key, name))
+            with self.assertRaisesRegex(ValueError, "rescue_unavailable"):
+                archive.preview(version, parent)
+            with self.assertRaisesRegex(ValueError, "rescue_unavailable"):
+                archive.save_as(version, parent, preview["proof"])
+            self.assertEqual(list(parent.iterdir()), [])
+
+    def test_legacy_rescue_rejects_unsafe_names_or_aliases_before_filtering(self):
+        archive, version, parent, _, restricted = self._legacy_mix()
+        name = next(iter(restricted))
+        previous = "earlier.txt"
+        db = self.db()
+        for path in ("../" + name, name.upper(), ".env", "src", "unregistered/" + name):
+            with db:
+                db.execute("UPDATE versions SET path=? WHERE path=?", (path, previous))
+            previous = path
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "rescue_unavailable"):
+                archive.preview(version, parent)
+            self.assertEqual(list(parent.iterdir()), [])
 
     def test_portable_history_and_browser_cache_are_private(self):
         marker = self.write("copy/UserData/.agent-blackbox-owner", b"synthetic owner")

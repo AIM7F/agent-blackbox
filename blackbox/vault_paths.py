@@ -68,6 +68,13 @@ _SESSION_PATH = re.compile(
     r"(?:archived_sessions|sessions/\d{4}/\d\d/\d\d)/[^/]+\.jsonl|"
     r"tmp/[^/]+/(?:chats/[^/]+\.jsonl?|logs\.json))$"
 )
+# Desktop exports and their temporary siblings can be copied into a different
+# project. A partial write need not yet contain a recognizable packet header.
+_EXPORT_NAME = re.compile(r"agent-blackbox-[0-9]{4}-[0-9]{2}-[0-9]{2}t[0-9]{2}-[0-9]{2}-[0-9]{2}\.(?:json|md)")
+_PACKET_FORMAT = re.compile(r'"format"\s*:\s*"agent-blackbox\.continuity"')
+_BRIEF_HEADER = re.compile(
+    r"Agent Blackbox · (?:Project continuity brief|工程交接与恢复摘要) · [0-9]+\.[0-9]+[ \t]*(?:[\r\n]|\Z)"
+)
 _JSON_ASCII = re.compile(r"\\u00([0-7][0-9a-fA-F])")
 _RECORD_FIELDS = re.compile(
     r'"(type|role|event)"\s*:\s*"([A-Za-z._]{1,40})"|'
@@ -77,11 +84,15 @@ _RECORD_FIELDS = re.compile(
 
 
 def _agent_log_path(relative: str) -> bool:
-    if not relative.casefold().endswith((".jsonl", ".json")):
+    name = relative.rsplit("/", 1)[-1].casefold()
+    if name.startswith(".blackbox-export-"):
+        return True
+    if not name.endswith((".jsonl", ".json", ".md")):
         return False
     path = unicodedata.normalize("NFKC", relative).casefold()
     name = path.rsplit("/", 1)[-1]
-    return bool(name in _PRIVATE_LOG_NAMES or _SESSION_NAME.fullmatch(name) or _SESSION_PATH.search(path))
+    return bool(name in _PRIVATE_LOG_NAMES or _EXPORT_NAME.fullmatch(name)
+                or _SESSION_NAME.fullmatch(name) or _SESSION_PATH.search(path))
 
 
 def _agent_records(text: str) -> bool:
@@ -90,10 +101,17 @@ def _agent_records(text: str) -> bool:
     JSONL may have a torn last record. Match intact signatures anywhere in the
     file, including escaped keys, without expanding large arrays into objects.
     """
-    if not text.lstrip().startswith(("{", "[")):
+    # Detect renamed exports independently of file extension. A mention in
+    # source code or a quoted heading within documentation is not a brief.
+    text = text.lstrip()
+    if _BRIEF_HEADER.match(text):
+        return True
+    if not text.startswith(("{", "[")):
         return False
     if "\\u00" in text:
         text = _JSON_ASCII.sub(lambda m: chr(int(m[1], 16)), text)
+    if "agent-blackbox.continuity" in text and _PACKET_FORMAT.search(text):
+        return True
     fields, types, roles = set(), set(), set()
     for item in _RECORD_FIELDS.finditer(text):
         if item[1] == "type":

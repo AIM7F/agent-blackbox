@@ -29,7 +29,7 @@ from .vault_git import git_stamp, git_status
 from .vault_io import ProjectFiles, directory_identity, new_project, trusted_directory, writer_lock
 from .vault_paths import (
     MAX_ENTRIES, MAX_FILE_BYTES, MAX_PROJECT_BYTES, TEMP_PREFIX, Excluded,
-    IgnoreRules, check_project_root, check_regular, decode_source, digest, identity, is_link, path_key,
+    IgnoreRules, _agent_log_path, check_project_root, check_regular, decode_source, digest, identity, is_link, path_key,
     read_regular, stamp, validate_content, validate_path,
 )
 
@@ -40,7 +40,7 @@ _HASH = re.compile(r"[a-f0-9]{64}")
 _PREVIEW_CHARS = 128 * 1024
 # Change this namespace whenever admission rules change. Old cache entries must
 # not let an unchanged file skip a new privacy check. Omitted names stay hashed.
-_CACHE_POLICY = b"source-policy-4\0"
+_CACHE_POLICY = b"source-policy-5\0"
 _SPACE_FLOOR = 512 * 1024 * 1024
 _SPACE_MARGIN = 4 * 1024 * 1024
 _ROOTS: WeakValueDictionary = WeakValueDictionary()
@@ -191,6 +191,14 @@ def _check_snapshot_paths(files, directories, paths) -> None:
     _check_names(files, directories, paths, parents)
 
 
+class _RestrictedBlock(Excluded):
+    """An intact block rejected only by the current content privacy policy."""
+
+    def __init__(self, size: int):
+        super().__init__("sensitive_content")
+        self.size = size
+
+
 def _content(db: sqlite3.Connection, key: str) -> bytes:
     if not isinstance(key, str) or not _HASH.fullmatch(key):
         raise ValueError("Invalid content identifier.")
@@ -207,7 +215,14 @@ def _content(db: sqlite3.Connection, key: str) -> bytes:
     if (len(content) != row[0] or not decoder.eof or decoder.unused_data
             or digest(content) != key):
         raise ValueError("Snapshot data failed integrity verification.")
-    decode_source(content)
+    try:
+        decode_source(content)
+    except Excluded as exc:
+        if exc.reason != "sensitive_content":
+            raise
+        # A legacy rescue can count these bytes towards the original total.
+        # Never return the contents, even to a caller preparing a new copy.
+        raise _RestrictedBlock(len(content)) from None
     return content
 
 
@@ -809,10 +824,11 @@ class _RescuePlan:
     files: dict[str, str]
     directories: list[str]
     summary: dict
+    policy_scope: str
 
     @classmethod
-    def load(cls, db: sqlite3.Connection, snapshot_id: str, *, verify: bool):
-        """Validate the whole local manifest before creating a destination."""
+    def load(cls, db: sqlite3.Connection, snapshot_id: str):
+        """Check the entire archive, including entries now withheld from a copy."""
         if not isinstance(snapshot_id, str) or not re.fullmatch("[a-f0-9]{32}", snapshot_id):
             raise ValueError("rescue_unavailable")
         row = db.execute("SELECT seq, detail FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
@@ -821,9 +837,16 @@ class _RescuePlan:
         seq, metadata = row[0], json.loads(row[1])
         rows = db.execute("SELECT path,digest FROM versions WHERE start<=? AND (end IS NULL OR end>?) "
                           "ORDER BY path LIMIT ?", (seq, seq, MAX_ENTRIES + 1))
-        files = {}
+        files, restricted = {}, {}
         for path, key in rows:
-            validate_path(path)
+            try:
+                validate_path(path)
+            except Excluded as exc:
+                # Only a recognized export or agent log can use this exception.
+                # Unsafe components, private directories and aliases stay fatal.
+                if exc.reason != "sensitive_path" or not _agent_log_path(path):
+                    raise
+                restricted[path] = (key, exc.reason)
             if path in files or not isinstance(key, str) or not _HASH.fullmatch(key):
                 raise ValueError("rescue_unavailable")
             files[path] = key
@@ -831,6 +854,7 @@ class _RescuePlan:
         fingerprint = db.execute("SELECT fingerprint FROM coverage WHERE start<=? "
                                  "ORDER BY start DESC LIMIT 1", (seq,)).fetchone()[0]
         if (not isinstance(dirs, list) or any(not isinstance(name, str) for name in dirs)
+                or any(not isinstance(key, str) or not _HASH.fullmatch(key) for key in omitted)
                 or dirs != sorted(set(dirs)) or len(files) + len(dirs) > MAX_ENTRIES
                 or fingerprint != digest((_pack(dirs) + _pack(sorted(omitted))).encode())
                 or metadata["id"] != snapshot_id or metadata["files"] != len(files)
@@ -839,22 +863,34 @@ class _RescuePlan:
             raise ValueError("rescue_unavailable")
         folders = set(dirs)
         _check_names(files, dirs)
-        for path in [*dirs, *files]:
+        for path in dirs:
             validate_path(path)
+        for path in [*dirs, *files]:
             if ("/" in path and path.rpartition("/")[0] not in folders) or _omitted(path, omitted):
                 raise ValueError("rescue_unavailable")
-        size = 0
-        if verify:
-            for key in files.values():
-                size += len(_content(db, key))
-                if size > MAX_PROJECT_BYTES:
-                    raise ValueError("rescue_unavailable")
-            if size != metadata["bytes"]:
+        total = size = 0
+        eligible = {}
+        for path, key in files.items():
+            try:
+                length = len(_content(db, key))
+            except _RestrictedBlock as exc:
+                length = exc.size
+                restricted[path] = (key, exc.reason)
+            total += length
+            if total > MAX_PROJECT_BYTES:
                 raise ValueError("rescue_unavailable")
-        summary = {"snapshot": snapshot_id, "files": len(files), "directories": len(dirs),
-                   "bytes": size, "skipped": metadata["skipped"], "paths": list(files)[:40],
-                   "paths_omitted": max(len(files) - 40, 0)}
-        return cls(files, dirs, summary)
+            if path not in restricted:
+                eligible[path] = key
+                size += length
+        if total != metadata["bytes"]:
+            raise ValueError("rescue_unavailable")
+        summary = {"snapshot": snapshot_id, "files": len(eligible), "directories": len(dirs),
+                   "bytes": size, "skipped": metadata["skipped"] + len(restricted),
+                   "policy_skipped": len(restricted), "paths": list(eligible)[:40],
+                   "paths_omitted": max(len(eligible) - 40, 0)}
+        # A changed exclusion must invalidate consent, even with identical counts.
+        # Keep the withheld names and block identifiers out of the public receipt.
+        return cls(eligible, dirs, summary, digest(_pack(restricted).encode()))
 
     def materialize(self, db: sqlite3.Connection, output: Path) -> None:
         """Stage and check the exact file and directory set before publishing."""
@@ -942,10 +978,12 @@ class RescueVault:
 
     def manifest(self, snapshot_id: str) -> dict[str, str]:
         with self._read() as db:
-            return _RescuePlan.load(db, snapshot_id, verify=False).files
+            return _RescuePlan.load(db, snapshot_id).files
 
     def _destination(self, parent: Path, plan: _RescuePlan, nonce: str):
         if not plan.files:
+            if plan.summary["policy_skipped"]:
+                raise ValueError("rescue_unavailable")
             raise ValueError("rescue_empty")
         try:
             parent = Path(parent)
@@ -962,7 +1000,7 @@ class RescueVault:
             raise ValueError("rescue_destination") from None
         # Include directory entries and every file digest, not just the visible sample.
         proof = nonce + digest(_pack([self._expected, nonce, str(output), owner, plan.summary,
-                                     plan.files, plan.directories]).encode())
+                                     plan.files, plan.directories, plan.policy_scope]).encode())
         return output, owner, proof
 
     @staticmethod
@@ -971,7 +1009,7 @@ class RescueVault:
 
     def preview(self, snapshot_id: str, parent: Path) -> dict:
         with self._read() as db:
-            plan = _RescuePlan.load(db, snapshot_id, verify=True)
+            plan = _RescuePlan.load(db, snapshot_id)
             output, _, proof = self._destination(parent, plan, uuid.uuid4().hex)
             self._space(output.parent, plan)
             return dict(plan.summary, destination=str(output), proof=proof)
@@ -984,7 +1022,7 @@ class RescueVault:
         # before publishing the fresh directory under the reviewed name.
         with ExitStack() as publish:
             with self._read() as db:
-                plan = _RescuePlan.load(db, snapshot_id, verify=True)
+                plan = _RescuePlan.load(db, snapshot_id)
                 output, owner, reviewed = self._destination(parent, plan, proof[:32])
                 if proof != reviewed:
                     raise ValueError("rescue_stale")

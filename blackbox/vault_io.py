@@ -9,6 +9,7 @@ import stat
 import sys
 import time
 from typing import Iterator
+from uuid import uuid4
 
 from .vault_paths import (
     Excluded, TEMP_PREFIX, check_portable_tree, check_regular, decode_source, digest,
@@ -112,8 +113,8 @@ def trusted_directory(path: Path) -> tuple[int, int]:
     return identity(info)
 
 
-def _publish_folder(staging: Path, destination: Path) -> None:
-    """Rename a completed directory without ever replacing an existing one."""
+def _publish_new(staging: Path, destination: Path) -> None:
+    """Publish a completed file or folder without replacing an existing entry."""
     if os.name == "nt":
         os.rename(staging, destination)
         return
@@ -152,12 +153,51 @@ def new_project(destination: Path, owner: tuple[int, int]) -> Iterator[Path]:
                 yield staging
             if trusted_directory(parent) != owner or directory_identity(staging) != created:
                 raise ValueError("rescue_incomplete")
-            _publish_folder(staging, destination)
+            _publish_new(staging, destination)
             sync_directory(parent)
             if directory_identity(destination) != created:
                 raise ValueError("rescue_incomplete")
         except (ValueError, OSError) as exc:
             raise ValueError("rescue_incomplete") from exc
+
+
+def write_new_export(destination: Path, owner: tuple[int, int], body: bytes) -> None:
+    """Keep the selected directory fixed, sync the bytes and publish without replacing."""
+    parent = destination.parent
+    temporary = parent / (".blackbox-export-" + uuid4().hex)
+    with _pin_directory(parent):
+        if trusted_directory(parent) != owner:
+            raise ValueError("export_destination")
+        if os.path.lexists(destination):
+            raise FileExistsError
+        created = None
+        try:
+            with temporary.open("xb") as stream:
+                created = identity(os.fstat(stream.fileno()))
+                if os.name != "nt":
+                    os.fchmod(stream.fileno(), 0o600)
+                stream.write(body)
+                stream.flush()
+                os.fsync(stream.fileno())
+            saved, info = read_regular(temporary)
+            if saved != body or identity(info) != created or trusted_directory(parent) != owner:
+                raise ValueError("export_destination")
+            _publish_new(temporary, destination)
+            published, created = created, None
+            sync_directory(parent)
+            # A different writer can still race a publish in a shared folder.
+            # Never remove their destination or report a different file as saved.
+            saved, info = read_regular(destination)
+            if saved != body or identity(info) != published or trusted_directory(parent) != owner:
+                raise ValueError("export_destination")
+        finally:
+            # Never remove an entry which has been replaced since exclusive creation.
+            if created is not None:
+                try:
+                    if trusted_directory(parent) == owner and identity(temporary.lstat()) == created:
+                        temporary.unlink()
+                except (OSError, ValueError):
+                    pass
 
 
 class ProjectFiles:
