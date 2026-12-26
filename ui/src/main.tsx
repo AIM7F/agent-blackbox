@@ -124,7 +124,7 @@ function Sidebar({ page }: { page: Page }) {
         {issues ? <Info /> : active ? <ShieldCheck /> : <CirclePause />}
       </span>
       <div className="grow">
-        <strong>{issues ? t(`${issues} 个工程需检查`, `${issues} need attention`)
+        <strong>{issues ? t(`${issues} 个工程需检查`, issues === 1 ? '1 needs attention' : `${issues} need attention`)
           : active ? t(`正在保护 ${active} 个工程`, `${active} protected`)
             : projects.length ? t('保护已暂停', 'Protection paused') : t('等待添加工程', 'No projects yet')}</strong>
         <span>{t('数据保存在本机', 'Stored on this device')}</span>

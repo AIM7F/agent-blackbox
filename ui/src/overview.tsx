@@ -123,7 +123,7 @@ export function Overview({ initialRun }: { initialRun?: string }) {
       </div>
       {project.latest && project.latest.skipped > 0 && <p className="hint">
         {t(`最近一次保存跳过了 ${number(project.latest.skipped)} 项。`,
-          `The last save skipped ${number(project.latest.skipped)} items. `)}
+          project.latest.skipped === 1 ? 'The last save skipped 1 item. ' : `The last save skipped ${number(project.latest.skipped)} items. `)}
         <button className="inline-link" onClick={() => go({page:'timeline',snapshot:project.latest?.id})}>
           {t('查看保护范围', 'View coverage')}
         </button>

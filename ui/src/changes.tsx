@@ -214,7 +214,8 @@ export function Changes({ source, onClose, onApplied }: {
         {blocked && <Alert>{t('存在冲突或尚未通过审查。请先查看任务详情并处理问题。', 'Conflicts or a pending review prevent integration. Check the tasks first.')}</Alert>}
         {stale && <Alert tone="bad">{t('文件已有变化，请先重新比较。', 'Files changed. Compare again before proceeding.')}</Alert>}
         {!blocked && hidden > 0 && <div className="row between wrap filter-notice">
-          <span role="status">{t(`另有 ${number(hidden)} 项已选文件被筛选隐藏。`, `${number(hidden)} selected files are hidden by the filter.`)}</span>
+          <span role="status">{t(`另有 ${number(hidden)} 项已选文件被筛选隐藏。`,
+            hidden === 1 ? '1 selected file is hidden by the filter.' : `${number(hidden)} selected files are hidden by the filter.`)}</span>
           <button className="text-button compact" data-testid="select-matches"
             onClick={() => setSelected(new Set(visible.filter(c => !c.conflict).map(c => c.path)))}>
             {t('仅选择匹配项', 'Select matches only')}

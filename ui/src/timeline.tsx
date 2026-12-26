@@ -115,8 +115,8 @@ function SnapshotDetail({ item, onApplied }: { item: Snapshot; onApplied: () => 
       </button>
     </div>
     <div className="saved-facts">
-      <div><strong>{number(item.files)}</strong><span>{t('已保存文件', 'Saved files')}</span></div>
-      <div><strong>{number(item.changes)}</strong><span>{t('文件变化', 'Changes')}</span></div>
+      <div><strong>{number(item.files)}</strong><span>{t('已保存文件', item.files === 1 ? 'Saved file' : 'Saved files')}</span></div>
+      <div><strong>{number(item.changes)}</strong><span>{t('文件变化', item.changes === 1 ? 'Change' : 'Changes')}</span></div>
       <div><strong>{number(item.skipped)}</strong><span>{t('已跳过', 'Skipped')}</span></div>
     </div>
     {item.skipped > 0 && <details className="skip-summary">
@@ -250,7 +250,7 @@ export function Timeline({ initialSnapshot }: { initialSnapshot?: string }) {
           <span className="grow">
             <strong>{reason(item.reason)}</strong>
             <span className="save-time">{time(item.at)}</span>
-            <span className="hint">{t(`${number(item.changes)} 项变化`, `${number(item.changes)} changes`)}</span>
+            <span className="hint">{t(`${number(item.changes)} 项变化`, item.changes === 1 ? '1 change' : `${number(item.changes)} changes`)}</span>
           </span>
           <ChevronRight size={15} />
         </button>)}
