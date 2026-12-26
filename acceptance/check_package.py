@@ -412,6 +412,7 @@ def review(archive, report):
     require(60 * MIB <= report["installer_bytes"] <= 200 * MIB, "installer size outside budget")
     report["installer_sha256"] = digest(setup)
     desktop = UNPACKED / (NAME + ".exe")
+    report["desktop_sha256"] = digest(desktop)
     for binary in (desktop, setup):
         check_version(binary, version)
     require(code_hash(desktop) == code_hash(MODULES / "electron/dist/electron.exe"),
@@ -443,6 +444,7 @@ def check_portable(path, files, report):
     require(0 < size <= 550 * MIB, "portable archive outside size budget")
     extras = {MARKER: MARKER_BYTES, README: README_BYTES}
     expected = {APP_PREFIX + name for name in files} | extras.keys()
+    app = {MARKER.removeprefix(APP_PREFIX): sha256(MARKER_BYTES).hexdigest()}
     with ZipFile(path) as archive:
         require(not archive.comment and len(archive.infolist()) == len(expected),
                 "unexpected portable archive metadata or member count")
@@ -462,9 +464,15 @@ def check_portable(path, files, report):
             require(member.file_size == files[relative] == regular(original),
                     "portable member size mismatch")
             with archive.open(member) as stream:
-                require(file_digest(stream, "sha256").hexdigest() == digest(original),
+                app[relative] = file_digest(stream, "sha256").hexdigest()
+                require(app[relative] == digest(original),
                         "portable payload differs from unpacked tree")
     require(inventory() == files, "package changed during ZIP verification")
+    require(app[NAME + ".exe"] == report["desktop_sha256"], "application changed during review")
+    # live_desktop.cjs walks each directory in JS string sort order. Bind the
+    # reviewed archive to the same inventory, including the portable marker.
+    rows = sorted(app.items(), key=lambda pair: tuple(part.encode("utf-16-be") for part in pair[0].split("/")))
+    report["tree_digest"] = sha256(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
     report.update(portable_bytes=size, portable_members=len(expected), portable_sha256=digest(path))
 
 
