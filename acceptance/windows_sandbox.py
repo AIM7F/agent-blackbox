@@ -96,7 +96,8 @@ def stage(work, nonce, include_units=False):
     names = {
         "setup.exe": RELEASE / (prefix + "Setup.exe"),
         "portable.zip": RELEASE / (prefix + "Portable.zip"),
-        **{name: HERE / name for name in ("guest.ps1", "guest_ui.ps1", "guest_offline.py", "guest_records.py")},
+        **{name: HERE / name for name in ("guest.ps1", "guest_ui.ps1", "guest_offline.py", "guest_records.py",
+                                         "guest_payload.py")},
     }
     evidence = {}
     for name, source in names.items():
@@ -119,18 +120,43 @@ def stage(work, nonce, include_units=False):
     return incoming, outgoing, evidence
 
 
-def exercise(work, seconds, session_zero=False, include_units=False):
+def existing_login(guest_id, nonce, outgoing, startup):
+    """Probe only the WDAG desktop we just connected. Dispatch setup at most once."""
+    base = ["exec", "--id", guest_id, "--run-as", "ExistingLogin", "--command"]
+    line = (r"powershell.exe -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden "
+            r"-ExecutionPolicy RemoteSigned -File C:\ABXInput\guest.ps1 -Nonce " + nonce)
+    for attempt in range(12):
+        if not is_running(guest_id):
+            raise RuntimeError("Test guest exited before a user session was available.")
+        try:
+            command(*base, line + " -ProbeDesktop", timeout=22)
+        except (RuntimeError, subprocess.TimeoutExpired):
+            pass  # Still require a receipt even if exec itself returned success.
+        ready = read_receipt(outgoing / "ready.json", nonce)
+        if ready and ready.get("stage") == "desktop-ready" and ready.get("result") == "READY":
+            return subprocess.Popen([str(WSB), *base, line, "--raw"], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    startupinfo=startup, shell=False)
+        if attempt != 11:
+            time.sleep(4)
+    raise RuntimeError("Offline foreground guest profile could not be verified. Setup was not requested.")
+
+
+def exercise(work, seconds, session_zero=False, include_units=False, active_desktop=False):
+    if session_zero and active_desktop:
+        raise ValueError("Choose a single guest identity.")
     nonce = uuid.uuid4().hex
     guest_id = str(uuid.uuid4())
     incoming, outgoing, hashes = stage(work, nonce, include_units)
     config = configuration(incoming, outgoing, nonce)
-    if session_zero:
+    if session_zero or active_desktop:
         xml = ET.fromstring(config)
         xml.remove(xml.find("LogonCommand"))
         config = ET.tostring(xml, encoding="unicode")
     proof = {"started": now(), "artifacts": hashes, "result": "INCOMPLETE", "network": "Disable",
              "input_read_only": True, "output": "separate new directory", "stopped": False, "stages": []}
     proof["session"] = "guest-local-system" if session_zero else "guest-desktop"
+    proof["entry"] = "existing-login" if active_desktop else ("session-zero" if session_zero else "logon")
     proof["units_requested"] = include_units
     if is_running(guest_id):
         raise RuntimeError("Unexpected existing sandbox ID.")
@@ -156,6 +182,12 @@ def exercise(work, seconds, session_zero=False, include_units=False):
         desktop = subprocess.Popen([str(WSB), *action, "--raw"],
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL, startupinfo=start, shell=False)
+        if active_desktop:
+            # LogonCommand was removed. The readiness probe never invokes the installer.
+            worker = existing_login(guest_id, nonce, outgoing, start)
+            proof["ready"] = read_receipt(outgoing / "ready.json", nonce)
+        else:
+            worker = desktop
         end = time.monotonic() + seconds
         login = time.monotonic() + 100
         while time.monotonic() < end:
@@ -168,6 +200,12 @@ def exercise(work, seconds, session_zero=False, include_units=False):
                 core = read_receipt(outgoing / "offline.json", nonce)
                 proof["guest"] = result
                 proof["offline_service"] = core
+                phases = ("installed", "reinstalled" if session_zero else "portable")
+                proof["payload"] = {p: read_receipt(outgoing / f"payload-{p}.json", nonce) for p in phases}
+                payload_ok = all(item and item.get("phase") == phase and item.get("result") == "PASS"
+                                 and item.get("portable_sha256") == hashes["portable.zip"]
+                                 and item.get("desktop_sha256") == hashes["binary"]
+                                 for phase, item in proof["payload"].items())
                 history_ok = not session_zero
                 if session_zero:
                     first = read_receipt(outgoing / "seed.json", nonce)
@@ -186,11 +224,12 @@ def exercise(work, seconds, session_zero=False, include_units=False):
                     result.get("result") == "PASS" and result.get("checks", {}).get("offline_at_start")
                     and result["checks"].get("offline_at_end") and all(result["checks"].values())
                     and core and core.get("passed") is True and core.get("checks")
-                    and all(core["checks"].values()) and units_ok and history_ok
+                    and all(core["checks"].values()) and units_ok and history_ok and payload_ok
                 ) else "FAIL"
                 break
-            if not state and (time.monotonic() >= login or (session_zero and desktop.poll() is not None)):
-                proof["connect_status"] = desktop.poll()
+            if not proof["stages"] and (time.monotonic() >= login or
+                                        ((session_zero or active_desktop) and worker.poll() is not None)):
+                proof["connect_status"] = worker.poll()
                 raise RuntimeError("No signed-in sandbox guest report.")
             time.sleep(1)
         if proof["result"] == "INCOMPLETE":
@@ -223,12 +262,15 @@ if __name__ == "__main__":
     parser.add_argument("--offline-sandbox", required=True, action="store_true")
     parser.add_argument("--work", type=Path, required=True, help="A new private path on a local volume")
     parser.add_argument("--timeout", type=int, default=480)
-    parser.add_argument("--session-zero", action="store_true",
-                        help="Headless test inside the disposable guest as its system identity. Not a desktop login.")
+    identity = parser.add_mutually_exclusive_group()
+    identity.add_argument("--session-zero", action="store_true",
+                          help="Headless test as guest LocalSystem. No desktop or ordinary user claim.")
+    identity.add_argument("--existing-login", action="store_true",
+                          help="Connect the new guest, verify its interactive WDAG session and dispatch once.")
     parser.add_argument("--unit", action="store_true", help="Verify indexed unit fixtures inside the guest too.")
     args = parser.parse_args()
     if os.name != "nt" or not WSB.is_file():
         parser.error("Requires an existing Windows Sandbox installation and wsb CLI.")
     if shutil.disk_usage(os.environ["SystemRoot"]).free < 4 * 1024**3:
         parser.error("Insufficient host system drive headroom for a Windows Sandbox.")
-    raise SystemExit(exercise(args.work, args.timeout, args.session_zero, args.unit))
+    raise SystemExit(exercise(args.work, args.timeout, args.session_zero, args.unit, args.existing_login))

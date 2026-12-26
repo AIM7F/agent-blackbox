@@ -1,5 +1,5 @@
 # Windows Sandbox logon script. No host invocation, no internet or pre-existing install.
-param([Parameter(Mandatory=$true)][string]$Nonce, [switch]$SessionZero)
+param([Parameter(Mandatory=$true)][string]$Nonce, [switch]$SessionZero, [switch]$ProbeDesktop)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -16,7 +16,9 @@ if ($SessionZero) {
     $machine = Get-CimInstance Win32_ComputerSystem
     if ($machine.Manufacturer -ne 'Microsoft Corporation' -or $machine.Model -ne 'Virtual Machine') { exit 12 }
     $env:ABX_WSB_SESSION0 = '1'
-} elseif ($env:USERNAME -ne 'WDAGUtilityAccount') { exit 12 }
+} elseif ($env:USERNAME -ne 'WDAGUtilityAccount' -or
+        [Security.Principal.WindowsIdentity]::GetCurrent().Name.Split('\')[-1] -ne 'WDAGUtilityAccount' -or
+        [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { exit 12 }
 $env:ABX_GUEST_NONCE = $Nonce
 $report = [ordered]@{ result='INCOMPLETE'; nonce_sha256=(Get-FileHash -LiteralPath "$inputDir\nonce.txt").Hash.ToLowerInvariant()
                        stage='guest'; checks=[ordered]@{}; details=[ordered]@{} }
@@ -47,6 +49,15 @@ function Invoke-TestProcess([string]$exe, [string]$arguments, [int]$limit) {
     if (!$test.WaitForExit($limit * 1000)) { throw 'guest program timeout' }
     return $test.ExitCode
 }
+function Confirm-BlackboxPayload([string]$runtimeFile, [string]$phase) {
+    if ($phase -notin @('installed','reinstalled','portable')) { throw 'Invalid package phase' }
+    $name = 'payload-' + $phase
+    $path = Join-Path $outputDir ($name + '.json')
+    Assert-Guest ('runtime_' + $phase) ((Get-FileHash -LiteralPath $runtimeFile).Hash -ieq $meta.runtime)
+    $parameters = '-I -B C:\BlackboxExercise\guest_payload.py --runtime "' + $runtimeFile + '" --phase ' + $phase + ' --report ' + $path
+    $exitCode = Invoke-TestProcess $runtimeFile $parameters 90
+    Assert-Guest $name ($exitCode -eq 0 -and (Test-Path -LiteralPath $path -PathType Leaf))
+}
 function Locate-Product {
     $folder = Join-Path $env:LOCALAPPDATA 'Programs'
     if ($SessionZero) { $folder = 'C:\BlackboxExercise\Installed' }
@@ -56,6 +67,22 @@ function Locate-Product {
         ForEach-Object { $_.FullName }
 }
 
+if ($ProbeDesktop) {
+    # An idempotent readiness check only. Never run Setup from this branch.
+    if ($SessionZero -or ![Environment]::UserInteractive -or ![Environment]::Is64BitProcess) { exit 13 }
+    $vm = Get-CimInstance Win32_ComputerSystem
+    if ($vm.Manufacturer -ne 'Microsoft Corporation' -or $vm.Model -ne 'Virtual Machine') { exit 14 }
+    foreach ($folder in @($env:TEMP,$env:APPDATA,$env:LOCALAPPDATA)) {
+        if (!$folder -or !(Test-Path -LiteralPath $folder -PathType Container)) { exit 15 }
+    }
+    if (!(Test-GuestOffline)) { exit 16 }
+    if ([Environment]::GetFolderPath('ApplicationData') -ne $env:APPDATA -or
+        [Environment]::GetFolderPath('LocalApplicationData') -ne $env:LOCALAPPDATA) { exit 17 }
+    $report.stage = 'desktop-ready'
+    $report.result = 'READY'
+    [IO.File]::WriteAllText("$outputDir\ready.json", ($report | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+    exit 0
+}
 try {
     Write-GuestStage 'preflight'
     $report.details.os_build = [Environment]::OSVersion.Version.Build
@@ -68,7 +95,7 @@ try {
     $null = New-Item -ItemType Directory -Path $root
     $meta = [IO.File]::ReadAllText("$inputDir\build.json") | ConvertFrom-Json
     Write-GuestStage 'integrity'
-    $files = @('setup.exe','portable.zip','guest_ui.ps1','guest_offline.py')
+    $files = @('setup.exe','portable.zip','guest_ui.ps1','guest_offline.py','guest_payload.py')
     if ($SessionZero) { $files += 'guest_records.py' }
     $units = $null -ne $meta.PSObject.Properties['unit.zip']
     if ($units) { $files += @('guest_tests.py','unit.zip') }
@@ -96,6 +123,7 @@ try {
     $runtime = Join-Path $dir 'resources\runtime\python.exe'
     Assert-Guest 'installed_binary' ((Get-FileHash -LiteralPath $installed).Hash -ieq $meta.binary)
     Assert-Guest 'installed_runtime' ((Get-FileHash -LiteralPath $runtime).Hash -ieq $meta.runtime)
+    Confirm-BlackboxPayload $runtime 'installed'
     Write-GuestStage 'offline-service'
     $argsLine = '-I -B -u C:\BlackboxExercise\guest_offline.py --runtime "' + $runtime + '" --report C:\ABXResult\offline.json'
     $report.details.core_exit = Invoke-TestProcess $runtime $argsLine 160
@@ -139,6 +167,7 @@ try {
         Assert-Guest 'reinstall' ($report.details.reinstall_exit -eq 0 -and
             (Get-FileHash -LiteralPath $installed).Hash -ieq $meta.binary -and
             (Get-FileHash -LiteralPath $runtime).Hash -ieq $meta.runtime)
+        Confirm-BlackboxPayload $runtime 'reinstalled'
         Write-GuestStage 'reopen-history'
         $reopenArgs = '-I -B -u C:\BlackboxExercise\guest_records.py --runtime "' + $runtime + '" --report C:\ABXResult\reopen.json'
         $report.details.reopen_exit = Invoke-TestProcess $runtime $reopenArgs 60
@@ -149,6 +178,7 @@ try {
         $portable = Join-Path $root 'Agent Blackbox\App\Agent Blackbox.exe'
         $ownerPath = Join-Path $root 'Agent Blackbox\UserData\.agent-blackbox-owner'
         Assert-Guest 'portable_binary' ((Get-FileHash -LiteralPath $portable).Hash -ieq $meta.binary)
+        Confirm-BlackboxPayload "$root\Agent Blackbox\App\resources\runtime\python.exe" 'portable'
         Assert-Guest 'fresh_portable' (!(Test-Path -LiteralPath $ownerPath))
         Write-GuestStage 'portable-ui'
         $report.details.portable = Invoke-BlackboxGuestUi -Exe $portable -ReportRoot $outputDir -Mode 'portable'

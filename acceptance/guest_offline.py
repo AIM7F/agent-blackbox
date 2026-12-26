@@ -212,7 +212,11 @@ def exercise(runtime, base, report):
     with service(runtime, base, marker) as client:
         call = client.call
         with check("empty_library"):
-            require(not call("state")["projects"])
+            empty = call("state")
+            require(not empty["projects"])
+        with check("fresh_library_launch_policy"):
+            require({"claude", "antigravity"} <= set(empty["blocked_agents"]))
+            require(not any(a["available"] for a in empty["agents"]))
         with check("protect_and_capture"):
             sender = call("protect", root=str(project), agent="codex", goal=goal)
             require(sender["active"])

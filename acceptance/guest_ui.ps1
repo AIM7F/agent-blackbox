@@ -44,6 +44,24 @@ function Invoke-BlackboxGuestUi {
     }
 
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $guestSession = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    # Keep the evidence small. Keys identify our own controls, never UI text,
+    # window titles, user names, paths, process IDs or accessibility trees.
+    $controls = [ordered]@{}
+    foreach ($key in @('cta_zh', 'cta_en', 'settings', 'tray', 'claude', 'antigravity')) {
+        $controls[$key] = [ordered]@{
+            name_found = $false
+            kind = 'none'
+            offscreen = $false
+            visible = $false
+            enabled = $false
+            toggle = $false
+            invoke = $false
+            scrolled = $false
+            state = 'unknown'
+            outcome = 'not_checked'
+        }
+    }
     $result = [ordered]@{
         mode = $Mode
         stage = 'automation'
@@ -54,7 +72,17 @@ function Invoke-BlackboxGuestUi {
         settings_found = $false
         claude_disabled = $false
         antigravity_disabled = $false
-        provider_evidence = 'UI controls only; no provider installed or launched by this check'
+        provider_evidence = 'ui_controls_only'
+        backend_policy_verified = $false
+        diagnostics = [ordered]@{
+            windowless_match = $false
+            other_title = $false
+            ignored_dialog = $false
+            launch_requested = $false
+            verified_window = $false
+            tray_read = 'unknown'
+            controls = $controls
+        }
         tray_before = 'unknown'
         tray_disabled = $false
         close_requested = $false
@@ -68,7 +96,7 @@ function Invoke-BlackboxGuestUi {
         # Browser, renderer and GPU helper processes share a filename.
         foreach ($item in @(Get-Process -Name 'Agent Blackbox' -ErrorAction SilentlyContinue)) {
             try {
-                if (-not $item.HasExited -and
+                if (-not $item.HasExited -and $item.SessionId -eq $guestSession -and
                     [string]::Equals($item.Path, $target, [StringComparison]::OrdinalIgnoreCase)) {
                     $item
                 }
@@ -78,8 +106,53 @@ function Invoke-BlackboxGuestUi {
         }
     }
 
+    function Get-BlackboxGuestWindow {
+        $match = $null
+        foreach ($candidate in @(Get-BlackboxGuestProcess)) {
+            try {
+                $hwnd = $candidate.MainWindowHandle
+                if ($hwnd -eq [IntPtr]::Zero) {
+                    $result.diagnostics.windowless_match = $true
+                    continue
+                }
+                if ($candidate.MainWindowTitle -cne 'Agent Blackbox') {
+                    $result.diagnostics.other_title = $true
+                    continue
+                }
+                # Native startup errors can have the same title as the Electron
+                # window. Do not attach to them or interact with their buttons.
+                $rootElement = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+                if ($rootElement.Current.ProcessId -ne $candidate.Id) { continue }
+                if ($rootElement.Current.ClassName -eq '#32770') {
+                    $result.diagnostics.ignored_dialog = $true
+                    continue
+                }
+            } catch [System.InvalidOperationException] {
+                continue
+            }
+            if ($null -ne $match) { throw 'guest_ui_multiple_windows' }
+            $match = $candidate
+        }
+        return $match
+    }
+
+    function Get-BlackboxGuestRoot {
+        $owner.Refresh()
+        if ($owner.HasExited) { throw 'guest_ui_owner_exited' }
+        if ($owner.SessionId -ne $guestSession -or $owner.MainWindowHandle -ne $handle -or
+            $owner.MainWindowTitle -cne 'Agent Blackbox' -or
+            -not [string]::Equals($owner.Path, $target, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'guest_ui_window_changed'
+        }
+        $verified = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        if ($verified.Current.ProcessId -ne $owner.Id -or $verified.Current.ClassName -eq '#32770') {
+            throw 'guest_ui_owner_changed'
+        }
+        return $verified
+    }
+
     function Wait-BlackboxGuestValue {
-        param([scriptblock] $Read, [int] $Seconds = 10)
+        param([scriptblock] $Read, [int] $Seconds = 10, [switch] $Optional)
         $limit = $clock.ElapsedMilliseconds + 1000 * $Seconds
         do {
             try {
@@ -92,14 +165,16 @@ function Invoke-BlackboxGuestUi {
             }
             Start-Sleep -Milliseconds 250
         } while ($clock.ElapsedMilliseconds -lt $limit)
-        throw 'guest_ui_timeout'
+        if (-not $Optional) { throw 'guest_ui_timeout' }
     }
 
     function Find-BlackboxGuestControl {
-        param([string] $Caption, [switch] $Visible, [switch] $TextOnly)
-        if ($owner.HasExited) { throw 'guest_ui_owner_exited' }
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-        if ($window.Current.ProcessId -ne $owner.Id) { throw 'guest_ui_owner_changed' }
+        param([string] $Caption, [string] $Key, [switch] $Visible, [switch] $TextOnly)
+        $window = Get-BlackboxGuestRoot
+        if (-not $TextOnly) {
+            $probe = $controls[$Key]
+            $probe.outcome = 'not_found'
+        }
         $condition = [System.Windows.Automation.PropertyCondition]::new(
             [System.Windows.Automation.AutomationElement]::NameProperty, $Caption)
         $nodes = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
@@ -109,11 +184,45 @@ function Invoke-BlackboxGuestUi {
                 if ($info.ControlType -eq [System.Windows.Automation.ControlType]::Text) { return $node }
                 continue
             }
-            if ($info.ControlType -ne [System.Windows.Automation.ControlType]::Button -and
-                $info.ControlType -ne [System.Windows.Automation.ControlType]::CheckBox) { continue }
-            if ($Visible -and ($info.IsOffscreen -or -not $info.IsEnabled -or
-                $info.BoundingRectangle.Width -le 0 -or $info.BoundingRectangle.Height -le 0 -or
-                -not $window.Current.BoundingRectangle.IntersectsWith($info.BoundingRectangle))) { continue }
+            $probe.name_found = $true
+            $isButton = $info.ControlType -eq [System.Windows.Automation.ControlType]::Button
+            $isCheck = $info.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox
+            $isSwitch = $Key -in @('tray', 'claude', 'antigravity')
+            $togglePattern = $null
+            $canToggle = $node.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togglePattern)
+            # A switch may also have a static label with the exact same name.
+            # Accept custom switch roles only when they expose TogglePattern.
+            if (-not ($isButton -or ($isSwitch -and ($isCheck -or $canToggle)))) {
+                if ($probe.outcome -eq 'not_found') {
+                    $probe.kind = 'other'
+                    $probe.outcome = 'unsupported_type'
+                }
+                continue
+            }
+            $invokePattern = $null
+            $probe.kind = if ($isButton) { 'button' } elseif ($isCheck) { 'checkbox' } else { 'toggle' }
+            $probe.enabled = $info.IsEnabled
+            $probe.toggle = $canToggle
+            $probe.invoke = $node.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invokePattern)
+            $probe.offscreen = $info.IsOffscreen
+            $probe.visible = -not $info.IsOffscreen -and $info.BoundingRectangle.Width -gt 0 -and
+                $info.BoundingRectangle.Height -gt 0 -and
+                $window.Current.BoundingRectangle.IntersectsWith($info.BoundingRectangle)
+            if ($Visible -and -not $probe.visible) {
+                $probe.outcome = 'not_visible'
+                # The welcome CTA must already be visible. Scroll only an
+                # identified settings control, then re-query it on the next poll.
+                if ($Key -in @('settings', 'tray') -and -not $probe.scrolled) {
+                    $scroll = $null
+                    if ($node.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scroll)) {
+                        $probe.scrolled = $true
+                        $scroll.ScrollIntoView()
+                    }
+                }
+                continue
+            }
+            if ($Visible -and -not $probe.enabled) { $probe.outcome = 'disabled'; continue }
+            $probe.outcome = 'found'
             return $node
         }
     }
@@ -122,7 +231,9 @@ function Invoke-BlackboxGuestUi {
         param($Control)
         $pattern = $null
         if ($Control.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
-            return $pattern.Current.ToggleState.ToString()
+            $state = $pattern.Current.ToggleState.ToString()
+            if ($state -in @('On', 'Off')) { return $state }
+            return 'indeterminate'
         }
         return 'unknown'
     }
@@ -130,17 +241,30 @@ function Invoke-BlackboxGuestUi {
     function Read-BlackboxGuestTray {
         param($Control)
         $actual = Read-BlackboxGuestToggle $Control
-        if ($actual -in @('On', 'Off')) { return $actual }
-        # Some Chromium versions expose role=switch as an invokable button.
-        if (Find-BlackboxGuestControl $captions.trayOn -TextOnly) { return 'On' }
-        if (Find-BlackboxGuestControl $captions.trayOff -TextOnly) { return 'Off' }
-        return 'unknown'
+        $source = 'toggle'
+        if ($actual -eq 'unknown') {
+            # A tray-only fallback for an invokable button with no toggle
+            # pattern. Require one explicit state caption. Absence, ambiguity
+            # and Indeterminate must never be interpreted as Off.
+            $on = $null -ne (Find-BlackboxGuestControl $captions.trayOn -TextOnly)
+            $off = $null -ne (Find-BlackboxGuestControl $captions.trayOff -TextOnly)
+            $source = 'unknown'
+            if ($on -xor $off) {
+                $actual = if ($on) { 'On' } else { 'Off' }
+                $source = 'explicit_caption'
+            }
+        }
+        $result.diagnostics.tray_read = $source
+        $controls.tray.state = $actual
+        return $actual
     }
 
     function Invoke-BlackboxGuestAction {
         param($Control)
+        $null = Get-BlackboxGuestRoot
         $name = $Control.Current.Name
-        if ($name -notin @($captions.settings, $captions.tray) -or -not $Control.Current.IsEnabled) {
+        if ($name -cnotin @($captions.settings, $captions.tray) -or
+            -not $Control.Current.IsEnabled -or $Control.Current.IsOffscreen) {
             throw 'guest_ui_unexpected_action'
         }
         $pattern = $null
@@ -157,21 +281,24 @@ function Invoke-BlackboxGuestUi {
     try {
         Add-Type -AssemblyName WindowsBase, UIAutomationTypes, UIAutomationClient
         $result.stage = 'window'
-        $result.attached = @(Get-BlackboxGuestProcess).Count -gt 0
-        if (-not $result.attached) {
-            # Target only the current guest's window, including a private session-zero desktop.
-            $null = Start-Process -FilePath $target -WorkingDirectory ([IO.Path]::GetDirectoryName($target)) -WindowStyle Normal -ArgumentList '--force-renderer-accessibility'
+        $owner = $null
+        if (@(Get-BlackboxGuestProcess).Count -gt 0) {
+            # A post-install launch may still be creating its window. Renderer
+            # and GPU helpers by themselves are not an attached application.
+            $owner = Wait-BlackboxGuestValue -Seconds 8 -Optional -Read { Get-BlackboxGuestWindow }
         }
-        $owner = Wait-BlackboxGuestValue -Seconds 35 -Read {
-            $windows = @(Get-BlackboxGuestProcess | Where-Object {
-                $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.MainWindowTitle -ceq 'Agent Blackbox'
-            })
-            if ($windows.Count -gt 1) { throw 'guest_ui_multiple_windows' }
-            if ($windows.Count -eq 1) { $windows[0] }
+        $result.attached = $null -ne $owner
+        if ($null -eq $owner) {
+            if ($result.diagnostics.ignored_dialog) { throw 'guest_ui_native_dialog' }
+            $result.diagnostics.launch_requested = $true
+            $null = Start-Process -FilePath $target -WorkingDirectory ([IO.Path]::GetDirectoryName($target)) -WindowStyle Normal -ArgumentList '--force-renderer-accessibility'
+            $owner = Wait-BlackboxGuestValue -Seconds 35 -Read { Get-BlackboxGuestWindow }
         }
         # Keep a live process handle for exit status, including post-installer launches.
         $null = $owner.Handle
         $handle = $owner.MainWindowHandle
+        $null = Get-BlackboxGuestRoot
+        $result.diagnostics.verified_window = $true
         $labels = @{
             zh = @{
                 cta = '选择工程文件夹'
@@ -193,7 +320,7 @@ function Invoke-BlackboxGuestUi {
         $result.stage = 'first_view'
         $language = Wait-BlackboxGuestValue -Seconds 25 -Read {
             foreach ($locale in @('zh', 'en')) {
-                if (Find-BlackboxGuestControl $labels[$locale].cta -Visible) { return $locale }
+                if (Find-BlackboxGuestControl $labels[$locale].cta -Key ('cta_' + $locale) -Visible) { return $locale }
             }
         }
         $result.language = $language
@@ -202,51 +329,63 @@ function Invoke-BlackboxGuestUi {
         $captions = $labels[$language]
 
         $result.stage = 'settings'
-        $settings = Wait-BlackboxGuestValue { Find-BlackboxGuestControl $captions.settings -Visible }
+        $settings = Wait-BlackboxGuestValue { Find-BlackboxGuestControl $captions.settings -Key 'settings' -Visible }
         Invoke-BlackboxGuestAction $settings
-        $tray = Wait-BlackboxGuestValue { Find-BlackboxGuestControl $captions.tray -Visible }
+        $tray = Wait-BlackboxGuestValue { Find-BlackboxGuestControl $captions.tray -Key 'tray' -Visible }
         $result.settings_found = $true
 
         # Inspect only. Disabled controls on a provider-free machine cannot prove
         # the separate service-side launch policy or the state of real accounts.
         $result.stage = 'provider_controls'
-        foreach ($provider in @('Claude Code', 'Antigravity CLI')) {
+        $providers = [ordered]@{ claude = 'Claude Code'; antigravity = 'Antigravity CLI' }
+        foreach ($provider in $providers.Keys) {
+            $observation = $controls[$provider]
             try {
-                $control = Wait-BlackboxGuestValue -Seconds 5 -Read {
-                    Find-BlackboxGuestControl ($captions.allow + $provider)
+                $disabled = Wait-BlackboxGuestValue -Seconds 5 -Optional -Read {
+                    $control = Find-BlackboxGuestControl ($captions.allow + $providers[$provider]) -Key $provider
+                    if ($null -eq $control) { return }
+                    $observation.state = Read-BlackboxGuestToggle $control
+                    if ($observation.state -notin @('On', 'Off')) {
+                        $observation.outcome = 'state_unconfirmed'
+                        return
+                    }
+                    if ($observation.enabled) { $observation.outcome = 'enabled'; return $false }
+                    if ($observation.state -ne 'Off') { $observation.outcome = 'checked'; return $false }
+                    $observation.outcome = 'disabled_and_off'
+                    return $true
                 }
-                $disabled = -not $control.Current.IsEnabled -and (Read-BlackboxGuestToggle $control) -ne 'On'
-                if ($provider -eq 'Claude Code') { $result.claude_disabled = $disabled }
-                else { $result.antigravity_disabled = $disabled }
+                # These legacy flags describe only UIA IsEnabled and explicit
+                # toggle state, never the cause of an unavailable control.
+                $result[$provider + '_disabled'] = $disabled -eq $true
             } catch {
-                # Retain a failed observation and still attempt a clean exit.
+                $observation.outcome = 'read_error'
             }
         }
 
         $result.stage = 'tray'
-        $tray = Wait-BlackboxGuestValue { Find-BlackboxGuestControl $captions.tray -Visible }
+        $tray = Wait-BlackboxGuestValue { Find-BlackboxGuestControl $captions.tray -Key 'tray' -Visible }
         $result.tray_before = Read-BlackboxGuestTray $tray
         if ($result.tray_before -eq 'On') { Invoke-BlackboxGuestAction $tray }
         elseif ($result.tray_before -ne 'Off') { throw 'guest_ui_unknown_tray' }
         $result.tray_disabled = Wait-BlackboxGuestValue {
-            $switch = Find-BlackboxGuestControl $captions.tray -Visible
-            if ($switch -and (Read-BlackboxGuestTray $switch) -eq 'Off') { $true }
+            $traySwitch = Find-BlackboxGuestControl $captions.tray -Key 'tray' -Visible
+            if ($traySwitch -and (Read-BlackboxGuestTray $traySwitch) -eq 'Off') { $true }
         }
 
         $result.stage = 'close'
-        $owner.Refresh()
-        if ($owner.HasExited -or $owner.MainWindowHandle -ne $handle -or
-            -not [string]::Equals($owner.Path, $target, [StringComparison]::OrdinalIgnoreCase)) {
-            throw 'guest_ui_window_changed'
-        }
+        $null = Get-BlackboxGuestRoot
+        $deadline = $clock.ElapsedMilliseconds + 45000
         $result.close_requested = $owner.CloseMainWindow()
-        if (-not $result.close_requested -or -not $owner.WaitForExit(20000)) {
+        if (-not $result.close_requested -or -not $owner.WaitForExit(45000)) {
             throw 'guest_ui_close_timeout'
         }
         $result.exit_code = $owner.ExitCode
-        $result.closed = Wait-BlackboxGuestValue -Seconds 10 -Read {
-            if (@(Get-BlackboxGuestProcess).Count -eq 0) { $true }
-        }
+        do {
+            $result.closed = @(Get-BlackboxGuestProcess).Count -eq 0
+            if ($result.closed -or $clock.ElapsedMilliseconds -ge $deadline) { break }
+            Start-Sleep -Milliseconds 250
+        } while ($true)
+        if (-not $result.closed) { throw 'guest_ui_helpers_still_running' }
         if (-not $result.claude_disabled -or -not $result.antigravity_disabled) {
             $result.stage = 'provider_controls'
         } elseif ($result.exit_code -eq 0) {
@@ -257,7 +396,17 @@ function Invoke-BlackboxGuestUi {
         # The stage and individual observations are sufficient for diagnostics.
         # Do not serialize native errors, account identifiers or machine paths.
         $result.passed = $false
-        $result.error_type = $_.Exception.GetType().Name
+        $kind = $_.Exception.GetType().Name
+        $result.error_type = if ($kind -in @('ElementNotAvailableException', 'ElementNotEnabledException',
+            'COMException', 'InvalidOperationException', 'RuntimeException', 'MethodInvocationException',
+            'UnauthorizedAccessException', 'Win32Exception', 'ParameterBindingException')) { $kind } else { 'Other' }
+        $reason = $_.Exception.Message
+        $result.diagnostics.failure = if ($reason -cin @(
+            'guest_ui_timeout', 'guest_ui_multiple_windows', 'guest_ui_owner_exited',
+            'guest_ui_window_changed', 'guest_ui_owner_changed', 'guest_ui_unexpected_action',
+            'guest_ui_action_unsupported', 'guest_ui_native_dialog', 'guest_ui_unknown_tray',
+            'guest_ui_close_timeout', 'guest_ui_helpers_still_running'
+        )) { $reason } else { 'automation_error' }
         $result.line = $_.InvocationInfo.ScriptLineNumber
     } finally {
         $result.elapsed_ms = $clock.ElapsedMilliseconds

@@ -344,9 +344,62 @@ def receipt(path, max_bytes):
     return json.loads(raw, object_pairs_hook=unique, parse_constant=invalid_constant), sha256(raw).hexdigest()
 
 
+def verify_payload(proof, package):
+    """Relate two guest file inventories to a separately verified local build."""
+    headless = proof.get("session") == "guest-local-system"
+    phases = ("installed", "reinstalled" if headless else "portable")
+    records = proof.get("payload") or {}
+    guest = proof.get("guest") or {}
+    checks = guest.get("checks") or {}
+    hashes = proof.get("artifacts") or {}
+    nonce = guest.get("nonce_sha256")
+    version = package.get("version")
+    optional_probe = proof.get("entry") == "existing-login"
+    ready = proof.get("ready") or {}
+    if not (
+        proof.get("session") in ("guest-desktop", "guest-local-system")
+        and package.get("result") == "PASS" and package.get("service_smoke") == "passed"
+        and isinstance(version, str) and re.fullmatch(r"\d+\.\d+\.\d+(?:-[\w.-]+)?", version)
+        and number(package.get("files"), 1) and package.get("portable_members") == package["files"] + 2
+        and all(digest(package.get(k)) for k in (
+            "tree_digest", "desktop_sha256", "installer_sha256", "portable_sha256"))
+        and hashes.get("setup.exe") == package["installer_sha256"]
+        and hashes.get("binary") == package["desktop_sha256"]
+        and hashes.get("portable.zip") == package["portable_sha256"]
+        and digest(hashes.get("guest_payload.py")) and checks.get("hash_guest_payload.py") is True
+        and digest(nonce) and records.keys() == set(phases)
+        and (proof.get("offline_service") or {}).get("checks", {}).get("fresh_library_launch_policy") is True
+        and (proof.get("entry") == "session-zero" if headless else proof.get("entry") in ("logon", "existing-login"))
+        and (not optional_probe or (ready.get("nonce_sha256") == nonce
+             and ready.get("result") == "READY" and ready.get("stage") == "desktop-ready"))
+    ):
+        return None
+    for phase in phases:
+        record = records[phase] or {}
+        if not (
+            checks.get("runtime_" + phase) is True and checks.get("payload-" + phase) is True
+            and record.get("schema") == "agent-blackbox.guest-payload.v1"
+            and record.get("phase") == phase and record.get("result") == "PASS"
+            and record.get("nonce_sha256") == nonce and number(record.get("files"), 1)
+            and record["files"] == package["files"]
+            and all(record.get(k) == package[k] for k in ("desktop_sha256", "portable_sha256", "tree_digest"))
+            and "uninstaller_sha256" in record and (record["uninstaller_sha256"] is None
+                if phase == "portable" else digest(record["uninstaller_sha256"]))
+        ):
+            return None
+    if headless and records["installed"]["uninstaller_sha256"] != records["reinstalled"]["uninstaller_sha256"]:
+        return None
+    return {**{k: package[k] for k in ("version", "files", "tree_digest", "desktop_sha256",
+                                        "installer_sha256", "portable_sha256")},
+            "phases": list(phases), "entry": proof["entry"],
+            "fresh_library_launch_policy": True, "uninstaller_sha256": records["installed"]["uninstaller_sha256"]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receipt", type=Path)
+    parser.add_argument("--package-report", type=Path,
+                        help="require both file inventories to match a trusted check_package.py --portable report")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--require-units", action="store_true", help="require the optional offline unit report")
     scope.add_argument("--service-only", action="store_true",
@@ -360,6 +413,16 @@ def main():
             report = assess_service(proof, headless=args.headless)
         else:
             report = assess(proof, require_units=args.require_units)
+        if args.package_report:
+            package, _ = receipt(args.package_report, 32768)
+            matched = verify_payload(proof, package)
+            report["checks"]["payload_matches_package"] = bool(matched)
+            if matched:
+                report["payload"] = matched
+                if "core" in report:
+                    report["core"]["required_checks"] = len(CORE_CHECKS) + 1
+            else:
+                report["result"] = "FAIL"
         report["evidence_sha256"] = fingerprint
     except (AttributeError, KeyError, OSError, OverflowError, RecursionError, TypeError, ValueError):
         print("Unsupported or unreadable Sandbox receipt.", file=sys.stderr)

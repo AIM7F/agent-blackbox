@@ -45,6 +45,16 @@ python -B acceptance/verify_guest.py --headless 'D:\BlackboxQA\headless-001\repo
 - 如需额外的离线单元测试，在控制器上加 `--unit`，使用另一个新目录。输入增加了经过核对的访客单元测试脚本和从 Git 索引提取的指定文件归档，运行时会核对产品源码。桌面报告复核可加 `--require-units` 强制要求单元报告。无界面报告在请求单元测试时自动核对。检查 `unit.json` 的标识、账号、归档摘要、模块、通过数及跳过数。缺少 Git 时允许唯一指定的 Git 用例跳过，标记 `PASS_WITH_SKIPS`。不把跳过用例计入通过数。
 - `--service-only` 仅用于复核既有的局部证据。服务阶段之后的独立单元阶段可以提供第二次离线观察。它不能替代整个流程的最终离线检查。该模式的最高结果为 `PARTIAL`，退出码非零，保留原来的整轮状态。
 
+### 安装内容逐项核对
+
+新的访客脚本在使用安装版、重装版或免安装版之前，都会先执行[独立的目录核对](../acceptance/guest_payload.py)。它对比同轮便携 ZIP 和实际文件，拒绝额外目录、重解析点、硬链接、文件变化和摘要不符。安装版不应出现便携标志，允许一个单独核验格式的 NSIS 卸载程序。为便于比较应用目录摘要，仅在计算摘要时加入 ZIP 中的便携标志。不要把卸载程序的格式检查理解为数字签名。
+
+正常运行的交互式沙箱若未执行登录脚本，可另建一轮，使用 `--existing-login`。此模式移除登录启动命令，只在确认新访客的交互式测试身份、用户目录、离线状态及本轮标记后，调用一次安装步骤。探测没有成功时不安装。不能把 `wsb connect` 返回零视为已经成功登录。不要同时指定 `--session-zero`。
+
+保存同轮 `check_package.py --portable` 的完整 JSON，再将其路径通过 `--package-report` 传给 [verify_guest.py](../acceptance/verify_guest.py)。无界面安装和重装对应 `--headless`。桌面流程使用默认核验模式。同一份收据不能跨这两种模式合并计分。早期没有内容清单的报告不能通过新的交付核对。
+
+The optional `--existing-login` mode verifies the newly created guest's interactive profile before requesting Setup once. The independent `--package-report` check binds two guest file inventories and the default agent launch policy to the separately tested Windows build. This does not verify a Windows reboot, a publisher signature or a real provider login.
+
 ## 2. 确认环境与离线条件
 
 以下查询只在访客系统中执行，均为只读。首行应显示预期虚拟机型号。若身份不确定，立即停止。安装介质路径按实际挂载点选取。
