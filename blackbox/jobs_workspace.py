@@ -25,6 +25,19 @@ _CHECK_INTERVAL = 4 * 1024 * 1024
 _STAGING_MARGIN = 8 * _CHECK_INTERVAL  # concurrent copies and the next file in each
 
 
+def _evidence_summary(events: list[dict]) -> dict:
+    """Share counts only. An exit code does not certify test coverage or success."""
+    codes = [e["exit_code"] for e in events if type(e.get("exit_code")) is int]
+    return {
+        "recorded_events": len(events),
+        "test_events": sum(e.get("kind") == "test" for e in events),
+        "zero_exits": codes.count(0),
+        "nonzero_exits": sum(code != 0 for code in codes),
+        "unknown_exits": len(events) - len(codes),
+        "truncated_events": sum(bool(e.get("truncated")) for e in events),
+    }
+
+
 def _folder(path: Path, create: bool = False, *, inherit: bool = False) -> None:
     if create:
         if inherit and os.name == "nt":
@@ -310,7 +323,7 @@ class Workspaces:
             details.append(data)
         receipts = [
             {"role": worker["id"], "files": worker["files"],
-             "observed_commands": worker["evidence"][-3:]}
+             "worker_evidence_summary": _evidence_summary(worker["evidence"])}
             for worker in run["tasks"] if worker["id"] != "review"
         ]
         return json.dumps({"changes": details, "workers": receipts}, ensure_ascii=False)

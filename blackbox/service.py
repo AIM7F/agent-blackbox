@@ -234,6 +234,10 @@ class Service:
             if not isinstance(partners, list) or len(partners) > 1:
                 raise ValueError("invalid_profile")
             agents = self._selected([params["target"], *partners])
+            # The optional checkbox authorizes a separate Codex tester and
+            # reviewer, not an arbitrary second provider or backup author.
+            if partners and agents[1]["id"] != "codex":
+                raise ValueError("invalid_profile")
             text = params.get("text", "")
             if not isinstance(text, str) or contains_secret(text):
                 raise ValueError("unsafe_text")
@@ -251,7 +255,11 @@ class Service:
             context = continuity.render_packet(self._packet(row, None), self.language, max_chars=6000)
         self.projects.profile(row, confirmed=True)
         self.projects.capture(row, "before-run")
-        run = self._scheduler(row).start(goal, agents, context=context)
+        scheduler = self._scheduler(row)
+        if method == "handoff":
+            run = scheduler._new_run(goal, agents, context=context, handoff=True)
+        else:
+            run = scheduler.start(goal, agents, context=context)
         if method == "start" and not self._public(row["id"])["goal"]:
             self.projects.set_fields(row, {"goal": goal})
         self.db.record(row["id"], "request" if method == "start" else "note", goal, source="user")
@@ -390,7 +398,17 @@ class Service:
         if method in {"pause", "archive"}:
             if method == "archive":
                 confirm(params)
-            if self._has_busy(row):
+            try:
+                busy = self._has_busy(row)
+            except ValueError as exc:
+                # A historical queue may be inaccessible because its parent
+                # now overlaps another project. The library has one owner and
+                # this project is locked. Never bypass a loaded scheduler.
+                if str(exc) != "project_overlap" or key in self.schedulers:
+                    raise
+                busy = False
+                self.db.execute("UPDATE projects SET error='project_overlap' WHERE id=?", (key,))
+            if busy:
                 raise ValueError("active_run")
             self.projects.deactivate(key, archive=method == "archive")
             return self._public(key)
@@ -401,7 +419,7 @@ class Service:
             except (OSError, ValueError) as exc:
                 # Keep the record visible for independent recovery without
                 # starting an observer on an unknown folder or account.
-                problem = "root_changed" if str(exc) == "root_changed" else "profile_changed"
+                problem = str(exc) if str(exc) in {"root_changed", "project_overlap"} else "profile_changed"
                 self.db.execute("UPDATE projects SET archived=0,active=0,error=? WHERE id=?", (problem, key))
                 return self._public(key)
         if method in {"resume", "unarchive"}:

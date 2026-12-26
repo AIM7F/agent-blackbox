@@ -27,6 +27,10 @@ from .vault_paths import Excluded, IgnoreRules, check_regular, path_key, validat
 
 _PENDING = {"verdict": "pending", "reviewed_files": [], "tests": "unverified", "reason": ""}
 _ACTIVE = ("running", "collecting")
+_LEGACY_HANDOFF_GOALS = {
+    "根据已确认的交接材料继续未完成的工程任务。",
+    "Continue the unfinished project task described in the reviewed handoff.",
+}
 _SAVE_ERRORS = (sqlite3.Error, OSError)
 _SAVE_DETAIL = "Queue storage unavailable. An update is pending. Check free space before closing."
 _PROVIDERS = ("codex", "claude", "gemini", "antigravity")
@@ -550,6 +554,9 @@ class Scheduler:
             return False
 
     def start(self, goal: str, agents: list[dict], *, context: str = "") -> dict:
+        return self._new_run(goal, agents, context=context, handoff=False)
+
+    def _new_run(self, goal: str, agents: list[dict], *, context: str, handoff: bool) -> dict:
         if not isinstance(goal, str) or not goal.strip() or len(goal) > 32_000 or "\0" in goal:
             raise ValueError("Enter one project request, up to 32,000 characters.")
         if not isinstance(context, str) or len(context) > 32_000 or "\0" in context:
@@ -578,7 +585,7 @@ class Scheduler:
             blueprint = plan(goal, list(baseline), context=context)
             run = {
                 "id": fresh_id(), "at": utc(), "goal": goal, "_context": context,
-                "_agents": selected, "_snapshot": snapshot["id"], "_mode": "active",
+                "_agents": selected, "_snapshot": snapshot["id"], "_mode": "active", "_handoff": handoff,
                 "authorized": [{"id": item["id"], "label": item["label"]} for item in selected],
                 "_ignore": IgnoreRules(self.root).fingerprint, "_applied": [], "plan": blueprint,
                 "tasks": [], "review": dict(_PENDING), "conflicts": [], "changes": 0,
@@ -912,7 +919,11 @@ class Scheduler:
             task["_retries"] += 1
             self._retain_partial(run, task)
             choices = run["_agents"]
-            if task["error"] == "offline":
+            # The selected handoff reviewer is not a backup developer (or vice
+            # versa). Only an explicit reassignment may change that allocation.
+            # Old records predate the dispatch flag and used fixed service goals.
+            handoff = run.get("_handoff", run["goal"] in _LEGACY_HANDOFF_GOALS and run["plan"].get("handoff"))
+            if task["error"] == "offline" and not handoff:
                 backup = next((i for i, a in enumerate(choices) if a["id"] != task["agent"]), None)
                 if backup is not None:
                     self._assign(task, choices, backup)

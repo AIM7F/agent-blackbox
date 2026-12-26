@@ -39,7 +39,8 @@ LEGACY_MODULES = {
     "test_privacy", "test_scheduler", "test_service", "test_vault", "test_vault_stress",
 }
 PREVIOUS_MODULES = LEGACY_MODULES | {"test_mixed_lead", "test_session_binding"}
-UNIT_MODULES = PREVIOUS_MODULES | {"test_jobs_evidence", "test_scheduler_finalization"}
+REVIEW_MODULES = PREVIOUS_MODULES | {"test_jobs_evidence", "test_scheduler_finalization"}
+UNIT_MODULES = REVIEW_MODULES | {"test_handoff_scope", "test_project_boundaries"}
 GIT_CASE = "tests.test_vault.ProjectTest.test_git_evidence_staged_worktree_no_config_execution"
 
 
@@ -208,7 +209,7 @@ def unit_breakdown(unit):
     modules = unit.get("modules") or {}
     values = ("planned", "tests_run", "successful", "failure_count", "error_count", "skip_count")
     if (not all(number(unit.get(k)) for k in values)
-            or modules.keys() not in (UNIT_MODULES, PREVIOUS_MODULES, LEGACY_MODULES)
+            or modules.keys() not in (UNIT_MODULES, REVIEW_MODULES, PREVIOUS_MODULES, LEGACY_MODULES)
             or not all(number(n, 1) for n in modules.values())
             or not unit["planned"] == unit["tests_run"] == sum(modules.values())
             or unit["tests_run"] != sum(unit[k] for k in values[2:])
