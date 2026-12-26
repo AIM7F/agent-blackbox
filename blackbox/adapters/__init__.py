@@ -30,7 +30,11 @@ def read_session(agent: str, log: Path, root: Path, profile: Path | None = None)
     return _READERS[agent](agent, directory(root)).transcript(Path(log), profile)
 
 
-def parse_output(agent: str, stdout: str) -> dict:
+def parse_output(agent: str, stdout: str, *, workspace: Path | None = None, model: str | None = None) -> dict:
     """Normalize an owned CLI run's JSON stream. The caller also checks the OS exit status."""
     check_agent(agent)
+    if agent == "antigravity":
+        reader = AntigravityReader(agent, workspace)
+        reader.requested_model = model
+        return reader.output(stdout)
     return _READERS[agent](agent).output(stdout)

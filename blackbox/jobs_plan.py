@@ -227,6 +227,18 @@ def instructions(run: dict, task: dict, review_material: str = "") -> str:
             "for anything reused. If the goal or boundary is unclear, report the gap and stop."
         )
     if role != "review":
+        if task.get("agent") == "antigravity":
+            # In unattended accept-edits, a shell permission request can be
+            # declined even when the CLI returns exit 0 and SUCCESS.
+            pieces.insert(0, (
+                "Use only the built-in file reader and editor (view_file, write_file or equivalent) "
+                "inside the current workspace. Never use run_command, a terminal, a shell, or "
+                "a command-line tool, even to list this folder, inspect files or run tests. "
+                "Those operations are denied in this session. Use the file reader to open "
+                "relevant project files and make the requested edits with the file editor. "
+                "If your file tools are unavailable, explain the limitation and stop. "
+                "The independent reviewer will run the combined tests."
+            ))
         pieces.append(
             "You and another worker run concurrently in separate project copies. Do not create or "
             "repair files owned by the other worker, even if missing from this copy. Make actual "

@@ -10,6 +10,8 @@ from .storage import utc
 
 
 _ISSUES = (
+    ("approval_required", r"\b(?:command|tool|action|tool calls?)\s+(?:requires?|required|needs?|requested)\s+(?:explicit )?(?:permission|approval)\b"
+                          r"|\bpermission\b[\s\S]{0,150}\b(?:print|headless|non-interactive) mode\b[\s\S]{0,150}\bdenied\b"),
     ("quota", r"quota|rate.?limit|credit balance|usage limit|too many requests|\b429\b|额度|配額"),
     ("access", r"sign.?in|not.logged.in|log.?in|authenticat|reauth|unauthorized|forbidden|\b40[13]\b"),
     ("configuration", r"unknown (argument|option)|invalid (argument|option)|unrecognized|invalid config|not supported"),
@@ -80,7 +82,7 @@ class Activity:
         if stream == 1:
             # Never expose provider debugging, private paths, HTTP errors or raw stderr.
             diagnostic = line.decode("utf-8", "replace")
-            if re.search(r"\b(error|failed|reconnecting|unauthorized|403|401|429)\b", diagnostic, re.I):
+            if re.search(r"\b(error|failed|reconnecting|unauthorized|denied|permission|403|401|429)\b", diagnostic, re.I):
                 issue = category(diagnostic)
                 if issue:
                     self._update("error", issue)

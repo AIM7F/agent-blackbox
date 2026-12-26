@@ -1,6 +1,7 @@
 """Deterministic contract tests using disposable subprocesses, never real-model acceptance."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import errno
 import json
 import os
@@ -13,11 +14,11 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from blackbox.jobs_activity import Activity
+from blackbox.jobs_activity import Activity, category
 from blackbox.jobs_plan import instructions, owns, plan, review_result, roles, test_verdict as assess
-from blackbox.jobs_process import execute
+from blackbox.jobs_process import Execution, execute
 from blackbox.scheduler import Scheduler
 from blackbox.vault import Vault
 
@@ -30,7 +31,8 @@ sys.stdin.read()
 conversation = "1c119b9d-49ce-48aa-9522-68ff521f0893"
 if provider == "antigravity":
     print(json.dumps({"event":"init", "conversation_id":conversation,
-                     "init":{"cwd":str(Path.cwd()),"tools":["run_command"],"permission_mode":"request-review"}}))
+                     "init":{"cwd":str(Path.cwd()),"tools":["run_command"],"permission_mode":"request-review",
+                             "model":"gemini-fixture-3.1"}}))
 if mode == "route" and provider == "antigravity":
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
         assert os.environ[key] == "http://127.0.0.1:54321"
@@ -821,6 +823,113 @@ with patch('blackbox.scheduler.adapters.build_job', side_effect=fixture.job):
         self.assertTrue(any(entry["status"] == "stopped" for entry in transitions))
         for private in ("private-value", "never-emit-live", "6f62809d-f043"):
             self.assertNotIn(private, json.dumps((state, stopped, transitions)))
+
+
+class AntigravityWorkerTests(unittest.TestCase):
+    """In-memory CLI receipts only. Never create an ACL, workspace or live subprocess."""
+
+    model = "gemini-fixture-3.1"
+    warning = ("Warning: One or more tool calls required permission in print mode "
+               "and were automatically denied because interactive approval was unavailable.")
+
+    def test_editor_only_prompt_is_scoped_to_antigravity_producers(self):
+        goal = "Add format_duration() and tests. Run local commands to verify."
+        run = {"goal": goal, "plan": plan(goal, ["duration_tool.py"])}
+        implementation, testing, review = roles(run["plan"])
+        for role in (implementation, testing):
+            prompt = instructions(run, {**role, "agent": "antigravity"})
+            self.assertTrue(prompt.startswith("Use only the built-in file reader and editor"))
+            self.assertIn("view_file", prompt)
+            self.assertIn("write_file", prompt)
+            self.assertIn("Never use run_command", prompt)
+            self.assertIn("If your file tools are unavailable", prompt)
+            self.assertLess(prompt.index("Never use run_command"), prompt.index(goal))
+            self.assertIn("independent reviewer", prompt)
+            self.assertNotIn("Never use run_command", instructions(run, {**role, "agent": "codex"}))
+        reviewer = instructions(run, {**review, "agent": "codex"})
+        self.assertNotIn("Never use run_command", reviewer)
+        self.assertIn("SEPARATE DIRECT TOOL INVOCATION", reviewer)
+
+    def _attempt(self, *, overrides=None, warning="", mismatched_session=False):
+        service = Scheduler.__new__(Scheduler)
+        synthetic = Path(__file__).absolute().parent / "isolated-worker-fixture"
+        service.root, service.data = synthetic / "project", synthetic / "state"
+        workspace = service.data / "work" / "implementation-1"
+        scratch = nullcontext(service.data / "private-temp")
+        scratch.retained = False
+        service._work = Mock()
+        service._work.materialize.return_value = workspace
+        service._work.scratch.return_value = scratch
+        service._work.collect.return_value = {"duration_tool.py": "a" * 64}
+        service._authorize = None
+        service._timeout = 1
+        service._agent = lambda a: a
+        service._launch_config = lambda *_: {"model": self.model}
+        service._checked_environment = lambda *_: {}
+        service._require_settings = lambda *_: True
+        service._update_live = Mock()
+        agent = {"id": "antigravity", "label": "Synthetic CLI", "identity": "fixture", "profile": None}
+        goal = "Add format_duration() in duration_tool.py"
+        run = {"id": "b" * 32, "_agents": [agent], "_ignore": "fixture", "goal": goal,
+               "plan": plan(goal, ["duration_tool.py"])}
+        task = {**roles(run["plan"])[0], "agent": agent["id"], "_choice": 0, "attempt": 1}
+        session = "1c119b9d-49ce-48aa-9522-68ff521f0893"
+        init = {"cwd": str(workspace), "model": self.model, "permission_mode": "request-review"}
+        for key, value in (overrides or {}).items():
+            if value is None:
+                init.pop(key)
+            else:
+                init[key] = value
+        last_session = "a" + session[1:] if mismatched_session else session
+        wire = "\n".join(json.dumps(event) for event in (
+            {"event": "init", "conversation_id": session, "init": init},
+            {"event": "result", "result": {"conversation_id": last_session, "status": "SUCCESS",
+                                           "num_turns": 1, "response": "I claim the change is complete."}},
+        ))
+        result = Execution(0, wire, warning, False, False, False)
+        spec = {"argv": [sys.executable], "env": {}, "stdin": "fixture"}
+        with (patch("subprocess.Popen", side_effect=AssertionError("No processes in this test.")),
+              patch("blackbox.scheduler.adapters.build_job", return_value=spec) as build,
+              patch("blackbox.scheduler.IgnoreRules", return_value=SimpleNamespace(fingerprint="fixture")),
+              patch("blackbox.scheduler.execute", return_value=result)):
+            status = service._perform((run["id"], task["id"]), SimpleNamespace(cancel=threading.Event()), run, task)
+        self.assertEqual(build.call_args.kwargs["model"], self.model)
+        self.assertEqual(build.call_args.args[1], workspace)
+        self.assertEqual(status["exit_code"], 0)
+        return status, service._work.collect
+
+    def test_success_requires_matching_workspace_model_session_and_safe_permissions(self):
+        for mode in ("request-review", "strict"):
+            with self.subTest(mode=mode):
+                status, collect = self._attempt(overrides={"permission_mode": mode})
+                self.assertEqual(status["status"], "done")
+                collect.assert_called_once()
+        for overrides in [
+            {"cwd": None}, {"cwd": "relative-folder"}, {"cwd": str(Path(__file__).absolute().parent)},
+            {"model": None}, {"model": "gemini-different-model"},
+            {"permission_mode": None}, {"permission_mode": "always-proceed"},
+        ]:
+            with self.subTest(overrides=overrides):
+                status, collect = self._attempt(overrides=overrides)
+                self.assertEqual(status["status"], "failed")
+                self.assertNotIn("_changes", status)
+                collect.assert_not_called()
+        status, collect = self._attempt(mismatched_session=True)
+        self.assertEqual(status["status"], "failed")
+        collect.assert_not_called()
+
+    def test_success_and_zero_exit_cannot_override_unattended_soft_denial(self):
+        for message in (self.warning, "One or more tool calls required permission in print mode "
+                        "and were denied. A connection error was reported afterward."):
+            with self.subTest(message=message):
+                self.assertEqual(category(message), "approval_required")
+                status, collect = self._attempt(warning=message)
+                self.assertEqual((status["status"], status["error"]), ("failed", "approval_required"))
+                self.assertNotIn(message, json.dumps(status))
+                self.assertNotIn("_changes", status)
+                collect.assert_not_called()
+        self.assertIsNone(category("Print mode is ready. No approval needed."))
+        self.assertEqual(category("Permission denied while opening a file."), "permissions")
 
 
 class EvidenceTests(unittest.TestCase):

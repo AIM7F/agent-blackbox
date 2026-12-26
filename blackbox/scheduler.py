@@ -62,6 +62,7 @@ def _public(value: Any) -> Any:
 def _failure(code: int, message: str) -> tuple[str, str]:
     issue = category(message)
     descriptions = {
+        "approval_required": "The CLI declined an unattended tool request. No additional permissions were granted.",
         "quota": "Provider quota or service limit reached. No automatic account switching.",
         "access": "The provider requires sign-in or permission. Check its existing CLI.",
         "offline": "The provider could not connect. Check the authorized agent's connection.",
@@ -659,10 +660,17 @@ class Scheduler:
             return {"status": "failed", "error": "output_limit", "detail": "Agent output exceeded the safety limit."}
         if result.timed_out:
             return {"status": "failed", "error": "timeout", "detail": "The agent exceeded the task time limit."}
-        parsed = adapters.parse_output(agent["id"], result.stdout)
+        if agent["id"] == "antigravity":
+            parsed = adapters.parse_output(agent["id"], result.stdout, workspace=workspace,
+                                           model=settings.get("model"))
+        else:
+            parsed = adapters.parse_output(agent["id"], result.stdout)
         evidence = self._evidence(parsed["events"], run, settings)
         fields = {"exit_code": result.code, "evidence": evidence,
                   "output": self._clean(parsed["text"], run, settings)[:5000]}
+        if agent["id"] == "antigravity" and category(result.stderr) == "approval_required":
+            return {**fields, "status": "failed", "error": "approval_required",
+                    "detail": "Antigravity declined an unattended action. The isolated folder was retained."}
         if result.code or parsed["failed"]:
             diagnostic = parsed.get("error") or ""
             issue, message = _failure(result.code, diagnostic + "\n" + result.stderr)

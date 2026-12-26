@@ -39,6 +39,7 @@ function useRunLabels() {
     review: t('独立审查', 'Independent review'),
   }
   const issues: Record<string, string> = {
+    approval_required: t('这一步需要现场确认，代理已拒绝执行。副本已保留，可改派或人工接管。', 'The CLI declined a step that needs interactive approval. The copy is safe to inspect, reassign or take over.'),
     quota: t('当前代理额度不足或受到服务限制。请等待额度恢复。', 'The provider reports a quota or service limit. Wait for it to reset.'),
     access: t('请检查代理的登录状态与权限。', 'Check the agent’s sign-in and permissions.'),
     offline: t('无法连接代理服务。请检查网络，再重试。', 'Could not reach the provider. Check connectivity before retrying.'),

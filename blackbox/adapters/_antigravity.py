@@ -4,6 +4,8 @@ from ._reader import Reader
 
 
 class AntigravityReader(Reader):
+    requested_model: str | None = None
+
     def stream(self, line: int, row: dict) -> None:
         event = row.get("event")
         if self.complete or event not in ("init", "step_update", "result"):
@@ -13,6 +15,12 @@ class AntigravityReader(Reader):
             raise ValueError("invalid_agent_output")
         if event == "init":
             if self.session_id or data.get("permission_mode") not in (None, "request-review", "strict"):
+                raise ValueError("invalid_agent_output")
+            if self.root is not None:
+                self.match_root(data.get("cwd"))
+                if data.get("permission_mode") not in ("request-review", "strict"):
+                    raise ValueError("invalid_agent_output")
+            if self.requested_model is not None and data.get("model") != self.requested_model:
                 raise ValueError("invalid_agent_output")
             self.identify(row.get("conversation_id"))
             return
