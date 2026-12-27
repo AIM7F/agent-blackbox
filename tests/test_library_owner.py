@@ -2,6 +2,7 @@
 from contextlib import closing
 import json
 from pathlib import Path
+import shutil
 import sqlite3
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -100,6 +101,23 @@ class LibraryOwner(unittest.TestCase):
                              (self.key,))
 
     def test_active_vault_rechecks_ownership_before_journal_replay(self):
+        backup = self.base / "earlier.sqlite3"
+        shutil.copyfile(self.file, backup)
+        self.source.write_bytes(b"more edits\n")
+        later = self.request("capture")
+        self.assertNotEqual(self.first["latest"]["id"], later["id"])
+        # The same account's older SQLite database can also be restored
+        # over the open application's history folder. Test a same-inode copy.
+        current = self.base / "current.sqlite3"
+        shutil.copyfile(self.file, current)
+        shutil.copyfile(backup, self.file)
+        with patch.object(Vault, "_recover", side_effect=AssertionError("stale recovery")):
+            for method in ("history", "capture"):
+                with self.assertRaisesRegex(ValueError, "^history_mismatch$"):
+                    self.request(method)
+        self.assertEqual(json.loads(self.app.db.project(self.key)["latest"])["id"], later["id"])
+        shutil.copyfile(current, self.file)
+        self.assertEqual(self.request("history")[0]["id"], later["id"])
         with closing(sqlite3.connect(self.file)) as db, db:
             db.execute("UPDATE metadata SET value=? WHERE key='project_id'", (self.second["id"],))
         with patch.object(Vault, "_recover", side_effect=AssertionError("foreign recovery")):
@@ -129,6 +147,7 @@ class LibraryOwner(unittest.TestCase):
 
     def test_legacy_queue_requires_a_local_base_for_every_run(self):
         self.app._scheduler(self.app.db.project(self.key))
+        self.app.db.execute("UPDATE projects SET active=1 WHERE id=?", (self.key,))
         self.app.close()
         path = self.a / "collaboration/queue.sqlite3"
         self.unlabel(path)
@@ -136,7 +155,28 @@ class LibraryOwner(unittest.TestCase):
             db.execute("INSERT INTO runs VALUES(?,?,?,?)",
                        ("b" * 32, "2026-01-01", "paused", json.dumps({"_snapshot": self.second["latest"]["id"]})))
         self.app = Service(self.library)
-        with self.assertRaisesRegex(ValueError, "^history_mismatch$"):
-            self.request("runs")
+        queue = path.read_bytes()
+        with patch("blackbox.projects.DirectoryObserver") as observer:
+            handle = observer(self.root)
+            self.app.projects._observers[self.key] = handle
+            with self.assertRaisesRegex(ValueError, "^history_mismatch$"):
+                self.request("runs")
+            self.assertTrue(self.app.db.project(self.key)["active"])
+            self.assertFalse(self.request("pause")["active"])
+            handle.close.assert_called_once_with()
+            self.assertTrue(self.request("archive", confirmed=True)["archived"])
+            self.assertNotIn(self.key, self.app.schedulers)
+        self.assertEqual(self.app.db.project(self.key)["error"], "history_mismatch")
+        self.assertEqual(path.read_bytes(), queue)
+        self.assertEqual(self.source.read_bytes(), b"two\n")
         with closing(sqlite3.connect(path)) as db:
             self.assertIsNone(db.execute("SELECT value FROM metadata WHERE key='project_id'").fetchone())
+        preserved = path.rename(self.base / "saved-queue.sqlite3")
+        with self.assertRaisesRegex(ValueError, "^history_mismatch$"):
+            self.request("runs")
+        self.assertTrue(preserved.is_file())
+        self.assertFalse(path.exists())
+        path.parent.rename(self.base / "saved-work")
+        with self.assertRaisesRegex(ValueError, "^history_mismatch$"):
+            self.request("runs")
+        self.assertFalse(path.parent.exists())

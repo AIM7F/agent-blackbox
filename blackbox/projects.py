@@ -280,7 +280,7 @@ class Projects:
             raise ValueError("gemini_home_required")
         if overlaps(config, self.data) or any(overlaps(config, Path(p["root"])) for p in self.db.projects()):
             raise ValueError("overlap")
-        self.check_profile_scopes(config)
+        self.check_profile_scopes(config, registering=agent)
         info = local_folder(str(config)).stat()
         name = identity(folder)
         try:
@@ -327,7 +327,7 @@ class Projects:
                     pass  # Unavailable or unknown history must retain its scope.
             yield row
 
-    def _profile_scopes(self, folder: Path, *, project=False, registering=False):
+    def _profile_scopes(self, folder: Path, *, project=False, registering=None):
         """Reserve configured and previously bound accounts without selecting one."""
         unavailable = set()
         for registered in self.profiles():
@@ -351,12 +351,13 @@ class Projects:
             previous = config_directory(agent, row["profile_key"])
             # Explicitly registering the old folder under a name is supported.
             # Current defaults and named profiles were already reserved above.
-            if registering and previous == folder and agent not in unavailable:
+            if registering == agent and previous == folder and agent not in unavailable:
                 continue
             yield agent, previous
 
-    def check_profile_scopes(self, folder: Path, *, project=False, destination=False) -> None:
-        for _, config in self._profile_scopes(folder, project=project, registering=not (project or destination)):
+    def check_profile_scopes(self, folder: Path, *, project=False, destination=False, registering=None) -> None:
+        for _, config in self._profile_scopes(folder, project=project,
+                                              registering=None if project or destination else registering):
             if overlaps(folder, config):
                 raise ValueError("overlap")
         if project:
@@ -566,7 +567,8 @@ class Projects:
             self.db.execute("UPDATE projects SET active=1,archived=0 WHERE id=?", (key,))
 
     def sync(self, row):
-        status = self.vault(row).status()
+        vault = self.vault(row)
+        status = vault.status()
         latest = status["latest"]
         if status["pending_recovery"]:
             self.db.execute("UPDATE projects SET error='pending_recovery' WHERE id=?", (row["id"],))
@@ -576,6 +578,8 @@ class Projects:
             (dump(latest) if latest else None, status["snapshots"], latest["at"] if latest else None,
              utc(), row["id"]),
         )
+        if latest:
+            vault.indexed(dump(latest))
 
     def capture(self, row, reason: str, force=False):
         marker = _UNCLAIMED + row["id"]

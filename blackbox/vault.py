@@ -593,9 +593,12 @@ class Vault:
         self._other_ids = other_ids
         if project_id is not None and not re.fullmatch("[0-9a-f]{32}", project_id):
             raise ValueError("history_mismatch")
-        if checkpoint is not None and not (data / "vault.sqlite3").is_file():
+        if checkpoint is not None:
             # A missing indexed database must never be replaced by a blank library.
-            raise ValueError("history_mismatch")
+            try:
+                check_regular((data / "vault.sqlite3").lstat())
+            except FileNotFoundError:
+                raise ValueError("history_mismatch") from None
         directory_identity(root)
         self.root = root.resolve(strict=True)
         check_project_root(self.root)
@@ -660,10 +663,10 @@ class Vault:
                 # Prove the owner BEFORE replaying any recovery journal.
                 if self.project_id is not None:
                     owner = _metadata(db, "project_id")
+                    if self._checkpoint is not None and not _registered_history(
+                            db, self._checkpoint, self._other_ids):
+                        raise ValueError("history_mismatch")
                     if setup:
-                        if self._checkpoint is not None and not _registered_history(
-                                db, self._checkpoint, self._other_ids):
-                            raise ValueError("history_mismatch")
                         if owner is None:
                             if self._checkpoint is None and (
                                     db.execute("SELECT 1 FROM snapshots LIMIT 1").fetchone()
@@ -736,6 +739,11 @@ class Vault:
         db.execute("INSERT OR REPLACE INTO metadata VALUES('scan',?)", (signature,))
         budget.verify()
         return metadata
+
+    def indexed(self, checkpoint: str) -> None:
+        # Update only after the registry commit. An older backup of this
+        # same account is not permitted to rewind an indexed live history.
+        self._checkpoint = checkpoint
 
     def require_queue_history(self, checkpoints) -> None:
         """Bind a legacy unlabelled queue to the selected library before resuming it."""

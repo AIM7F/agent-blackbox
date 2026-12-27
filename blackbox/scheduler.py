@@ -283,6 +283,7 @@ class Scheduler:
         profile_resolver: Callable[[str, str | None], dict] | None = None,
         on_event: Callable[[dict], None] | None = None,
         launch_config: Callable[[str, str], dict] | None = None,
+        require_existing: bool = False,
     ):
         self.root = local_folder(str(root), project=True)
         self.data = Path(data).absolute()
@@ -290,8 +291,23 @@ class Scheduler:
             parent.is_symlink() or parent.is_junction() for parent in (self.data, *self.data.parents)
         ):
             raise ValueError("Store collaboration data outside the protected project.")
+        database = self.data / "queue.sqlite3"
+        try:
+            details = database.lstat()
+        except FileNotFoundError:
+            details = None
+        if details is not None:
+            check_regular(details)
+        if require_existing and details is None:
+            raise ValueError("history_mismatch")
         self.data.mkdir(mode=0o700, exist_ok=True, parents=True)
         self.data = local_folder(str(self.data))
+        known_queue = details is not None
+        if (known_queue and details.st_size == 0
+                or not known_queue and any(self.data.iterdir())):
+            # Existing workspaces with a missing database are interrupted
+            # history, not an invitation to create an empty replacement.
+            raise ValueError("history_mismatch")
         for name in ("queue.lock", "queue.sqlite3", "queue.sqlite3-wal", "queue.sqlite3-shm", "queue.sqlite3-journal"):
             try:
                 check_regular((self.data / name).lstat())
@@ -318,7 +334,9 @@ class Scheduler:
         self._db = None
         try:
             self._work = Workspaces(self.root, self.data, vault)
-            self._db = sqlite3.connect(self.data / "queue.sqlite3", timeout=10, check_same_thread=False)
+            mode = "rw" if known_queue or require_existing else "rwc"
+            self._db = sqlite3.connect(database.as_uri() + "?mode=" + mode, uri=True,
+                                       timeout=10, check_same_thread=False)
             self._db.execute("PRAGMA trusted_schema=OFF")
             if self._db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
                 raise ValueError("This queue requires a newer version of Agent Blackbox.")

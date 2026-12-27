@@ -100,6 +100,8 @@ class PortableDiscoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "^profile_changed$"):
             self.library.profile(before, confirmed=True)
         with self.assertRaisesRegex(ValueError, "^overlap$"):
+            self.library.add_profile("codex", "Not the original provider", str(old))
+        with self.assertRaisesRegex(ValueError, "^overlap$"):
             self.library.protect(str(old), "gemini")
         with self.assertRaisesRegex(ValueError, "^rescue_destination$"):
             gate._check_rescue_folder(old, old / "summary.json")

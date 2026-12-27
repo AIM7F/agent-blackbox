@@ -137,11 +137,20 @@ class Service:
         if key not in self.schedulers:
             root = self.projects.root(row)
             directory = self.projects.project_dir(key) / "collaboration"
-            self.schedulers[key] = Scheduler(root, directory, self.projects.vault(row),
-                                             launch_config=self._launch_config,
-                                             profile_resolver=self.projects.resolve_profile,
-                                             authorize=lambda agent, label: self._may_dispatch(key, root, agent),
-                                             on_event=lambda event: self._record_activity(key, event))
+            marker = "registered_queue/" + key
+            registered = self.db.setting(marker, False)
+            queue = Scheduler(root, directory, self.projects.vault(row), require_existing=registered,
+                              launch_config=self._launch_config,
+                              profile_resolver=self.projects.resolve_profile,
+                              authorize=lambda agent, label: self._may_dispatch(key, root, agent),
+                              on_event=lambda event: self._record_activity(key, event))
+            if not registered:
+                try:
+                    self.db.set_values(**{marker: True})
+                except BaseException:
+                    queue.shutdown()
+                    raise
+            self.schedulers[key] = queue
         return self.schedulers[key]
 
     def _may_dispatch(self, key, root, agent):
@@ -169,7 +178,8 @@ class Service:
 
     def _existing_scheduler(self, row):
         key = row["id"]
-        if key not in self.schedulers and not (self.projects.project_dir(key) / "collaboration").is_dir():
+        if (key not in self.schedulers and not self.db.setting("registered_queue/" + key, False)
+                and not (self.projects.project_dir(key) / "collaboration").is_dir()):
             return None
         return self._scheduler(row)
 
@@ -519,11 +529,12 @@ class Service:
                 busy = self._has_busy(row)
             except ValueError as exc:
                 # The original checkout may be gone or overlap a newer project.
+                # A foreign library must never prevent stopping its observer.
                 # The library has one owner and this project is locked. Only
                 # freezing a cold record is safe. Never bypass a live queue.
                 if key in self.schedulers:
                     raise
-                if str(exc) not in {"project_overlap", "overlap"} and not (
+                if str(exc) not in {"project_overlap", "overlap", "history_mismatch"} and not (
                         str(exc) == "root_changed" and confirmed_missing_checkout(row)):
                     raise
                 busy = False
