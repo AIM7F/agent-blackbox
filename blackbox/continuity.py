@@ -45,6 +45,12 @@ _LOCAL_OR_REMOTE = re.compile(
     """
 )
 _REDACTED = "[private]"
+# Only a masked header, assignment or option ending a quoted field in a
+# rendered brief. Suffixes and indented continuations are never boundaries.
+_MASKED_FIELD = re.compile(
+    r"""(?<![^\s'"])(?:[\w.-]{1,96}[ \t]*[:=][ \t]*|--?[\w.-]{1,96}[ \t]+)"""
+    r"""\[REDACTED\](?="(?: · e-[0-9a-f]{16})?(?:\r?\n\S[^\r\n]{0,63} · |\Z))"""
+)
 _MAX_EVENT_CHARS = 6_400
 _ENCODING = re.compile(r"%(?:[0-9A-Fa-f]{2})|&(?:#[0-9]{1,8}|#[xX][a-fA-F0-9]{1,8}|[A-Za-z]{2,24});")
 
@@ -81,10 +87,15 @@ def _ref(prefix: str, *keys: object) -> str:
     return prefix + "-" + hashlib.sha256(text.encode("ascii")).hexdigest()[:16]
 
 
-def _filtered(text: str) -> str:
+def _filtered(text: str, *, imported: bool = False) -> str:
     # Filter before clipping so a truncated token can never evade detection.
     if len(text) > 32_768 or contains_secret(text):
         return _REDACTED
+    # Folding headers into one line can absorb the next record. Quoting an
+    # assignment again can make an escaped quote look like a new value.
+    # Remove only the already filtered field, then run all ordinary checks.
+    if imported and text.startswith("Agent Blackbox · "):
+        text = _MASKED_FIELD.sub(_REDACTED, text)
     visible = "".join(
         " " if ch.isspace() else ch for ch in text
         if ch.isspace() or unicodedata.category(ch) not in {"Cf", "Cc", "Cs"}
@@ -148,12 +159,12 @@ class _Summary:
         self.shortened = 0
         self.redacted = 0
 
-    def text(self, raw: object, limit: int) -> str | None:
+    def text(self, raw: object, limit: int, *, imported: bool = False) -> str | None:
         if isinstance(raw, list):
             raw = "\n".join(v for v in raw[:40] if isinstance(v, str))
         if not isinstance(raw, str):
             return None
-        clean = _filtered(raw)
+        clean = _filtered(raw, imported=imported)
         if _REDACTED in clean and clean != raw:
             self.redacted += 1
         if len(clean) > limit:
@@ -251,7 +262,7 @@ class _Summary:
             scan_budget -= len(raw)
             raw_seen.add((kind, imported, raw))
             limit = 800 if i == first or imported else 510
-            text = self.text(raw, min(limit, remaining))
+            text = self.text(raw, min(limit, remaining), imported=imported)
             if not text or (kind, imported, text) in dedup:
                 continue
             at = _iso(row.get("at"))
