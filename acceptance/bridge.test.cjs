@@ -116,12 +116,31 @@ function open(t) {
   return { bridge, child, sent, respond, calls, resources, stopped: () => stopped, env: api.serviceEnvironment }
 }
 
+test('bundled runtime selection never reaches a machine Python or a shell', () => {
+  const { serviceCommand, serviceEnvironment } = require('../desktop/bridge.cjs')
+  const resources = path.join(process.cwd(), 'Program Files', '独立 程序', 'resources')
+  const data = path.join(process.cwd(), 'Élise 林', 'Personal Library')
+  const input = { packaged: true, root: 'unused', data, resources }
+  for (const os of ['win32', 'linux', 'darwin']) {
+    const item = serviceCommand(input, os)
+    assert.equal(item.runtime, path.join(resources, 'runtime'))
+    assert.equal(item.executable, path.join(item.runtime, os === 'win32' ? 'python.exe' : 'bin/python3.13'))
+    assert.deepEqual(item.args.slice(-4), ['-m', 'blackbox', '--data', data])
+    assert.equal(item.args.includes('-S'), os !== 'win32')
+    const example = { https_proxy: 'local-only', NO_PROXY: 'localhost', GITHUB_TOKEN: 'never', LD_PRELOAD: 'never' }
+    assert.deepEqual(serviceEnvironment(false, example, os), os === 'win32'
+      ? { NO_PROXY: 'localhost' } : { NO_PROXY: 'localhost', https_proxy: 'local-only' })
+    assert.deepEqual(serviceEnvironment(true, example, os), {})
+  }
+  assert.throws(() => serviceCommand(input, 'unrecognized'))
+})
+
 test('only the packaged runtime and allowlisted settings cross the process boundary', t => {
   const { calls, resources, env } = open(t)
   assert.equal(calls.length, 1)
   const { program, argv, options } = calls[0]
-  assert.equal(program, path.join(resources, 'runtime', 'python.exe'))
-  assert.deepEqual(argv.slice(0, 7), ['-E', '-s', '-B', '-u', '-m', 'blackbox', '--data'])
+  assert.equal(program, path.join(resources, 'runtime', process.platform === 'win32' ? 'python.exe' : 'bin/python3.13'))
+  assert.deepEqual(argv.slice(0, -1), ['-E', '-s', '-B', ...(process.platform === 'win32' ? [] : ['-S']), '-u', '-m', 'blackbox', '--data'])
   assert.equal(options.shell, false)
   assert.equal(options.windowsHide, true)
   assert.deepEqual(options.stdio, ['pipe', 'pipe', 'ignore'])

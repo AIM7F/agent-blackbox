@@ -33,7 +33,7 @@ function fixture(available = ['codex'], fields = {}) {
   const ids = ['codex', 'gemini', 'claude', 'antigravity']
   const state = {
     language: 'en', portable: false, storage_warning: null, data_dir: fixturePath,
-    autostart: false, tray: true, version: 'test', interrupted: false,
+    autostart: false, autostart_supported: true, tray: true, version: 'test', interrupted: false,
     blocked_agents: ['claude', 'antigravity'], agy_guard: false, profiles: ids.map(profile), projects: [{ ...project }],
     agents: ids.map(id => ({ id, name: id, available: available.includes(id), path: null })),
     ...fields,
@@ -433,6 +433,25 @@ async function run() {
       await id('handoff-target').selectOption(JSON.stringify(['claude', null]))
       await expect(id('handoff-start')).toHaveCount(0)
       await expect(id('packet-copy')).toBeEnabled()
+    })
+    await group('narrow-work-uses-one-writer-and-independent-review', async () => {
+      const scenario = fixture(['codex','antigravity'], { blocked_agents: ['claude'] })
+      scenario.simulateLaunch = true
+      await open(scenario)
+      await click('team-antigravity-Default')
+      await id('run-goal').fill('Only update the README for the cafe')
+      await expect(id('team-roles')).toHaveText('Documentation only · Antigravity CLI / Review · Codex CLI')
+      await expect(id('work-scope')).toHaveValue('auto')
+      await id('run-goal').fill('只补回归测试，保留原有界面。')
+      await expect(id('team-roles')).toHaveText('Tests only · Antigravity CLI / Review · Codex CLI')
+      await id('work-scope').selectOption('implementation')
+      await expect(id('team-roles')).toHaveText('Keep tests unchanged · Antigravity CLI / Review · Codex CLI')
+      await id('work-scope').selectOption('auto')
+      await click('start-run')
+      assert.equal(calls('start').length,1)
+      assert.equal(calls('start')[0].scope,'tests')
+      assert.equal(calls('start')[0].history,'')
+      assert.deepEqual(calls('start')[0].agents.map(a => a.id), ['antigravity','codex'])
     })
     await group('mixed-role-preview-swap-reset-and-unavailability', async () => {
       await open(fixture(['codex', 'antigravity'], { blocked_agents: ['claude'] }))

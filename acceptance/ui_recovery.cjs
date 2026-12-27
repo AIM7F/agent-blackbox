@@ -51,6 +51,7 @@ const calls = []
 const previewCalls = []
 const packetCalls = []
 const archive = { liveFailure: false, issue: null, hold: null }
+let holdLive
 function savedSummary(language, owner) {
   const packet = { format: 'agent-blackbox.continuity', version: '1.0',
     project: { name: owner }, target: null, runs: [], extensions: { 'org.agentblackbox.history': 'saved-only' } }
@@ -117,8 +118,14 @@ function synthetic(op, params) {
       return result
     }
     const json = packetJson(params.language, params.project, params.target)
-    return { markdown: '# Example\n\n' + packetText(params.language, params.project, params.target),
+    const result = { markdown: '# Example\n\n' + packetText(params.language, params.project, params.target),
       json, packet: JSON.parse(json) }
+    if (holdLive) {
+      const hold = holdLive
+      holdLive = null
+      return new Promise(resolve => { hold.release = () => resolve(result) })
+    }
+    return result
   }
   calls.push({ op, ...params })
   switch (op) {
@@ -295,7 +302,10 @@ async function run() {
       await expect(id('handoff-target')).toHaveValue(JSON.stringify(['antigravity', null]))
       await expect(id('handoff-codex-review')).not.toBeChecked()
       await click('handoff-start')
-      await expect(modal).not.toContainText('Codex CLI')
+      await expect(id('packet-source')).toContainText('Codex CLI')
+      await expect(id('packet-source-path')).toHaveText(project.root)
+      await expect(id('handoff-confirm-target')).toContainText('Antigravity CLI')
+      await expect(id('handoff-confirm-reviewer')).toHaveCount(0)
       await esc()
       assert.equal(sent('handoff').length, 0)
       await id('handoff-codex-review').check()
@@ -307,8 +317,8 @@ async function run() {
       await expect(id('handoff-target')).toBeDisabled()
       await expect(id('edit-notes')).toBeDisabled()
       await click('handoff-start')
-      await expect(modal).toContainText('Antigravity CLI')
-      await expect(modal).toContainText('Codex CLI')
+      await expect(id('handoff-confirm-target')).toContainText('Antigravity CLI')
+      await expect(id('handoff-confirm-reviewer')).toContainText('Codex CLI')
       await expect(modal).toContainText('use your quota')
       await checkSummary(draft)
       await click('confirm-action')
@@ -531,7 +541,7 @@ async function run() {
       const reviewer = state.agents.find(a => a.id === 'codex')
       await id('handoff-codex-review').check()
       await click('handoff-start')
-      await expect(modal).toContainText('Codex CLI')
+      await expect(id('handoff-confirm-reviewer')).toContainText('Codex CLI')
       reviewer.available = false
       await refresh()
       await expect(modal).toHaveCount(0)
@@ -618,6 +628,8 @@ async function run() {
           ? 'Past requests do not authorize this handoff.' : '历史记录不会授权本次交接。')
         await esc()
         await openJson(packetJson(language, project.id, null))
+        await expect(id('packet-source')).toContainText(english ? 'Source project' : '来源工程')
+        await expect(id('packet-source-path')).toHaveText(project.root)
         await expect(modal).toContainText(english
           ? 'tasks, commands, events and sources missing from the summary'
           : '摘要中未显示的任务、命令、事件和来源')
@@ -726,6 +738,11 @@ async function run() {
       await expect(modal).toHaveCount(0)
       await expect(editor('en')).toHaveCount(0)
       await expect(id('packet-preview')).not.toContainText('Never include')
+      await expect(id('packet-held')).toBeVisible()
+      await expect(id('held-draft-text')).not.toBeVisible()
+      await click('held-draft-open')
+      await expect(id('held-draft-text')).toHaveValue('Never include my prior live draft')
+      await expect(id('held-draft-text')).not.toBeEditable()
       assert.deepEqual(packetCalls.slice(start), [savedRequest()])
       const saved = savedSummary('en', second.id)
       await click('packet-copy')
@@ -744,8 +761,10 @@ async function run() {
       ])
       await changeLanguage('zh')
       await checkArchive('zh')
+      await expect(id('held-draft-text')).toHaveValue('Never include my prior live draft')
       await button('恢复工作').click()
       await expect(button('查看已保存的文件版本')).toBeVisible()
+      await expect(id('packet-held')).toHaveCount(0)
       await checkArchive('zh')
       await changeLanguage('en')
       await checkArchive()
@@ -819,6 +838,138 @@ async function run() {
       await expect(modal).toHaveCount(0)
       assert.deepEqual(calls.slice(archiveStart).map(call => call.op),
         ['copy', 'save_packet', 'save_packet', 'settings', 'settings'])
+    })
+    await group('same-name-projects-identified-before-handoff-or-json-save', async () => {
+      const other = { ...project, id: 'other', root: 'X:\\另一处 工作区\\Sample' }
+      const before = calls.length
+      state.projects.push(other)
+      await refresh()
+      for (const owner of [other, project]) {
+        await selectProject(owner)
+        await click('quick-handoff')
+        await checkGenerated('en', owner)
+        await click('handoff-start')
+        await expect(id('packet-source-path')).toBeVisible()
+        await expect(id('packet-source-path')).toHaveText(owner.root)
+        await expect(id('handoff-final-text')).not.toContainText(owner.root)
+        await esc()
+        await openJson(packetJson('en', owner.id, 'antigravity'))
+        await expect(id('packet-source-path')).toHaveText(owner.root)
+        await click('packet-json-cancel')
+      }
+      assert.deepEqual(calls.slice(before), [])
+    })
+    await group('folder-recovery-never-reuses-draft-recipient-or-consent-automatically', async () => {
+      state.profiles.push(work)
+      await refresh()
+      await id('handoff-target').selectOption(recipientKey(work))
+      await checkGenerated('en', project, 'codex')
+      const before = calls.length
+      const draft = 'Review this separately\n<strong>Draft only</strong>'
+      await button('Edit copy').click()
+      await editor('en').fill(draft)
+      await click('handoff-start')
+      await expect(id('handoff-confirm-target')).toContainText(work.label)
+      const received = await page.evaluate(() => window.receivedArchives)
+      const hold = archive.hold = {}
+      project.error = 'Synthetic original folder moved.'
+      await refresh()
+      await expect.poll(() => typeof hold.release).toBe('function')
+      await expect(modal).toHaveCount(0)
+      await expect(id('packet-copy')).toBeDisabled()
+      await expect(id('handoff-start')).toHaveCount(0)
+      await expect(id('held-draft-open')).toContainText(work.label)
+      project.error = null
+      await refresh()
+      await checkGenerated('en', project, 'codex')
+      hold.release()
+      await expect.poll(() => page.evaluate(() => window.receivedArchives)).toBe(received + 1)
+      await checkGenerated('en', project, 'codex')
+      await expect(id('packet-saved-only')).toHaveCount(0)
+      await expect(id('handoff-target')).toHaveValue(recipientKey(work))
+      await expect(id('handoff-target')).toBeDisabled()
+      await expect(id('handoff-start')).toHaveCount(0)
+      await expect(modal).toHaveCount(0)
+      await click('held-draft-open')
+      await expect(id('held-draft-text')).toHaveValue(draft)
+      await expect(id('held-draft-text')).not.toBeEditable()
+      assert.deepEqual(calls.slice(before), [])
+      await click('held-draft-copy')
+      await click('held-draft-discard')
+      await expect(id('packet-held')).toHaveCount(0)
+      await expect(id('handoff-target')).toBeEnabled()
+      await click('handoff-start')
+      await expect(id('handoff-final-text')).toContainText(packetText('en', project.id, 'codex'))
+      await expect(id('handoff-final-text')).not.toContainText('Draft only')
+      await esc()
+      assert.deepEqual(calls.slice(before), [{ op: 'copy', text: draft }])
+    })
+    await group('saved-draft-never-crosses-source-profile-or-project', async () => {
+      const before = calls.length
+      project.error = 'Synthetic source offline.'
+      await refresh()
+      await expect(id('packet-saved-only')).toBeVisible()
+      await button('Edit copy').click()
+      await editor('en').fill('Archive-only private draft')
+      project.error = null
+      await refresh()
+      await checkGenerated('en', project, 'codex')
+      await expect(id('packet-held')).toBeVisible()
+      await expect(id('handoff-start')).toHaveCount(0)
+      await expect(id('packet-preview')).not.toContainText('Archive-only')
+      const alternate = { ...project, profile: work.profile, profile_label: work.label }
+      // The late-reply case deliberately left the second folder unavailable.
+      const sibling = { ...second, error: null }
+      state.projects = [alternate, sibling]
+      await refresh()
+      await checkGenerated('en', alternate)
+      await expect(id('packet-held')).toHaveCount(0)
+      await expect(id('held-draft-text')).toHaveCount(0)
+      await button('Edit copy').click()
+      await editor('en').fill('Second profile only')
+      alternate.error = 'Synthetic source offline.'
+      await refresh()
+      await expect(id('packet-held')).toBeVisible()
+      await selectProject(sibling)
+      await click('quick-handoff')
+      await checkGenerated('en', sibling)
+      await expect(id('packet-held')).toHaveCount(0)
+      await expect(id('packet-preview')).not.toContainText('Second profile only')
+      assert.deepEqual(calls.slice(before), [])
+    })
+    await group('keyboard-recipient-retains-focus-without-taking-it-back', async () => {
+      const before = calls.length
+      const picker = id('handoff-target')
+      await expect(picker).toHaveValue(recipientKey(state.profiles[3]))
+      await picker.focus()
+      // Use a real native key and hold the reply. A disappearing picker
+      // loses focus and makes the next keystroke act on a different control.
+      const first = holdLive = {}
+      await page.keyboard.press('Home')
+      await expect.poll(() => typeof first.release).toBe('function')
+      await expect(picker).toHaveValue(recipientKey(state.profiles[0]))
+      await expect(picker).toBeFocused()
+      await expect(id('packet-preview')).toHaveCount(0)
+      await expect(id('packet-copy')).toBeDisabled()
+      await expect(id('handoff-start')).toHaveCount(0)
+      first.release()
+      await checkGenerated('en', second, 'codex')
+      await expect(picker).toBeFocused()
+      await expect(id('handoff-start')).toBeEnabled()
+      // The next option is available for local export only. Tabbing away
+      // while it loads must not move focus back when the reply arrives.
+      const next = holdLive = {}
+      await page.keyboard.press('ArrowDown')
+      await expect.poll(() => typeof next.release).toBe('function')
+      await expect(picker).toHaveValue(recipientKey(state.profiles[1]))
+      await expect(picker).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(button('Hand off')).toBeFocused()
+      next.release()
+      await checkGenerated('en', second, 'claude')
+      await expect(button('Hand off')).toBeFocused()
+      await expect(id('handoff-start')).toHaveCount(0)
+      assert.deepEqual(calls.slice(before), [])
     })
     await context.close()
     assert.equal(problems + report.unexpectedRequests, 0)

@@ -1,12 +1,13 @@
 'use strict'
 
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, session, shell, Tray } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, screen, session, shell, Tray } = require('electron')
 const fs = require('node:fs/promises')
 const nativeFS = require('node:fs')
 const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 const { pathToFileURL, fileURLToPath } = require('node:url')
-const { ServiceBridge, serviceEnvironment, instanceGuard } = require('./bridge.cjs')
+const { ServiceBridge, serviceEnvironment, instanceGuard, quitGuard } = require('./bridge.cjs')
+const { windowLayout, followDisplays, trayProjectLabels, loginStatus, incompletePortable } = require('./display.cjs')
 
 const root = app.getAppPath()
 const uiDir = path.join(root, 'out', 'ui')
@@ -46,10 +47,7 @@ function configurePortable() {
   const marker = path.join(resources, 'portable.mode')
   const base = path.resolve(resources, '..', '..', 'UserData')
   if (!nativeFS.lstatSync(marker, { throwIfNoEntry: false })) {
-    if (path.basename(path.dirname(resources)) === 'App' &&
-        nativeFS.lstatSync(path.join(base, '.agent-blackbox-owner'), { throwIfNoEntry: false })) {
-      throw new Error('incomplete portable update')
-    }
+    if (incompletePortable(resources, nativeFS)) throw new Error('incomplete portable extraction')
     return false
   }
   const runtime = path.join(resources, 'runtime')
@@ -69,7 +67,11 @@ function configurePortable() {
 let portable = false
 try { portable = configurePortable() }
 catch {
-  dialog.showErrorBox('Agent Blackbox', '请将便携版完整解压至本机个人 NTFS 文件夹，并使用原 Windows 账户。请保留 UserData。\nExtract the complete portable ZIP to a private local NTFS folder. Keep UserData and use the original Windows account.')
+  dialog.showErrorBox('Agent Blackbox',
+    '无法打开便携版。请保留原有 UserData，不要覆盖或删除。旧记录请在原电脑上用原 Windows 账户打开。\n' +
+    '换电脑或账户后，请将整个 ZIP 重新解压到本机 NTFS 磁盘上的新个人文件夹。\n\n' +
+    'The portable app could not open. Keep the original UserData intact. Open old records on the original PC with the original Windows account.\n' +
+    'On a new PC or account, extract the full ZIP to a new private folder on a local NTFS drive.')
   app.exit(1)
 }
 if (!app.isPackaged && process.env.BLACKBOX_TEST_HOME) {
@@ -77,7 +79,7 @@ if (!app.isPackaged && process.env.BLACKBOX_TEST_HOME) {
   app.setPath('userData', base)
 }
 const data = path.join(app.getPath('userData'), 'Library')
-app.setAppUserModelId('local.agentblackbox.desktop')
+if (process.platform === 'win32') app.setAppUserModelId('local.agentblackbox.desktop')
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
 
@@ -92,7 +94,7 @@ function safeMessage(err) {
 }
 
 function serviceStopped() {
-  if (quitting || restarting) return
+  if (quitting || exitCheck.pending || restarting) return
   if (Date.now() - lastFailure < 60000) {
     main?.show()
     return
@@ -101,7 +103,7 @@ function serviceStopped() {
   restarting = true
   setTimeout(() => {
     restarting = false
-    if (!quitting) launchService()
+    if (!quitting && !exitCheck.pending) launchService()
   }, 800)
 }
 
@@ -119,6 +121,52 @@ function showWindow() {
   main.focus()
 }
 
+let userExit = false, exitUnconfirmed = false, slowShutdown = false, asking = false
+async function confirmExit(waiting = false) {
+  if (asking || readyToQuit || !main || main.isDestroyed()) return false
+  asking = true
+  try {
+    showWindow()
+    const answer = await dialog.showMessageBox(main, {
+      type: 'warning', title: 'Agent Blackbox', defaultId: 0, cancelId: 0,
+      buttons: [waiting ? translate('继续等待', 'Keep waiting') : translate('返回检查', 'Go back'),
+        translate('仍然退出', 'Quit anyway')],
+      message: waiting ? translate('本地保存尚未结束。', 'Local changes are still being saved.')
+        : translate('未能确认所有工程的最后一次保存。', 'The last save could not be confirmed for every project.'),
+      detail: translate('最后的文件或会话变化可能没有记录。退出后本地写入可能仍在完成，请勿立即移动或覆盖记录库。',
+        'Recent file or session changes may be missing. Local writes may still be finishing after exit. Do not move or replace the library yet.')
+    })
+    return answer.response === 1
+  } catch { return false }
+  finally { asking = false }
+}
+
+const exitCheck = quitGuard({
+  check: expires => bridge.request('prepare_quit', { confirmed: true, expires }),
+  ask: () => confirmExit(),
+  leave: unchecked => {
+    if (quitting || readyToQuit) return
+    userExit = true
+    exitUnconfirmed = unchecked
+    app.quit()
+  }
+})
+
+function finishQuit() {
+  if (readyToQuit) return
+  readyToQuit = true
+  tray?.destroy()
+  app.quit()
+}
+
+function requestUserQuit() {
+  if (readyToQuit) return
+  if (!quitting) void exitCheck.request()
+  else if (userExit && slowShutdown) {
+    void confirmExit(true).then(leave => { if (leave) finishQuit() })
+  }
+}
+
 async function trayOperation(project) {
   try {
     await bridge.request(project.active ? 'pause' : 'resume', { project: project.id })
@@ -131,11 +179,19 @@ async function trayOperation(project) {
 
 function handleState(value) {
   value.portable = portable
-  if (portable) value.autostart = false
+  Object.assign(value, loginStatus(app, process.platform, portable, loginOptions()))
+  if (process.platform !== 'win32') {
+    // Preview builds offer offline protection and handoff. Avoid changing
+    // stored user permissions while full process supervision awaits validation.
+    value.offline_preview = true
+    value.blocked_agents = value.agents.map(agent => agent.id)
+    for (const project of value.projects) project.session_native = false
+  }
   language = value.language
   trayEnabled = value.tray
   const projects = value.projects.filter(p => !p.archived)
-  const signature = JSON.stringify([language, trayEnabled, projects.map(p => [p.id, p.active, p.error, p.name, p.latest?.files === 0])])
+  const signature = JSON.stringify([language, trayEnabled, projects.map(p =>
+    [p.id, p.active, p.error, p.name, p.root, p.agent, !!p.profile, p.profile_label, p.latest?.files === 0])])
   if (menuSignature === signature) return value
   menuSignature = signature
   if (!trayEnabled) {
@@ -149,17 +205,18 @@ function handleState(value) {
     tray.on('click', showWindow)
   }
   const active = projects.filter(p => p.active && !p.error && p.latest?.files !== 0).length
+  const labels = trayProjectLabels(projects)
   tray.setToolTip('Agent Blackbox · ' + translate('保护中的工程 ', 'Projects protected ') + active)
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: translate('打开 Agent Blackbox', 'Open Agent Blackbox'), click: showWindow },
     { type: 'separator' },
-    ...projects.map(p => ({
+    ...projects.map((p, index) => ({
       label: (p.active ? translate('暂停保护', 'Pause') : translate('继续保护', 'Resume')) +
-        '  ' + p.name.replaceAll('&', '&&') + ' · ' + p.agent + (p.profile ? ' · ' + p.profile_label : ''),
+        '  ' + labels[index],
       click: () => trayOperation(p)
     })),
     ...(projects.length ? [{ type: 'separator' }] : []),
-    { label: translate('完全退出', 'Quit'), click: () => app.quit() }
+    { label: translate('完全退出', 'Quit'), click: requestUserQuit }
   ]))
   return value
 }
@@ -170,19 +227,23 @@ function loginOptions() {
 
 async function changeSettings(fields) {
   if (typeof fields?.autostart !== 'boolean') return handleState(await bridge.request('settings', { fields }))
-  if (!app.isPackaged || portable || process.platform !== 'win32') {
+  const options = loginOptions()
+  const previous = loginStatus(app, process.platform, portable, options)
+  if (previous.autostart_issue) {
+    throw new Error(translate('请在 Windows“启动应用”中检查此应用。', 'Check this app in Windows Startup Apps.'))
+  }
+  if (!previous.autostart_supported) {
     throw new Error(translate('请在安装版中设置登录启动。', 'Open the installed Windows app to enable launch at sign-in.'))
   }
-  const options = loginOptions()
-  const previous = app.getLoginItemSettings(options).openAtLogin
   try {
     app.setLoginItemSettings({ ...options, openAtLogin: fields.autostart })
-    if (app.getLoginItemSettings(options).openAtLogin !== fields.autostart) {
+    const actual = loginStatus(app, process.platform, portable, options)
+    if (!actual.autostart_supported || actual.autostart !== fields.autostart) {
       throw new Error(translate('Windows 未接受启动项变更，请检查启动应用设置。', 'Check Startup Apps in Windows settings.'))
     }
     return handleState(await bridge.request('settings', { fields }))
   } catch (err) {
-    app.setLoginItemSettings({ ...options, openAtLogin: previous })
+    app.setLoginItemSettings({ ...options, openAtLogin: previous.autostart })
     throw err
   }
 }
@@ -220,6 +281,11 @@ async function savePacket({ format, text }) {
 
 async function dispatch(method, params) {
   if (!params || typeof params !== 'object' || Array.isArray(params)) invalid()
+  if (process.platform !== 'win32' && (
+    ['start', 'handoff', 'resume_session', 'run_history_approve', 'integrate'].includes(method) ||
+    (method === 'control' && !['stop', 'pause'].includes(params.action)) ||
+    (method === 'settings' && params.fields && Object.hasOwn(params.fields, 'blocked_agents'))
+  )) invalid()
   switch (method) {
     case 'forget_selection':
       scopes.delete(params.purpose)
@@ -311,13 +377,14 @@ function initialize() {
     } catch { callback({ cancel: true }) }
   })
   main = new BrowserWindow({
-    width: 1190, height: 806, minWidth: 930, minHeight: 640, useContentSize: true, show: false,
+    ...windowLayout(screen.getPrimaryDisplay()), show: false,
     title: 'Agent Blackbox', backgroundColor: '#f7f8f5', icon,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true,
       sandbox: true, webSecurity: true, webviewTag: false, devTools: !app.isPackaged
     }
   })
+  followDisplays(main, screen)
   main.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   // Native browser menu is hidden. Keep familiar zoom shortcuts available
   // without exposing reload or navigation to a different page.
@@ -333,7 +400,10 @@ function initialize() {
   main.webContents.on('will-navigate', event => event.preventDefault())
   main.webContents.on('will-attach-webview', event => event.preventDefault())
   main.on('close', event => {
-    if (!quitting && trayEnabled && tray) { event.preventDefault(); main.hide() }
+    if (readyToQuit || !bridge) return
+    event.preventDefault()
+    if (!quitting && trayEnabled && tray) main.hide()
+    else requestUserQuit()
   })
   main.on('closed', () => { main = null; if (!quitting) app.quit() })
   main.once('ready-to-show', () => {
@@ -373,6 +443,14 @@ if (!app.requestSingleInstanceLock(activation.data)) {
     if (quitting) return
     quitting = true
     const timeout = setTimeout(() => {
+      if (userExit) {
+        // Do not kill the child or replay a timed-out request. An explicit
+        // choice to leave need not wait forever for a blocked filesystem.
+        slowShutdown = true
+        if (exitUnconfirmed) finishQuit()
+        else requestUserQuit()
+        return
+      }
       if (!readyToQuit && main && !main.isDestroyed()) {
         showWindow()
         void dialog.showMessageBox(main, {
@@ -381,14 +459,12 @@ if (!app.requestSingleInstanceLock(activation.data)) {
             'Finishing a local save. Please wait for the write to finish before closing.')
         })
       }
-    }, 20000)
+    }, exitUnconfirmed ? 5000 : 20000)
     // The child cancels only its owned worker processes. A normal exit waits
     // for any in-flight protected file transaction before releasing the lock.
     bridge.shutdown().finally(() => {
       clearTimeout(timeout)
-      readyToQuit = true
-      tray?.destroy()
-      app.quit()
+      finishQuit()
     })
   })
   app.whenReady().then(initialize)

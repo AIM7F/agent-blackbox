@@ -19,6 +19,8 @@ function PreferencesPanel() {
   const op = useOperation()
   const save = (fields: Preferences) => op.run(async () => { await api.settings(fields); await refresh() })
   const login = t('登录系统时启动', 'Open at sign-in')
+  const startupAvailable = !state.portable && state.autostart_supported === true
+  const startupNote = state.portable ? 'portable-startup-note' : 'startup-note'
   const tray = t('关闭窗口后继续保护', 'Keep protecting after closing the window')
   return <section className="card settings-group">
     <div className="setting-row">
@@ -38,14 +40,16 @@ function PreferencesPanel() {
     <div className="setting-row">
       <div className="grow">
         <strong>{login}</strong>
-        {state.portable && <p className="hint" id="portable-startup-note">{t(
-          '便携版需要手动启动。仍可使用系统托盘在关闭窗口后继续保护。',
-          'Start the portable app manually. You can still keep protection running in the system tray.'
-        )}</p>}
+        {!startupAvailable && <p className="hint" id={startupNote}>{state.portable
+          ? t('便携版需要手动启动。仍可使用系统托盘在关闭窗口后继续保护。',
+            'Start the portable app manually. You can still keep protection running in the system tray.')
+          : state.autostart_issue
+            ? t('无法确认登录启动状态。请在 Windows“启动应用”中检查。', 'Check Windows Startup Apps. The sign-in setting could not be verified.')
+            : t('目前只有 Windows 安装版支持登录启动。', 'Launch at sign-in is available in the installed Windows app.')}</p>}
       </div>
-      <Switch id="startup-toggle" checked={!state.portable && state.autostart} label={login}
-        description={state.portable ? 'portable-startup-note' : undefined}
-        disabled={op.busy || state.portable} onChange={value => save({autostart:value})} />
+      <Switch id="startup-toggle" checked={startupAvailable && state.autostart} label={login}
+        description={startupAvailable ? undefined : startupNote}
+        disabled={op.busy || !startupAvailable} onChange={value => save({autostart:value})} />
     </div>
     {op.error && <Alert tone="bad">{op.error}</Alert>}
   </section>
@@ -143,7 +147,10 @@ function Agents() {
         </button>}
       </div>
     </div>
-    <p className="hint">{focus === 'agents'
+    <p className="hint">{state.offline_preview
+      ? t('本平台预览版支持本地保护、恢复和摘要交接。暂不启动编程代理。',
+        'This preview protects files, restores versions and exports handoffs locally. Agent launches are unavailable.')
+      : focus === 'agents'
       ? t('打开开关后返回协作，选中要加入的代理。打开开关不会启动任务。', 'Enable an agent, then return to your team to select it. These switches do not start a run.')
       : t('开关控制本软件能否启动该代理。关闭后仍可保护文件、查看本地会话和导出摘要。', 'Allow this app to launch each agent. File protection, local session history and exports work even when launches are disabled.')}</p>
     {state.agents.map(agent => <div className="setting-row" key={agent.id}>
@@ -170,7 +177,7 @@ function Agents() {
         {agent.available ? (state.blocked_agents.includes(agent.id) ? t('启动关闭', 'Launch disabled') : t('允许启动', 'Launch allowed')) : t('未检测到', 'Not detected')}
       </Badge>
       <Switch id={'launch-' + agent.id} checked={!state.blocked_agents.includes(agent.id) && agent.available} label={t('允许启动 ', 'Allow launching ') + agentName(agent.id)}
-        disabled={op.busy || !agent.available} onChange={allowed => setAllowed(agent.id, allowed)} />
+        disabled={op.busy || !agent.available || state.offline_preview} onChange={allowed => setAllowed(agent.id, allowed)} />
     </div>)}
     <details className="settings-details" open={custom.length > 0}>
       <summary>{t('多账号与独立环境', 'Multiple accounts & environments')}</summary>

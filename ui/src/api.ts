@@ -1,6 +1,6 @@
 export type Language = 'zh' | 'en'
 export type AgentId = 'codex' | 'claude' | 'gemini' | 'antigravity'
-export type Agent = { id: AgentId; name: string; available: boolean; path: string | null; reason?: string }
+export type Agent = { id: AgentId; name: string; available: boolean; path: string | null; reason?: string; default_profile_valid?: boolean }
 export type Profile = { id: AgentId; label: string; profile: string | null }
 export type Project = {
   id: string; root: string; name: string; active: boolean; agent: AgentId
@@ -18,7 +18,7 @@ export type Snapshot = {
 }
 export type Change = {
   path: string; kind: 'added' | 'modified' | 'deleted'; before: string|null; after: string|null
-  conflict?: boolean; source?: string
+  conflict?: boolean; source?: string; review_drift?: boolean
 }
 export type RescuePreview = {
   snapshot: string; files: number; bytes: number; directories: number; skipped: number; policy_skipped?: number
@@ -33,11 +33,13 @@ export type Task = {
   activity?: { at: string; kind: string; commands: number; session?: string; issue?: string | null }
   output?: string; acceptance?: string; evidence?: {command?: string; exit_code?: number | null; text?: string; kind?: string; truncated?: boolean}[]
 }
+export type WorkScope = 'team' | 'implementation' | 'tests' | 'docs'
 export type Run = {
   id: string; goal: string; status: string; at: string; updated: string; detail: string
+  error?: string | null
   pending_save?: boolean
   needs_history_review?: boolean
-  plan?: { handoff?: boolean; requirements?: {
+  plan?: { handoff?: boolean; scope?: WorkScope; requirements?: {
     id: string; objective: string; source: 'request' | 'handoff_reference'; owners: string[]; checked_by: string
   }[] }
   tasks: Task[]; conflicts: string[]; changes: number
@@ -51,7 +53,8 @@ export type HistoryReview = { text: string; proof: string; recipients: {id: Agen
 export type RunPage = { items: Run[]; total: number; busy_id: string|null; busy_offset: number|null }
 export type Packet = { markdown: string; json: string; packet: Record<string, unknown>; saved_only?: boolean }
 export type State = {
-  portable: boolean; storage_warning: string | null; agy_guard: boolean
+  portable: boolean; storage_warning: string | null; agy_guard: boolean; offline_preview?: boolean
+  autostart_supported: boolean; autostart_issue?: boolean
   projects: Project[]; agents: Agent[]; profiles: Profile[]; language: Language
   tray: boolean; autostart: boolean; interrupted: boolean; version: string; data_dir: string; blocked_agents: AgentId[]
 }
@@ -115,8 +118,8 @@ export const api = {
     call<Run>('handoff',{project,target,language,text,partners,confirmed:true}),
   runs: (project: string, limit: number, offset: number) => call<RunPage>('runs',{project,paged:true,limit,offset}),
   teamBrief: (project: string) => call<string>('team_brief',{project}),
-  start: (project: string, goal: string, agents: Profile[], history: string) =>
-    call<Run>('start',{project,goal,agents,history,confirmed:true}),
+  start: (project: string, goal: string, agents: Profile[], history: string, scope: WorkScope = 'team') =>
+    call<Run>('start',{project,goal,agents,history,...(scope === 'team' ? {} : {scope}),confirmed:true}),
   historyReview: (project: string, run: string) => call<HistoryReview>('run_history_review',{project,run}),
   approveHistory: (project: string, run: string, {text,proof}: HistoryReview) =>
     call<Run>('run_history_approve',{project,run,text,proof,confirmed:true}),

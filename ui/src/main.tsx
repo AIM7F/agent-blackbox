@@ -27,15 +27,20 @@ function NewProject({ path, onPath, onClose, onProtected }: {
   const { t } = useLanguage()
   const op = useOperation()
   const [agentKey, setAgentKey] = useState('')
-  const fallback: Profile = { id: 'codex', label: 'Codex CLI', profile: null }
-  const recommended = state.profiles.find(p => !p.profile && agentAvailable(state, p.id)) ?? state.profiles[0] ?? fallback
-  const chosen = state.profiles.find(p => profileKey(p) === agentKey) ?? recommended
-  const found = state.agents.some(a => a.available) || state.profiles.some(p => p.profile)
+  const [saving, setSaving] = useState(false)
+  const valid = (p: Profile) => Boolean(p.profile)
+    || !state.agents.some(a => a.id === p.id && a.default_profile_valid === false)
+  const defaults = state.profiles.filter(p => !p.profile && valid(p))
+  const recommended = defaults.find(p => agentAvailable(state, p.id)) ?? defaults[0]
+  // Never reinterpret a deliberate selection as permission to use another account.
+  const chosen = agentKey ? state.profiles.find(p => profileKey(p) === agentKey && valid(p)) : recommended
+  const found = state.agents.some(a => a.available) || state.profiles.some(p => p.profile) || !!agentKey
   const start = () => op.run(async () => {
-    if (!path) return
+    if (!path || !chosen) return
+    setSaving(true)
     // The desktop consumes the selection before the service tries to save.
     const project = await api.protect({ root: path, agent: chosen.id, profile: chosen.profile, profile_label: chosen.label })
-      .catch(error => { onPath(''); throw error })
+      .catch(error => { setSaving(false); onPath(''); throw error })
     await refresh()
     onClose()
     onProtected(project.id, project.latest?.files === 0 ? t('已开始监控，暂时没有可恢复的文件。', 'Watching for changes. No recoverable files yet.')
@@ -46,9 +51,14 @@ function NewProject({ path, onPath, onClose, onProtected }: {
     if (next) onPath(next)
   })
   return <Modal title={t('保护新工程', 'Protect a project')} onClose={onClose} busy={op.busy} footer={<>
+    <span role="status" className="protection-progress hint" data-testid="protection-progress">
+      {saving && <span className="row"><Spinner />{state.projects.length
+        ? t('正在保存工程版本…', 'Saving a project version…')
+        : t('正在保存第一个版本…', 'Saving the first version…')}</span>}
+    </span>
     <button className="button" onClick={onClose} disabled={op.busy}>{t('取消', 'Cancel')}</button>
-    <button className="button primary" onClick={start} disabled={op.busy || !path} data-testid="protect-start">
-      {op.busy ? <Spinner /> : <ShieldCheck size={17} />}{t('开始保护', 'Start protection')}
+    <button className="button primary" onClick={start} disabled={op.busy || !path || !chosen} data-testid="protect-start">
+      <ShieldCheck size={17} />{t('开始保护', 'Start protection')}
     </button>
   </>}>
     {path ? <div className="picked-path">
@@ -71,19 +81,21 @@ function NewProject({ path, onPath, onClose, onProtected }: {
     </div>
     {found ? <label className="field">
       {t('常用编程代理', 'Preferred coding agent')}
-      <Select value={profileKey(chosen)} label={t('常用编程代理', 'Preferred coding agent')} disabled={op.busy}
+      <Select value={chosen ? profileKey(chosen) : ''} label={t('常用编程代理', 'Preferred coding agent')} disabled={op.busy}
         onChange={setAgentKey}>
-        {state.profiles.map(p => <option key={profileKey(p)} value={profileKey(p)}>
-          {profileName(p)}{p.id === 'antigravity' && t(' · 实验性', ' · Experimental')}{agentAvailable(state, p.id) ? '' : state.blocked_agents.includes(p.id) ? t(' · 仅本地', ' · Local only') : t(' · 未检测到', ' · Not detected')}
+        {!chosen && <option disabled value="">{t('选择可用环境', 'Choose an available environment')}</option>}
+        {state.profiles.map(p => <option key={profileKey(p)} value={profileKey(p)} disabled={!valid(p)}>
+          {profileName(p)}{p.id === 'antigravity' && t(' · 实验性', ' · Experimental')}{!valid(p) ? t(' · 请检查目录', ' · Check folder') : agentAvailable(state, p.id, p.profile) ? '' : state.blocked_agents.includes(p.id) ? t(' · 仅本地', ' · Local only') : t(' · 未检测到', ' · Not detected')}
         </option>)}
       </Select>
-      <span className="hint">{chosen.id === 'antigravity'
+      <span className="hint">{chosen?.id === 'antigravity'
         ? t('反重力命令行工具 Antigravity CLI（agy）支持协作与摘要交接，暂不读取或恢复原会话。它与桌面编辑器、Gemini CLI 分开安装。',
           'Antigravity CLI (agy) supports team runs and summary handoffs. It is separate from the desktop editor and Gemini CLI. Blackbox cannot read or resume its past sessions.')
         : t('独立账号可先在设置中添加，再选择对应环境。', 'For a separate account, add its environment in Settings first.')}</span>
-    </label> : <Alert tone="plain">
+    </label> : chosen && <Alert tone="plain">
       {t('本机暂未检测到编程代理，文件保护仍可正常使用。', 'No coding agents were detected. File protection is still available.')}
     </Alert>}
+    {!chosen && <Alert tone="bad">{t('原环境不可用。请选择其他可用环境，或在设置里添加本机账号目录。', 'The original environment is unavailable. Select another one or add a local account folder in Settings.')}</Alert>}
     {op.error && <Alert tone="bad">{op.error}</Alert>}
   </Modal>
 }
@@ -93,7 +105,8 @@ function Sidebar({ page }: { page: Page }) {
   const { t } = useLanguage()
   const projects = state.projects.filter(p => !p.archived)
   const active = projects.filter(p => p.active && !p.error && p.latest?.files !== 0).length
-  const issues = projects.filter(p => p.error || (p.active && p.latest?.files === 0)).length
+  const needsCheck = (p: typeof projects[number]) => !!p.error || (p.active && p.latest?.files === 0)
+  const issues = projects.filter(needsCheck).length
   const localOnly = !state.agents.some(agent => agent.available)
   const labelFor = (p: typeof projects[number]) => localOnly && !p.profile && !p.session_linked
     ? t('仅保护文件', 'Files only') : profileName(projectProfile(p))
@@ -113,9 +126,12 @@ function Sidebar({ page }: { page: Page }) {
           <span className="clip">{labelFor(project)}</span>
         </div>
         <ChevronDown size={15} />
-        <select aria-label={t('切换工程', 'Switch project')} value={project.id} onChange={e => selectProject(e.target.value)}
+        <select aria-label={t('切换工程', 'Switch project')} aria-describedby={issues ? 'project-status' : undefined}
+          value={project.id} onChange={e => selectProject(e.target.value)}
           title={project.root}>
-          {projects.map(p => <option key={p.id} value={p.id}>{p.name} · {labelFor(p)} · {p.root}</option>)}
+          {projects.map(p => <option key={p.id} value={p.id}>
+            {needsCheck(p) && t('需检查 · ', 'Needs attention · ')}{p.name} · {labelFor(p)} · {p.root}
+          </option>)}
         </select>
       </div>
       <button className="rail-add" onClick={addProject} data-testid="add-project">
@@ -129,12 +145,12 @@ function Sidebar({ page }: { page: Page }) {
         <Icon size={18} strokeWidth={1.85} />{label}
       </button>)}
     </nav>
-    <div className="rail-status">
+    <div className={'rail-status' + (issues ? ' has-issues' : '')}>
       <span className={'rail-status-mark ' + (issues ? 'attention' : active ? 'running' : '')}>
         {issues ? <Info /> : active ? <ShieldCheck /> : <CirclePause />}
       </span>
       <div className="grow">
-        <strong>{issues ? t(`${issues} 个工程需检查`, issues === 1 ? '1 needs attention' : `${issues} need attention`)
+        <strong id="project-status" role="status">{issues ? t(`${issues} 个工程需检查`, issues === 1 ? '1 needs attention' : `${issues} need attention`)
           : active ? t(`正在保护 ${active} 个工程`, `${active} protected`)
             : projects.length ? t('保护已暂停', 'Protection paused') : t('等待添加工程', 'No projects yet')}</strong>
         <span>{t('数据保存在本机', 'Stored on this device')}</span>

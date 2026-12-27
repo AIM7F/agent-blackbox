@@ -41,7 +41,7 @@ const changes = [
 ]
 const grants = new Map(), calls = [], stale = []
 const rejected = new Set(['project', 'profile', 'session', 'resume', 'capture'])
-let cancelPicker = false, releasePause
+let cancelPicker = false, holdPicker, releaseProtect, releasePause
 const sent = op => calls.filter(c => c.op === op)
 const denied = '这次保存没有完成。请检查可用空间。'
 function pick(purpose, owner) {
@@ -66,11 +66,18 @@ async function synthetic(op, p) {
   if (op === 'runs') return { items: [], total: 0, busy_id: null, busy_offset: null }
   calls.push({ op, ...p })
   if (!p.project || p.project === project.id) switch (op) {
-    case 'choose_folder': return pick(p.purpose)
+    case 'choose_folder':
+      if (holdPicker) {
+        const pending = holdPicker
+        holdPicker = null
+        await new Promise(resolve => { pending.release = resolve })
+      }
+      return pick(p.purpose)
     case 'choose_session': return pick('session', p.project)
     case 'forget_selection': grants.delete(p.purpose); return null
     case 'protect':
       claim('project', p.root)
+      await new Promise(resolve => { releaseProtect = resolve })
       state.projects = [project]
       return project
     case 'add_profile': {
@@ -209,7 +216,12 @@ async function run() {
       await click('choose-project')
       await expect(modal).toContainText(paths.project)
       cancelPicker = true
+      const picking = holdPicker = {}
       await button('更换', modal).click()
+      await expect.poll(() => typeof picking.release).toBe('function')
+      await expect(id('protection-progress')).toBeEmpty()
+      await expect(id('protect-start')).toBeDisabled()
+      picking.release()
       await expect(id('protect-start')).toBeEnabled()
       await expect(modal).toContainText(paths.project)
       await button('取消', modal).click()
@@ -219,8 +231,23 @@ async function run() {
     await click('choose-project')
     await click('protect-start')
     await singleUse('project', id('protect-start'), () => button('更换', modal).click(), 'protect')
-    await check('fresh_project_selection_and_empty_coverage', async () => {
+    await check('initial_save_reports_progress_only_after_confirmed_selection', async () => {
+      const before = sent('protect').length
+      await expect(id('protection-progress')).toBeEmpty()
+      await expect(id('protect-start')).toHaveText('开始保护')
       await click('protect-start')
+      await expect.poll(() => typeof releaseProtect).toBe('function')
+      await expect(id('protection-progress')).toHaveAttribute('role', 'status')
+      await expect(id('protection-progress')).toHaveText('正在保存第一个版本…')
+      await expect(id('protection-progress')).toBeInViewport()
+      await expect(id('protect-start')).toBeDisabled()
+      await page.keyboard.press('Escape')
+      await expect(id('protection-progress')).toBeVisible()
+      assert.equal(sent('protect').length, before + 1)
+      releaseProtect()
+      await expect(modal).toHaveCount(0)
+    })
+    await check('fresh_project_selection_and_empty_coverage', async () => {
       await expect(id('empty-coverage')).toContainText('没有可恢复的文件')
       await expect(page.locator('.project-panel .badge')).toContainText('未保存文件')
       await button('查看保护范围').click()
@@ -320,6 +347,35 @@ async function run() {
       await expect(page.locator('.settings-details')).toContainText('Practice')
       assert.equal(sent('add_profile').at(-1).profile, paths.profile)
       assert.equal(grants.size, 0)
+    })
+    await check('compact_navigation_exposes_issues_in_other_projects', async () => {
+      const size = page.viewportSize()
+      const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      const switcher = page.getByRole('combobox', { name: '切换工程', exact: true })
+      const status = page.locator('#project-status')
+      await page.setViewportSize({ width: 520, height: 320 })
+      await expect(status).not.toBeVisible()
+      state.projects = [project,
+        { ...project, id: 'moved', root: 'X:\\Other\\Cafe', error: 'Synthetic missing folder' },
+        { ...project, id: 'empty', root: 'X:\\Empty\\Cafe', latest: versions.at(-1) },
+        { ...project, id: 'inactive', root: 'X:\\Paused\\Cafe', latest: versions.at(-1), active: false },
+        { ...project, id: 'archived', root: 'X:\\Archive\\Cafe', error: 'Synthetic error', archived: true },
+      ]
+      await refresh()
+      await expect(status).toHaveText('2 个工程需检查')
+      await expect(status).toBeInViewport({ ratio: 1 })
+      await expect(switcher).toHaveAccessibleDescription('2 个工程需检查')
+      await expect(switcher.locator('option:checked')).not.toContainText('需检查')
+      await expect(switcher.locator('option[value=moved]')).toContainText('需检查')
+      await expect(switcher.locator('option[value=empty]')).toContainText('需检查')
+      await expect(switcher.locator('option[value=inactive]')).not.toContainText('需检查')
+      await expect(switcher.locator('option[value=archived]')).toHaveCount(0)
+      await expect(id('nav-settings')).toBeInViewport({ ratio: 1 })
+      state.projects = [project]
+      await refresh()
+      await expect(status).not.toBeVisible()
+      await expect(switcher).not.toHaveAttribute('aria-describedby')
+      await page.setViewportSize(size)
     })
     await check('no_provider_restore_or_unplanned_actions', async () => {
       assert.equal(errors + report.unexpectedIpc + report.unexpectedRequests, 0)

@@ -217,6 +217,18 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #11785a; outlin
 @media (prefers-reduced-motion: reduce) {
   button:active:not(:disabled) { transform: none; }
 }
+@media (max-width: 610px) {
+  .settings-group, .card.padded { padding: 14px; }
+  .switch-tabs, .content-tabs, .version-line { flex-wrap: wrap; }
+  .switch-tabs button { padding: 7px 9px; }
+  .target-picker, .brief-row { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .target-picker > svg { display: none; }
+  .target-picker .select-wrap { width: 100%; }
+}
+@media (max-width: 490px) {
+  .review-grid { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 230px 210px; }
+  .change-list { border-right: 0; border-bottom: 1px solid var(--rule); }
+}
 
 .rescue-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 15px; }
 .rescue-choice .hint { flex: 1 1 215px; }

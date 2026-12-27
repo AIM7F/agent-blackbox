@@ -284,7 +284,10 @@ export function Changes({ source, onClose, onApplied }: {
       </Empty>}
       {changes && changes.length > 0 && <>
         <p className="small-text">{t('当前工程', 'Current project')} → {merging ? t('协作结果', 'Proposed result') : time(source.at)} · {t('列表显示实际将执行的文件操作。', 'The list shows the actions that will be applied.')}</p>
-        {blocked && <Alert>{t('存在冲突或尚未通过审查。请先查看任务详情并处理问题。', 'Conflicts or a pending review prevent integration. Check the tasks first.')}</Alert>}
+        {blocked && <Alert>{changes.some(change => change.review_drift)
+          ? t('审查后工程文件有变化，暂时不能合并。原提案已保留。请根据当前工程重新发起协作，或还原到审查时的状态后重新比较。',
+            'The project changed after review. Your proposal is safe. Start a new run with the current files or compare again after restoring the reviewed state.')
+          : t('存在冲突或尚未通过审查。请先查看任务详情并处理问题。', 'Conflicts or a pending review prevent integration. Check the tasks first.')}</Alert>}
         {stale && <Alert tone="bad">{t('文件已有变化，请先重新比较。', 'Files changed. Compare again before proceeding.')}</Alert>}
         {!blocked && hidden > 0 && <div className="row between wrap filter-notice">
           <span role="status">{t(`另有 ${number(hidden)} 项已选文件被筛选隐藏。`,

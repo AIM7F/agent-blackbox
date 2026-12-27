@@ -141,6 +141,19 @@ async function run() {
     await expect(list).not.toContainText('unrelated-file.py')
     report.checks.push('unmatched-receipt-not-shown')
 
+    const narrow = sample()
+    narrow.plan.scope = 'tests'
+    narrow.plan.requirements = narrow.plan.requirements.map(r => ({...r, owners:['tests']}))
+    narrow.tasks.shift()
+    narrow.tasks[0].files = ['tests/regression.test.js']
+    narrow.review.test_receipt = { runner:'node', executed:2, binding:'listed', matched_files:narrow.tasks[0].files }
+    await open(narrow)
+    await expand()
+    await expect(evidence).toContainText('node · 2')
+    await expect(evidence).toContainText('tests/regression.test.js')
+    await expect(evidence).not.toContainText('Implement ·')
+    report.checks.push('narrow-test-run-matches-node-evidence-without-an-invented-author')
+
     const note = 'Synthetic handoff <em>note</em>'
     const handoff = sample()
     handoff.status = 'paused'

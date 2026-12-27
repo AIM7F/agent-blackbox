@@ -6,7 +6,7 @@ const path = require('node:path')
 
 // Inherit only paths, locale and transport settings required by the existing CLI.
 // Do not forward API credentials, user shell startup logic or Python injection flags.
-function serviceEnvironment(bootstrap = false, source = process.env) {
+function serviceEnvironment(bootstrap = false, source = process.env, platform = process.platform) {
   const env = {}
   const keys = [
     'PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'SYSTEMDRIVE',
@@ -21,7 +21,27 @@ function serviceEnvironment(bootstrap = false, source = process.env) {
     if (bootstrap && !['SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'LANG', 'LANGUAGE', 'TZ'].includes(key)) continue
     if (source[key] !== undefined) env[key] = source[key]
   }
+  // Unlike Windows, POSIX preserves distinct cases. Keep the user's own
+  // precedence and never manufacture a new proxy setting for a child.
+  if (!bootstrap && platform !== 'win32') {
+    for (const key of ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy']) {
+      if (source[key] !== undefined) env[key] = source[key]
+    }
+  }
   return env
+}
+
+function serviceCommand({ packaged, root, resources, data }, platform = process.platform) {
+  const windows = platform === 'win32'
+  if (!['win32', 'darwin', 'linux'].includes(platform)) throw new Error('Unsupported desktop platform')
+  const runtime = packaged ? path.join(resources, 'runtime') : root
+  const executable = packaged
+    ? path.join(runtime, windows ? 'python.exe' : 'bin/python3.13')
+    : windows ? 'python' : 'python3'
+  // The Windows embeddable runtime uses its fixed ._pth. On POSIX also
+  // disable site initialization. Only the bundled service directory is cwd.
+  const flags = ['-E', '-s', '-B', ...(windows ? [] : ['-S']), '-u']
+  return { runtime, executable, args: [...flags, '-m', 'blackbox', '--data', data] }
 }
 
 // Electron's second-instance event cannot replace the running service's
@@ -57,6 +77,33 @@ function instanceGuard({ show, warn, source = process.env, now = () => performan
   }
 }
 
+// Only the native Quit action requests a last poll. Keep generic shutdown,
+// service loss and window-to-tray behavior independent of this permission.
+function quitGuard({ check, ask, leave, now = Date.now, later = setTimeout, cancel = clearTimeout }) {
+  let pending = false
+  return {
+    get pending() { return pending },
+    async request() {
+      if (pending) return false
+      pending = true
+      try {
+        let timer, verified = false
+        try {
+          const expires = now() + 12000
+          const deadline = new Promise(resolve => { timer = later(() => resolve(null), 12000) })
+          const report = await Promise.race([check(expires), deadline])
+          verified = Number.isSafeInteger(report?.checked) && report.checked >= 0 && report.unconfirmed === 0
+        } catch { /* A lost or unavailable service cannot confirm the last save. */ }
+        finally { cancel(timer) }
+        if (!verified && await ask() !== true) return false
+        leave(!verified)
+        return true
+      } catch { return false }
+      finally { pending = false }
+    }
+  }
+}
+
 const LOST = '本地保护服务已中断。请重新打开应用，核对最近的保存记录。 / Reopen the app to check the last saved version.'
 const TOO_LONG = '本次请求过大，请选择更少的文件。 / Select fewer files for this request.'
 
@@ -66,9 +113,8 @@ class ServiceBridge {
     this.pending = new Map()
     this.stopping = false
     this.disconnected = false
-    const runtime = packaged ? path.join(resources, 'runtime') : root
-    const executable = packaged ? path.join(runtime, 'python.exe') : 'python'
-    this.child = spawn(executable, ['-E', '-s', '-B', '-u', '-m', 'blackbox', '--data', data], {
+    const { runtime, executable, args } = serviceCommand({ packaged, root, resources, data })
+    this.child = spawn(executable, args, {
       cwd: runtime,
       env: serviceEnvironment(),
       windowsHide: true,
@@ -150,4 +196,4 @@ class ServiceBridge {
   }
 }
 
-module.exports = { ServiceBridge, serviceEnvironment, instanceGuard }
+module.exports = { ServiceBridge, serviceEnvironment, serviceCommand, instanceGuard, quitGuard }
