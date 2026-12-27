@@ -282,7 +282,9 @@ def overall_result(proof, lifecycle_ok):
 
 
 def exercise(work, seconds, session_zero=False, include_units=False, active_desktop=False,
-             include_git=False, restart=False):
+             include_git=False, restart=False, memory_mb=2304):
+    if type(memory_mb) is not int or memory_mb not in (2304, 4096):
+        raise ValueError("Select a supported memory size for this disposable guest.")
     if restart and (not session_zero or include_units):
         raise ValueError("Application restart is a separate, Session 0 only trial.")
     if include_git and not (session_zero and include_units):
@@ -292,13 +294,14 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
     nonce = uuid.uuid4().hex
     guest_id = str(uuid.uuid4())
     incoming, outgoing, hashes = stage(work, nonce, include_units, include_git, restart)
-    config = configuration(incoming, outgoing, nonce)
+    config = configuration(incoming, outgoing, nonce, memory=memory_mb)
     if session_zero or active_desktop:
         xml = ET.fromstring(config)
         xml.remove(xml.find("LogonCommand"))
         config = ET.tostring(xml, encoding="unicode")
     proof = {"started": now(), "artifacts": hashes, "result": "INCOMPLETE", "network": "Disable",
              "input_read_only": True, "output": "separate new directory", "stopped": False, "stages": []}
+    proof["requested_memory_mb"] = memory_mb
     proof["session"] = "guest-local-system" if session_zero else "guest-desktop"
     proof["entry"] = "existing-login" if active_desktop else ("session-zero" if session_zero else "logon")
     proof["units_requested"] = include_units
@@ -421,6 +424,8 @@ if __name__ == "__main__":
     parser.add_argument("--offline-sandbox", required=True, action="store_true")
     parser.add_argument("--work", type=Path, required=True, help="A new private path on a local volume")
     parser.add_argument("--timeout", type=int, default=480)
+    parser.add_argument("--memory-mb", type=int, choices=(2304, 4096), default=2304,
+                        help="RAM requested for this guest only. All checks and deadlines stay unchanged.")
     identity = parser.add_mutually_exclusive_group()
     identity.add_argument("--session-zero", action="store_true",
                           help="Headless test as guest LocalSystem. No desktop or ordinary user claim.")
@@ -441,4 +446,4 @@ if __name__ == "__main__":
     if shutil.disk_usage(os.environ["SystemRoot"]).free < 4 * 1024**3:
         parser.error("Insufficient host system drive headroom for a Windows Sandbox.")
     raise SystemExit(exercise(args.work, args.timeout, args.session_zero, args.unit, args.existing_login,
-                              args.unit_git, args.application_restart))
+                              args.unit_git, args.application_restart, args.memory_mb))
