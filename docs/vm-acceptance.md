@@ -4,6 +4,19 @@
 
 Use a disposable Windows 11 x64 guest with its own system disk. This procedure records no results by itself. Keep the host network, proxy, firewall, routes, DNS, virtual switches, login settings and installed apps unchanged. If a suitable VM is unavailable, record the machine-level checks as unverified.
 
+## 独立的权限与队列诊断
+
+已安装 Windows Sandbox 且已准备本项目发行文件的测试机，可以使用下列两次独立运行。每次指定从未使用过的工作目录。控制器只向新建的禁网访客提供程序和验收脚本。这两项都不需要真实 AI 账号。
+
+```powershell
+python -I -B acceptance/windows_sandbox.py --offline-sandbox --session-zero --memory-mb 4096 --drill acl --work C:\ABX-Lab\acl-01
+python -I -B acceptance/windows_sandbox.py --offline-sandbox --session-zero --memory-mb 4096 --drill queue --work C:\ABX-Lab\queue-01
+```
+
+先核对每轮的 `report.json`，要求访客已关闭、安装与核心服务通过、演练自身为 PASS。权限诊断分开记录 PowerShell 启动、当前身份、目录和文件权限等时间。12 秒期限保持原值。队列诊断只运行合成工作进程。主控脚本在演练前后读取网卡和路由，队列程序在访客中通过 [GetAdaptersAddresses](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getadaptersaddresses) 和 [GetIpForwardTable2](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getipforwardtable2) 交叉检查。任何无法核实的步骤都不能计为通过。
+
+0.1.2 的两轮完整单元验收可以单独用 [verify_guest_repeats.py](../acceptance/verify_guest_repeats.py) 复核。需保留两份独立控制器原始记录及相应的 `input/unit.zip`。每次都要通过 349 项且零跳过。程序核对安装包、Git 测试工具和 52 个清单条目的内容，无需解包或执行输入文件。已公开的摘要不含私有访客目录，也不能代替原始输入。上面两项补充演练不能抵消完整单测的失败。
+
 ## 1. 准备独立访客系统
 
 1. 使用预先准备好的测试虚拟机或实验室镜像。确认控制台标题和虚拟硬件标识。只在其中创建本地测试用户，不导入宿主用户目录、浏览器数据、代理配置、编程代理凭据或真实工程。
@@ -81,7 +94,7 @@ Get-CimInstance -ClassName Win32_OperatingSystem | Select-Object Version,BuildNu
 Get-NetAdapter -IncludeHidden | Group-Object Status | Select-Object Name,Count
 Get-NetRoute -AddressFamily IPv4 | Where-Object DestinationPrefix -EQ '0.0.0.0/0' | Measure-Object
 Get-NetRoute -AddressFamily IPv6 | Where-Object DestinationPrefix -EQ '::/0' | Measure-Object
-Get-FileHash -Algorithm SHA256 -LiteralPath 'E:\Agent-Blackbox-0.1.0-x64-Setup.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'E:\Agent-Blackbox-0.1.2-x64-Setup.exe'
 ```
 
 核对虚拟机控制台中每块网卡均无上行链路，检查是否存在活动的非回环适配器、IPv4 或 IPv6 默认路由。任何不明的外联路径都使离线结论无效。若不能确认隔离，标记“未验证”，交由隔离实验室排查。无需访问外部网站或主动连接任何 IP。安装包摘要与独立提供的预期值不符时不要执行。哈希一致只能证明文件一致性，不能证明发布者身份。保持系统原有签名、SmartScreen 和防病毒策略。

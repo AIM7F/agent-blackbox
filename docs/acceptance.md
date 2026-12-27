@@ -9,11 +9,24 @@ See [observed results and remaining gaps](acceptance-results.md), [recording per
 Open the [bilingual evidence page](verification.html) to see the recovery case, measurements and limitations. Each linked report contains only the public fields for that test. If you have the reviewed checkout, use the [read-only consistency checker](../acceptance/verify_evidence.py) for a single local comparison.
 
 ~~~powershell
-python -I -B acceptance/verify_audit.py --match-source --self-test
+python -I -B acceptance/verify_patch.py --self-test
+python -I -B acceptance/verify_audit.py --self-test
 python -I -B acceptance/verify_evidence.py --self-test
 ~~~
 
-The [post-audit checker](../acceptance/verify_audit.py) requires the 331-test record, four offline renderer exercises, desktop evidence and backend reports. The [audit account](audit.zh-Hant.md) separates the real service handoff on this revision from the earlier desktop and interruption runs. The second command verifies earlier evidence. It compares the packaged and rebuilt application inventories with the desktop tests, source and packaged service reports, two different guest summaries, the CLI collaboration, the timed tray run and their recorded checks. It also detects substitutions on copies held in memory. The source comparison is for the recorded version. Omit `--match-source` to review the same observations from a newer checkout. The checker cannot authenticate the author or reconstruct private evidence. To verify the delivered bytes, follow the [build and distribution checks](build-pipeline.md).
+The first three historical verifiers check the fixed evidence sets for the 0.1.1 build, the revised 0.1.0 build and the earlier 0.1.0 delivery. Use `--match-source` only on the matching version. Each checker reads existing evidence. It cannot authenticate the author or recreate private inputs. See the [build and distribution checks](build-pipeline.md) to inspect the delivered bytes.
+
+### Repeat the 0.1.2 boundary checks
+
+~~~powershell
+python -I -B acceptance/boundaries.py
+python -I -B acceptance/privacy_roundtrip.py
+node acceptance/ui_beginner.cjs
+node acceptance/ui_pending.cjs
+node acceptance/ui_requirements.cjs
+~~~
+
+Run the browser commands after the renderer build. These checks use synthetic inputs and controlled IPC. They do not launch providers. The Python checks cover local storage, session isolation, queue transitions and handoff filtering. The renderer checks cover stale picker grants, recovery confirmations, a busy timeline and review evidence on inactive projects. To check an upgrade, run `acceptance/upgrade_library.py` with `--transition audit-to-consent` or `--transition patch-to-consent` and supply the two exact local ZIPs with `--before` and `--after`. A new synthetic library is used.
 
 A separate [four-process exercise](acceptance-results/windows-audit-mixed.json) ran on the Python service at `6ad0d77`. Its service source digest before and after execution matched the [packaged service](acceptance-results/windows-audit-packed.json). Only this new exercise's first Codex session was linked. The Antigravity handoff used the original practice request excerpt, module and next decision. The CLI route preflight cannot guarantee subsequent traffic. No private conversation, credentials, process IDs or work directories are in the published summaries.
 

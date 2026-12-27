@@ -1,0 +1,33 @@
+{
+  "format": "agent-blackbox.portable-desktop.v1",
+  "status": "FAIL",
+  "stage": "desktop_soak",
+  "checks": [
+    "fresh_extraction_and_binary",
+    "first_portable_paths",
+    "welcome_private_library_manual_startup",
+    "first_save_and_exclusion"
+  ],
+  "quit_count": 1,
+  "substitutions": [
+    "native folder selection"
+  ],
+  "provider_launch_requested": false,
+  "binary_sha256": "bb61a99129ad5ad6ab2285e0c9e5bec2783799abab79830a3ce30f5e712f74a5",
+  "tree_digest": "dd296f0f9c5a69c188c15a5611264ad896c5c76784f718faa643e6fd9ae69160",
+  "inventory_files": 152,
+  "inventory_checks": 1,
+  "soak": {
+    "requested_seconds": 7200,
+    "started": "2026-12-27T08:39:46.804Z",
+    "sample_ms": 15000,
+    "write_ms": 30000,
+    "poll_ms": 500,
+    "saved": 101,
+    "samples": 203,
+    "scope": "Electron app.getAppMetrics only. Python and test runner excluded. GPU process memory is host RAM.",
+    "disk_scope": "Logical bytes under portable UserData, including Library. Project and harness excluded."
+  },
+  "reason": "soak_sampling_gap",
+  "elapsed_ms": 3075169
+}

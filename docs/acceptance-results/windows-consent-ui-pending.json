@@ -1,0 +1,33 @@
+{
+  "format": "agent-blackbox.renderer-pending.v1",
+  "status": "PASS",
+  "started": "2026-12-27T09:11:03.941Z",
+  "fixture": "synthetic IPC and virtual clock",
+  "checks": [
+    "initial_busy_has_one_status_not_empty_or_error",
+    "bounded_backoff_then_automatic_recovery",
+    "busy_refresh_preserves_selected_version",
+    "pagination_and_tab_changes_cancel_obsolete_retries",
+    "busy_events_preserve_rows_and_refresh",
+    "pending_replaces_empty_and_real_errors_stop_retries",
+    "switch_project_drops_prior_wait_and_localizes_status",
+    "late_ipc_cannot_cross_projects_or_start_another_retry",
+    "leaving_timeline_stops_reading"
+  ],
+  "unexpectedRequests": 0,
+  "ui_sha256": {
+    "index.html": "cf8dd85c4240aff2ba7621b2b1e97f4a6781971d66c697ea85228aa25506e3b2",
+    "assets/index-vCyt1U7c.js": "e980f3983ccd51987b972fad71cef1e08ba8c7fd95e756333aeca3fbe2e5a2ea",
+    "assets/index-4BSoXHxw.css": "2b5453de10a91bf978d6b6434716eb97e0690d9c07377865c5972367b5ac3150"
+  },
+  "browser": "159.0.8154.113",
+  "retry_ms": [
+    1000,
+    2000,
+    4000,
+    5000,
+    5000
+  ],
+  "peak_reads": 1,
+  "finished": "2026-12-27T09:11:07.798Z"
+}

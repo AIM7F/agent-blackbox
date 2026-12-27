@@ -1,0 +1,28 @@
+{
+  "schema": "agent-blackbox.incomplete-guest.v1",
+  "result": "FAIL",
+  "started": "2026-12-27T09:18:53+00:00",
+  "finished": "2026-12-27T09:23:29+00:00",
+  "guest_stopped": true,
+  "core": "PASS",
+  "unit": {
+    "planned": null,
+    "tests_run": null,
+    "passed": null,
+    "errors": null,
+    "failures": null,
+    "skips": null,
+    "result": "INCOMPLETE"
+  },
+  "error": "TimeoutExpired",
+  "stage": "offline_at_start",
+  "line": 238,
+  "artifacts": {
+    "setup.exe": "8adc308d2c335bc256bd61bd067ea6b509ede9deecea1f3c45c83187ddfc74c4",
+    "portable.zip": "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434dd9b5755a8",
+    "guest_tests.py": "a388fca08117099b7b765f223bfb94e062558f9cb7d6925f1efec25c82149439",
+    "unit.zip": "bafdb5c4cd76ae8daa6108b4652df346888e6220191fe697bc0e2d155dcc6e4a"
+  },
+  "receipt_sha256": "9a26badfc7fbf3f405b3f9c22239778477d20db7c99b019211852ff0dbc32fe1",
+  "scope": "The guest PowerShell offline precheck reached its 30 second limit before the unit suite could start. This run cannot certify the unit tests."
+}

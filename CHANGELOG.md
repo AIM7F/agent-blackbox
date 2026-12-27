@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.2 · Windows x64 local preview · 2026-12-27
+
+### Privacy and recovery
+
+- Keep ordinary source using environment variable references and common call-site punctuation. Recheck cached exclusions and inclusions on the first save under the new policy.
+- Withhold additional named configuration values, expression fallbacks, query parameters and assignments with full-width punctuation. Preserve verified ordinary text during a second handoff. Older libraries and exports remain intact and may require review.
+- Let users reselect a project, account directory or session log after an operation has consumed the one-time picker grant. Preserve other entries and require a fresh confirmation.
+
+### Collaboration
+
+- Pause and recover a queue left without a runnable task after manual takeover fails. Retain completed work and avoid reusing partially populated task folders.
+- Invalidate previews when protection changes. Keep task evidence visible on paused projects and disallow integration until protection is active. Archived projects cannot be restored in place.
+- Check the actual Gemini configuration directory, permitting projects next to it under a shared home directory. Synthetic profiles cover the boundary.
+
+[Release notes and known limits](docs/release-notes-0.1.2.md) · [Regression evidence](docs/acceptance-results/windows-consent-boundaries.json)
+
+## 0.1.1 · Intermediate Windows build · 2026-12-27
+
+- Preserve the ordinary goal on a second handoff after masking credentials.
+- Defer opted-in timeline polling while a save holds the project lock. Retain the selected version during background updates.
+- Show requirement ownership, missing evidence and canceled tool setup separately from a verified review.
+- Recorded 340 offline guest tests. Follow-up checks uncovered [profile, consent and privacy issues](docs/acceptance-results/windows-patch-boundaries-incomplete.json). Long recording trials were interrupted. See the [performance record](docs/performance.md).
+
 ## 0.1.0 · Local Windows x64 candidate · 2026-12-26
 
 This is the first local review build. Public repository name, licensing, release scope and binary redistribution remain under review. There is no hosted download, automatic updater or signed installer.

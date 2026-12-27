@@ -1,5 +1,19 @@
 # Windows recording performance
 
+## Additional interrupted trials · retained for comparison
+
+The desktop harness samples a live portable process. The service harness requests blocking history and file previews over private pipes. Those requests differ from the optional short-wait timeline polls in the renderer. The 125 ms lock wait applies only to an opted-in history or event request. It does not guarantee a full response, a completed scan or a file preview within that time.
+
+| Version and evidence | Requested | Observed before interruption | Limitation |
+| --- | --- | --- | --- |
+| [0.1.0 revised service](acceptance-results/windows-audit-service-preview-interrupted.json) | 8 h | 93 verified changes | A preview exceeded 30 seconds. A late reply arrived during shutdown. |
+| [0.1.1 service](acceptance-results/windows-patch-service-interrupted.json) | 8 h | 198 verified changes to a project with 5,001 files | A history request took 30.869 seconds. The tester still observed a running child and reader. A reply arrived during shutdown. |
+| [0.1.1 portable desktop](acceptance-results/windows-patch-tray-interrupted.json) | 2 h | 101 confirmed saves and 203 samples | A gap in desktop sampling invalidated the trial. The receipt does not establish that a change was lost. |
+
+Both 0.1.1 trials overlapped the launch of a Windows Sandbox. Timing alone cannot identify the cause. The software, its scheduling and the host are all possible contributors. These observations cannot establish how long the next write took, whether it persisted, or whether the intended hours of operation were stable.
+
+**中文说明**　0.1.0 后续服务测试在第 93 次回读后出现预览超时。0.1.1 分别在确认 198 次服务写入和 101 次托盘保存后中断。服务进程仍在运行且迟到的回复可见，不足以证明数据完整。这些记录均未计为通过。
+
 ## Post-audit desktop · ad0d2f9
 
 [This separate portable run](acceptance-results/windows-audit-desktop-120.json) left the updated program in the Windows tray for 7,200.017 seconds with one practice edit every 30 seconds. All **240 writes** matched the saved contents. The [receipt checker](acceptance-results/windows-audit-desktop-120-review.json) compared the executable and three 152-file inventories with the [revised package](acceptance-results/windows-audit-package.json). It confirmed two clean exits, reopening, canceling an operation without a write, selective restore with backup, then recovery to a new location after moving the fixture. Native folder selection was automated. No AI tool was requested.

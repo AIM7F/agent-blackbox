@@ -25,7 +25,7 @@ React views and ui/src/api.ts
 
 With the tray enabled, closing the window hides it. Opening the app again brings the existing instance forward. The two main processes compare a digest of the allowed launch environment. If it differs or cannot be compared, the running instance warns that it still uses the original environment. To load changed proxy or profile settings, quit from the tray and relaunch. A second launch never replaces an active service's environment.
 
-## Private IPC for app release 0.1.0
+## Private IPC for app release 0.1.2
 
 The desktop and service ship together. **`state.version` is the application release.** The internal IPC has no independent version negotiation or external compatibility guarantee. Each SQLite schema currently uses `user_version = 1`. The portable [continuity protocol 1.0](protocol.md) has its own explicit format and version.
 

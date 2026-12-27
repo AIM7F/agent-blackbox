@@ -1,0 +1,58 @@
+{
+  "format": "agent-blackbox.first-use.v1",
+  "status": "PASS",
+  "stage": "complete",
+  "checks": [
+    "fresh_extraction_and_binary",
+    "first_portable_paths",
+    "first_use_three_actions_saved",
+    "first_use_both_saved_files_browsed",
+    "first_use_loss_and_hours_autosaved",
+    "first_use_confirmed_only_one_creation",
+    "first_use_menu_restored_hours_preserved_and_backed_up",
+    "first_use_local_text_export_without_launch",
+    "first_clean_quit_and_stored_databases",
+    "reopen_portable_paths",
+    "first_use_reopened_original_loss_backup_and_restore",
+    "first_use_export_stayed_out_of_new_handoff",
+    "first_use_reopened_only_test_project_and_zero_runs",
+    "reopen_clean_quit_and_stored_databases"
+  ],
+  "quit_count": 2,
+  "substitutions": [
+    "native folder selection",
+    "native Markdown selection"
+  ],
+  "provider_launch_requested": false,
+  "binary_sha256": "fe355a11b396fa4b34fa84229705c92a86eae5bed858dd19c05a9182171f5835",
+  "tree_digest": "8a9adf429fc64416516694ac71b3807c3e9ad872b714a4f33d035985485a9ecd",
+  "inventory_files": 152,
+  "inventory_checks": 3,
+  "first_use": {
+    "automated": true,
+    "chinese_ui": true,
+    "primary_actions": 3,
+    "checks": [
+      "first_use_three_actions_saved",
+      "first_use_both_saved_files_browsed",
+      "first_use_loss_and_hours_autosaved",
+      "first_use_confirmed_only_one_creation",
+      "first_use_menu_restored_hours_preserved_and_backed_up",
+      "first_use_local_text_export_without_launch",
+      "first_use_reopened_original_loss_backup_and_restore",
+      "first_use_export_stayed_out_of_new_handoff",
+      "first_use_reopened_only_test_project_and_zero_runs"
+    ],
+    "first_save_ms": 2682,
+    "initial_files": 2,
+    "autosave_ms": 2299,
+    "reviewed_files": 1,
+    "restore_ms": 4926,
+    "folder_picks": 1,
+    "markdown_picks": 1,
+    "handoff_ms": 662,
+    "welcome_to_export_ms": 8689,
+    "reopened_versions": 4
+  },
+  "elapsed_ms": 31126
+}

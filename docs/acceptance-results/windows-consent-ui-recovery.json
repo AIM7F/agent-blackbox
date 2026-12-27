@@ -1,0 +1,34 @@
+{
+  "format": "agent-blackbox.renderer-recovery.v1",
+  "status": "PASS",
+  "started": "2026-12-27T09:11:08.541Z",
+  "fixture": "synthetic IPC",
+  "checks": [
+    "keyboard-setup-without-agents",
+    "session-link-consent-and-partial-record",
+    "native-resume-denial-and-unlink-consent",
+    "handoff-draft-consent-and-explicit-reviewer",
+    "inert-import-preview-and-cancellation",
+    "browse-paged-files-and-preview-tabs",
+    "stale-compare-refresh-and-hidden-selection",
+    "language-round-trip-keeps-reviewed-copy",
+    "discard-regenerates-in-current-language",
+    "switch-project-and-recipient-without-draft-crossover",
+    "lost-recipient-closes-consent-without-substitution",
+    "blank-draft-never-restores-or-sends-default-summary",
+    "lost-reviewer-invalidates-previous-consent",
+    "storage-startup-retry-interruption-and-agent-rescan",
+    "timeline-pagination-and-no-change-capture",
+    "bilingual-json-review-cancel-and-goal-source-disclosure",
+    "edited-summary-allows-one-click-text-only",
+    "json-save-uses-reviewed-bytes-after-denial-and-cancel",
+    "json-preview-grant-expires-on-recipient-or-project-change"
+  ],
+  "unexpectedRequests": 0,
+  "ui_sha256": {
+    "index.html": "cf8dd85c4240aff2ba7621b2b1e97f4a6781971d66c697ea85228aa25506e3b2",
+    "assets/index-vCyt1U7c.js": "e980f3983ccd51987b972fad71cef1e08ba8c7fd95e756333aeca3fbe2e5a2ea",
+    "assets/index-4BSoXHxw.css": "2b5453de10a91bf978d6b6434716eb97e0690d9c07377865c5972367b5ac3150"
+  },
+  "browser": "159.0.8154.113"
+}

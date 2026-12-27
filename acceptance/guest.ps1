@@ -100,6 +100,12 @@ try {
     $units = $null -ne $meta.PSObject.Properties['unit.zip']
     if ($units) { $files += @('guest_tests.py','unit.zip') }
     $relaunch = $null -ne $meta.PSObject.Properties['guest_relaunch.py']
+    $drills = @('queue','acl' | Where-Object { $null -ne $meta.PSObject.Properties["guest_$_.py"] })
+    if ($drills.Count) {
+        if (!$SessionZero -or $units -or $relaunch -or $drills.Count -ne 1) { throw 'Invalid supplemental exercise' }
+        $drill = $drills[0]
+        $files += "guest_$drill.py"
+    }
     if ($relaunch) {
         if (!$SessionZero -or $units) { throw 'Invalid application trial' }
         $files += 'guest_relaunch.py'
@@ -133,6 +139,16 @@ try {
     $argsLine = '-I -B -u C:\BlackboxExercise\guest_offline.py --runtime "' + $runtime + '" --report C:\ABXResult\offline.json'
     $report.details.core_exit = Invoke-TestProcess $runtime $argsLine 160
     $report.checks['offline_core'] = ($report.details.core_exit -eq 0 -and (Test-Path -LiteralPath "$outputDir\offline.json" -PathType Leaf))
+    if ($drills.Count) {
+        if (!$report.checks['offline_core']) { throw 'Offline service is unavailable' }
+        Write-GuestStage $drill
+        Assert-Guest 'offline_before_drill' (Test-GuestOffline)
+        $budget = if ($drill -eq 'queue') { 175 } else { 120 }
+        $drillArgs = '-I -B -u C:\BlackboxExercise\guest_' + $drill + '.py --runtime "' + $runtime + '" --report C:\ABXResult\' + $drill + '.json'
+        $report.details.drill_exit = Invoke-TestProcess $runtime $drillArgs $budget
+        Assert-Guest 'offline_after_drill' (Test-GuestOffline)
+        $report.checks[$drill] = ($report.details.drill_exit -eq 0 -and (Test-Path -LiteralPath "$outputDir\$drill.json" -PathType Leaf))
+    }
     if ($units) {
         Write-GuestStage 'unit-suite'
         $unitArgs = '-I -B -u C:\BlackboxExercise\guest_tests.py --runtime "' + $runtime + '" --report C:\ABXResult\unit.json'

@@ -1,0 +1,450 @@
+{
+  "schema": "agent-blackbox.guest-supplement.v1",
+  "version": "0.1.2",
+  "scope": "Five independent network-disabled Windows Sandbox runs as LocalSystem, Session 0. No real account, AI provider or interactive installation. The paired unit retest failed. Separate diagnostic runs do not change the outcome.",
+  "runs": [
+    {
+      "started": "2026-12-27T12:09:07+00:00",
+      "finished": "2026-12-27T12:12:00+00:00",
+      "result": "PASS",
+      "network": "Disable",
+      "session": "guest-local-system",
+      "entry": "session-zero",
+      "input_read_only": true,
+      "stopped": true,
+      "requested_memory_mb": 4096,
+      "core_result": "PASS",
+      "worker_status": {
+        "status": "zero",
+        "exit_code": 0
+      },
+      "receipt_sha256": "f5ea0abd461c3b93187162e0e398ad6cd50b80e8e95fed67bc448678976e99a6",
+      "artifacts": {
+        "setup.exe": "8adc308d2c335bc256bd61bd067ea6b509ede9deecea1f3c45c83187ddfc74c4",
+        "portable.zip": "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434dd9b5755a8",
+        "guest.ps1": "145c28f8dca286fd2201b253456c5153a552a09a5f009a8cfb918db660ced2ef",
+        "guest_offline.py": "d6e63fdfd6f30e3e7ee043a0e5c162fc3acd3e41ca3d8fb6a1c5eeb59c372c29",
+        "binary": "fe355a11b396fa4b34fa84229705c92a86eae5bed858dd19c05a9182171f5835",
+        "runtime": "85b71d8c6ec1905935f74be0c9869aae198d00e98f39df699ec66f9c5a84cecd",
+        "unit.zip": "e80d7f4c1b5d73981cfa9979d78e48a7bb4145c9cf033062856c3d6014b41789",
+        "guest_tests.py": "a388fca08117099b7b765f223bfb94e062558f9cb7d6925f1efec25c82149439",
+        "git_fixture": "0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd"
+      },
+      "type": "unit",
+      "unit_summary": {
+        "planned": 349,
+        "tests_run": 349,
+        "passed": 349,
+        "errors": 0,
+        "failures": 0,
+        "skips": 0,
+        "result": "PASS"
+      },
+      "errors": [],
+      "unit_count": 52,
+      "unit_contents_sha256": "b6a940ed272d7d8753060f706aaeca932c465d74baf13449626f447de1e3feab"
+    },
+    {
+      "started": "2026-12-27T12:16:29+00:00",
+      "finished": "2026-12-27T12:21:39+00:00",
+      "result": "FAIL",
+      "network": "Disable",
+      "session": "guest-local-system",
+      "entry": "session-zero",
+      "input_read_only": true,
+      "stopped": true,
+      "requested_memory_mb": 4096,
+      "core_result": "PASS",
+      "worker_status": {
+        "status": "zero",
+        "exit_code": 0
+      },
+      "receipt_sha256": "42a8737b6f7f172240f4d911916531d8eb97cdb4a221f327b8bd2f41c5131bcc",
+      "artifacts": {
+        "setup.exe": "8adc308d2c335bc256bd61bd067ea6b509ede9deecea1f3c45c83187ddfc74c4",
+        "portable.zip": "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434dd9b5755a8",
+        "guest.ps1": "145c28f8dca286fd2201b253456c5153a552a09a5f009a8cfb918db660ced2ef",
+        "guest_offline.py": "d6e63fdfd6f30e3e7ee043a0e5c162fc3acd3e41ca3d8fb6a1c5eeb59c372c29",
+        "binary": "fe355a11b396fa4b34fa84229705c92a86eae5bed858dd19c05a9182171f5835",
+        "runtime": "85b71d8c6ec1905935f74be0c9869aae198d00e98f39df699ec66f9c5a84cecd",
+        "unit.zip": "e0b48735609637a615687e190380dd166eccd458994206d6096bdf9947b4bfac",
+        "guest_tests.py": "a388fca08117099b7b765f223bfb94e062558f9cb7d6925f1efec25c82149439",
+        "git_fixture": "0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd"
+      },
+      "type": "unit",
+      "unit_summary": {
+        "planned": 349,
+        "tests_run": 349,
+        "passed": 348,
+        "errors": 1,
+        "failures": 0,
+        "skips": 0,
+        "result": "FAIL"
+      },
+      "errors": [
+        {
+          "test": "tests.test_scheduler.EvidenceTests.test_controller_sid_inherits_to_new_nested_files",
+          "type": "TimeoutExpired",
+          "source": "tests/test_scheduler.py",
+          "line": 1085
+        }
+      ],
+      "unit_count": 52,
+      "unit_contents_sha256": "b6a940ed272d7d8753060f706aaeca932c465d74baf13449626f447de1e3feab"
+    },
+    {
+      "started": "2026-12-27T12:27:44+00:00",
+      "finished": "2026-12-27T12:31:09+00:00",
+      "result": "FAIL",
+      "network": "Disable",
+      "session": "guest-local-system",
+      "entry": "session-zero",
+      "input_read_only": true,
+      "stopped": true,
+      "requested_memory_mb": 4096,
+      "core_result": "PASS",
+      "worker_status": {
+        "status": "zero",
+        "exit_code": 0
+      },
+      "receipt_sha256": "c146194b780e329d7863b610f267ca11f65e729e130b416fd83859addd8253b5",
+      "artifacts": {
+        "setup.exe": "8adc308d2c335bc256bd61bd067ea6b509ede9deecea1f3c45c83187ddfc74c4",
+        "portable.zip": "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434dd9b5755a8",
+        "guest.ps1": "dd8715a9f98a801bd19d528a1d1ecae7d60ccd5f064300b232cf0da4b71dee04",
+        "guest_offline.py": "d6e63fdfd6f30e3e7ee043a0e5c162fc3acd3e41ca3d8fb6a1c5eeb59c372c29",
+        "binary": "fe355a11b396fa4b34fa84229705c92a86eae5bed858dd19c05a9182171f5835",
+        "runtime": "85b71d8c6ec1905935f74be0c9869aae198d00e98f39df699ec66f9c5a84cecd",
+        "guest_queue.py": "32096d3d6d4b0454d5bb1362eb96d170c483106563363b396f7b05f69d0ca576"
+      },
+      "type": "queue",
+      "detail": {
+        "attempts": [
+          {
+            "error": null,
+            "exit_code": 0,
+            "finished_at": "2026-12-27T12:29:02.733Z",
+            "launched_at": "2026-12-27T12:28:59.801Z",
+            "role": "implementation-1",
+            "status": "done"
+          },
+          {
+            "error": "interrupted",
+            "exit_code": 9,
+            "finished_at": "2026-12-27T12:29:01.075Z",
+            "launched_at": "2026-12-27T12:28:59.863Z",
+            "role": "tests-1",
+            "status": "failed"
+          },
+          {
+            "error": null,
+            "exit_code": 0,
+            "finished_at": "2026-12-27T12:29:02.652Z",
+            "launched_at": "2026-12-27T12:29:01.335Z",
+            "role": "tests-2",
+            "status": "done"
+          },
+          {
+            "error": null,
+            "exit_code": 0,
+            "finished_at": "2026-12-27T12:29:03.926Z",
+            "launched_at": "2026-12-27T12:29:02.916Z",
+            "role": "review-1",
+            "status": "done"
+          }
+        ],
+        "checks": {
+          "approved_files_only": true,
+          "backup_verified": true,
+          "distinct_processes": true,
+          "distinct_scratch": true,
+          "guest_identity": true,
+          "installed_payload": true,
+          "isolated_workspaces": true,
+          "merged_suite": true,
+          "missing_preview_rejected": true,
+          "offline_start": true,
+          "one_self_interruption": true,
+          "original_unchanged": true,
+          "parallel_workers": true,
+          "peer_continued": true,
+          "preview_bound": true,
+          "ready_persisted": true,
+          "retained_draft": true,
+          "review_bound": true,
+          "single_retry": true,
+          "wrong_digest_rejected": true
+        },
+        "desktop_sha256": "fe355a11b396fa4b34fa84229705c92a86eae5bed858dd19c05a9182171f5835",
+        "elapsed_us": {
+          "finish": 3515179,
+          "implementation-1": 2223117,
+          "interrupt": 2276856,
+          "review-1": 4886175,
+          "self-exit": 2281735,
+          "sibling-continued": 3501244,
+          "tests-1": 2240125,
+          "tests-2": 3480307
+        },
+        "failure_line": 111,
+        "merge": {
+          "after": {
+            "duration.py": "b6151570ef5ac5fda75e7e8dd02f5c7e0ad55097e6870e7d0f748441dd1bd361",
+            "tests/test_duration.py": "6e122112b8405a035439a17b687fac4c05e355c46fd9b72a874beb785b1d156f"
+          },
+          "backup": {
+            "SPEC.md": "7c3931409d3c61235035e7dee389e5a3aa72b22c72612a119d356bb7ff10142a",
+            "duration.py": "1135218c2ce44507ddcbabfb4214106228c925b77cf5f3e738b88916951d71ca"
+          },
+          "before": {
+            "duration.py": "1135218c2ce44507ddcbabfb4214106228c925b77cf5f3e738b88916951d71ca",
+            "tests/test_duration.py": null
+          },
+          "confirmation": "fixture_allowlist",
+          "executed": 6,
+          "exit_code": 0,
+          "status": "integrated"
+        },
+        "result": "FAIL",
+        "review": {
+          "conflict_count": 0,
+          "reviewed_files": [
+            "duration.py",
+            "tests/test_duration.py"
+          ],
+          "test_receipt": {
+            "binding": "listed",
+            "executed": 6,
+            "matched_files": [
+              "tests/test_duration.py"
+            ],
+            "runner": "unittest"
+          },
+          "tests": "passed",
+          "verdict": "approve"
+        },
+        "runtime_sha256": "85b71d8c6ec1905935f74be0c9869aae198d00e98f39df699ec66f9c5a84cecd",
+        "schema": "agent-blackbox.guest-queue.v1",
+        "script_sha256": "32096d3d6d4b0454d5bb1362eb96d170c483106563363b396f7b05f69d0ca576",
+        "stage": "offline_end",
+        "synthetic_only": true,
+        "tree_digest": "8a9adf429fc64416516694ac71b3807c3e9ad872b714a4f33d035985485a9ecd"
+      },
+      "synthetic_only": true
+    },
+    {
+      "started": "2026-12-27T12:31:36+00:00",
+      "finished": "2026-12-27T12:33:39+00:00",
+      "result": "PASS",
+      "network": "Disable",
+      "session": "guest-local-system",
+      "entry": "session-zero",
+      "input_read_only": true,
+      "stopped": true,
+      "requested_memory_mb": 4096,
+      "core_result": "PASS",
+      "worker_status": {
+        "status": "zero",
+        "exit_code": 0
+      },
+      "receipt_sha256": "8706ca92d5c328da89f10bc498f4eb059966e94d9aebf2950a8cb194f3b109d0",
+      "artifacts": {
+        "setup.exe": "8adc308d2c335bc256bd61bd067ea6b509ede9deecea1f3c45c83187ddfc74c4",
+        "portable.zip": "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434dd9b5755a8",
+        "guest.ps1": "dd8715a9f98a801bd19d528a1d1ecae7d60ccd5f064300b232cf0da4b71dee04",
+        "guest_offline.py": "d6e63fdfd6f30e3e7ee043a0e5c162fc3acd3e41ca3d8fb6a1c5eeb59c372c29",
+        "binary": "fe355a11b396fa4b34fa84229705c92a86eae5bed858dd19c05a9182171f5835",
+        "runtime": "85b71d8c6ec1905935f74be0c9869aae198d00e98f39df699ec66f9c5a84cecd",
+        "guest_acl.py": "1b76ee9c1f2c6ef45396d45867a31334b24a5e810b5130c2f0946ea76ea69d8c"
+      },
+      "type": "acl",
+      "detail": {
+        "schema": "agent-blackbox.guest-acl.v1",
+        "result": "PASS",
+        "stage": "complete",
+        "script_sha256": "1b76ee9c1f2c6ef45396d45867a31334b24a5e810b5130c2f0946ea76ea69d8c",
+        "runtime_sha256": "85b71d8c6ec1905935f74be0c9869aae198d00e98f39df699ec66f9c5a84cecd",
+        "desktop_sha256": "fe355a11b396fa4b34fa84229705c92a86eae5bed858dd19c05a9182171f5835",
+        "tree_digest": "8a9adf429fc64416516694ac71b3807c3e9ad872b714a4f33d035985485a9ecd",
+        "deadline_ms": 12000,
+        "timed_out": false,
+        "timings_ms": {
+          "installed_payload": 348.206,
+          "offline_start": 12522.867,
+          "attempt_created": 48.377,
+          "nested_created": 0.861,
+          "controller_identity": 1.251,
+          "powershell_total": 7854.203,
+          "powershell_start": 4853.84,
+          "identity": 94.151,
+          "root_acl": 2787.153,
+          "child_acl": 26.877,
+          "file_acl": 4.648,
+          "after_last_mark": 87.534,
+          "duplicate_rejected": 0.621,
+          "cleanup": 3.013,
+          "offline_end": 6179.712
+        },
+        "checks": {
+          "guest_identity": true,
+          "installed_payload": true,
+          "offline_start": true,
+          "attempt_created": true,
+          "nested_created": true,
+          "controller_identity": true,
+          "powershell_start": true,
+          "identity": true,
+          "root_acl": true,
+          "child_acl": true,
+          "file_acl": true,
+          "powershell_exit": true,
+          "within_12s": true,
+          "duplicate_rejected": true,
+          "cleanup": true,
+          "offline_end": true
+        }
+      },
+      "synthetic_only": true
+    },
+    {
+      "started": "2026-12-27T12:35:10+00:00",
+      "finished": "2026-12-27T12:36:34+00:00",
+      "result": "PASS",
+      "network": "Disable",
+      "session": "guest-local-system",
+      "entry": "session-zero",
+      "input_read_only": true,
+      "stopped": true,
+      "requested_memory_mb": 4096,
+      "core_result": "PASS",
+      "worker_status": {
+        "status": "zero",
+        "exit_code": 0
+      },
+      "receipt_sha256": "db8bceee6856da2e1655aaed33d4b23eb284589e4bc11e2f7ff0a41bb3c0ed50",
+      "artifacts": {
+        "setup.exe": "8adc308d2c335bc256bd61bd067ea6b509ede9deecea1f3c45c83187ddfc74c4",
+        "portable.zip": "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434dd9b5755a8",
+        "guest.ps1": "78a5cb57a631a220a4ed098122ddd60fda2307843f72df80ed47bdb32b76e7f2",
+        "guest_offline.py": "d6e63fdfd6f30e3e7ee043a0e5c162fc3acd3e41ca3d8fb6a1c5eeb59c372c29",
+        "binary": "fe355a11b396fa4b34fa84229705c92a86eae5bed858dd19c05a9182171f5835",
+        "runtime": "85b71d8c6ec1905935f74be0c9869aae198d00e98f39df699ec66f9c5a84cecd",
+        "guest_queue.py": "7ea9974675ec70ed271614404a1809f560293758060bc9eb9c92d9abb67347ab"
+      },
+      "type": "queue",
+      "detail": {
+        "attempts": [
+          {
+            "error": null,
+            "exit_code": 0,
+            "finished_at": "2026-12-27T12:35:56.977Z",
+            "launched_at": "2026-12-27T12:35:56.358Z",
+            "role": "implementation-1",
+            "status": "done"
+          },
+          {
+            "error": "interrupted",
+            "exit_code": 9,
+            "finished_at": "2026-12-27T12:35:56.594Z",
+            "launched_at": "2026-12-27T12:35:56.377Z",
+            "role": "tests-1",
+            "status": "failed"
+          },
+          {
+            "error": null,
+            "exit_code": 0,
+            "finished_at": "2026-12-27T12:35:56.975Z",
+            "launched_at": "2026-12-27T12:35:56.738Z",
+            "role": "tests-2",
+            "status": "done"
+          },
+          {
+            "error": null,
+            "exit_code": 0,
+            "finished_at": "2026-12-27T12:35:57.362Z",
+            "launched_at": "2026-12-27T12:35:57.046Z",
+            "role": "review-1",
+            "status": "done"
+          }
+        ],
+        "checks": {
+          "approved_files_only": true,
+          "backup_verified": true,
+          "distinct_processes": true,
+          "distinct_scratch": true,
+          "guest_identity": true,
+          "installed_payload": true,
+          "isolated_workspaces": true,
+          "merged_suite": true,
+          "missing_preview_rejected": true,
+          "offline_end": true,
+          "offline_start": true,
+          "one_self_interruption": true,
+          "original_unchanged": true,
+          "parallel_workers": true,
+          "peer_continued": true,
+          "preview_bound": true,
+          "ready_persisted": true,
+          "retained_draft": true,
+          "review_bound": true,
+          "single_retry": true,
+          "wrong_digest_rejected": true
+        },
+        "desktop_sha256": "fe355a11b396fa4b34fa84229705c92a86eae5bed858dd19c05a9182171f5835",
+        "elapsed_us": {
+          "finish": 666729,
+          "implementation-1": 251599,
+          "interrupt": 300310,
+          "review-1": 1086238,
+          "self-exit": 333964,
+          "sibling-continued": 658627,
+          "tests-1": 251822,
+          "tests-2": 650728
+        },
+        "merge": {
+          "after": {
+            "duration.py": "b6151570ef5ac5fda75e7e8dd02f5c7e0ad55097e6870e7d0f748441dd1bd361",
+            "tests/test_duration.py": "6e122112b8405a035439a17b687fac4c05e355c46fd9b72a874beb785b1d156f"
+          },
+          "backup": {
+            "SPEC.md": "7c3931409d3c61235035e7dee389e5a3aa72b22c72612a119d356bb7ff10142a",
+            "duration.py": "1135218c2ce44507ddcbabfb4214106228c925b77cf5f3e738b88916951d71ca"
+          },
+          "before": {
+            "duration.py": "1135218c2ce44507ddcbabfb4214106228c925b77cf5f3e738b88916951d71ca",
+            "tests/test_duration.py": null
+          },
+          "confirmation": "fixture_allowlist",
+          "executed": 6,
+          "exit_code": 0,
+          "status": "integrated"
+        },
+        "result": "PASS",
+        "review": {
+          "conflict_count": 0,
+          "reviewed_files": [
+            "duration.py",
+            "tests/test_duration.py"
+          ],
+          "test_receipt": {
+            "binding": "listed",
+            "executed": 6,
+            "matched_files": [
+              "tests/test_duration.py"
+            ],
+            "runner": "unittest"
+          },
+          "tests": "passed",
+          "verdict": "approve"
+        },
+        "runtime_sha256": "85b71d8c6ec1905935f74be0c9869aae198d00e98f39df699ec66f9c5a84cecd",
+        "schema": "agent-blackbox.guest-queue.v1",
+        "script_sha256": "7ea9974675ec70ed271614404a1809f560293758060bc9eb9c92d9abb67347ab",
+        "stage": "complete",
+        "synthetic_only": true,
+        "tree_digest": "8a9adf429fc64416516694ac71b3807c3e9ad872b714a4f33d035985485a9ecd"
+      },
+      "synthetic_only": true
+    }
+  ]
+}

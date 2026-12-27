@@ -1,0 +1,35 @@
+{
+  "schema": "agent-blackbox.incomplete-guest.v1",
+  "result": "FAIL",
+  "started": "2026-12-27T10:04:38+00:00",
+  "finished": "2026-12-27T10:10:33+00:00",
+  "guest_stopped": true,
+  "core": "PASS",
+  "unit": {
+    "planned": 349,
+    "tests_run": 349,
+    "passed": 348,
+    "errors": 1,
+    "failures": 0,
+    "skips": 0,
+    "result": "FAIL"
+  },
+  "errors": [
+    {
+      "test": "tests.test_scheduler.EvidenceTests.test_controller_sid_inherits_to_new_nested_files",
+      "type": "TimeoutExpired",
+      "source": "tests/test_scheduler.py",
+      "line": 1085
+    }
+  ],
+  "failures": [],
+  "stage": "finished",
+  "artifacts": {
+    "setup.exe": "8adc308d2c335bc256bd61bd067ea6b509ede9deecea1f3c45c83187ddfc74c4",
+    "portable.zip": "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434dd9b5755a8",
+    "guest_tests.py": "a388fca08117099b7b765f223bfb94e062558f9cb7d6925f1efec25c82149439",
+    "unit.zip": "e2b34ac053622f13655882427983f849b0242ceddf4426c99268a9f9bae8f931"
+  },
+  "receipt_sha256": "97d67334a8bde647e69e813e531b42c659d884c8c93858ed5eb01cd1fa0403fc",
+  "scope": "Per-test failure counts and cleanup errors can overlap. All project data was synthetic. The suite must pass as a whole on an identical guest payload."
+}

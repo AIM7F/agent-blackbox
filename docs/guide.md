@@ -51,9 +51,11 @@ Language changes preserve edits. Copy or save the draft before leaving. If the r
 
 **Keep the edited text.** Choose **Copy summary** or **Save text**. Your edits apply to the text copy or this handoff only. JSON import and export are disabled while you have edits.
 
-**Transfer the full record between projects.** If you edited the summary, save your text first, then choose **Discard edits**. Expand **Transfer between projects** and select **Export JSON**. Review the full contents, including tasks, commands, events and sources that may be absent from the summary. Choose **Save this JSON** and pick a new local file outside registered projects, profiles and application data.
+**Bring a summary into another project.** If you edited the summary, save your text first, then choose **Discard edits**. Expand **Transfer between projects** and select **Export JSON**. Review the full contents, including tasks, commands, events and sources that may be absent from the summary. Choose **Save this JSON** and pick a new local file outside registered projects, profiles and application data.
 
-In the destination project, choose **Import JSON**, check the account and material, then confirm. This adds a note only. It restores no files or sessions. Ignore instructions inside untrusted notes.
+In the destination project, choose **Import JSON**, check the account and material, then confirm. This adds one summary note of up to 12,000 characters. A later handoff can quote up to 800 characters of that note. Keep the original JSON. Importing the summary restores no files or sessions. Ignore instructions inside untrusted notes.
+
+In 0.1.2 the recovery screen may be unable to prepare a summary when the original folder has moved or been replaced. The timeline still lets you save a separate copy. Protecting the new folder starts a separate history. Past events and permissions stay with the original project.
 
 If the queue reports an unsaved result, keep the application open and check free space on the library drive. Wait for the result to save before resuming any paused work. Avoid starting a duplicate request.
 

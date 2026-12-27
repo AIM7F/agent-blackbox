@@ -83,7 +83,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Documentation verification failed." }
           python -B -m unittest acceptance.test_interrupt_fixture acceptance.test_client_timeout acceptance.test_source_archive acceptance.test_guest_inventory acceptance.test_relaunch acceptance.test_first_use acceptance.test_rebuild
           if ($LASTEXITCODE -ne 0) { throw "Archive and guest verifier tests failed." }
-          python -B -m unittest acceptance.test_delivery_checks acceptance.test_multi_receipt
+          python -B -m unittest acceptance.test_delivery_checks acceptance.test_multi_receipt acceptance.test_recovered_mixed acceptance.test_upgrade_library acceptance.test_privacy_roundtrip acceptance.test_verify_patch
+          if ($LASTEXITCODE -ne 0) { throw "Delivery evidence tests failed." }
+          python -B -m unittest acceptance.test_verify_consent acceptance.test_guest_repeats
+
+      - name: Test account binding, queue state, export safety and re-import
+        run: |
+          python -I -B acceptance/boundaries.py
+          if ($LASTEXITCODE -ne 0) { throw "Project and account boundary tests failed." }
+          python -I -B acceptance/privacy_roundtrip.py
+          if ($LASTEXITCODE -ne 0) { throw "Redaction or handoff retention failed." }
+          python -I -B acceptance/verify_patch.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Patch evidence checks failed." }
+          python -I -B acceptance/verify_consent.py --self-test
 
       - name: Exercise source tests on temporary projects
         run: python -m unittest discover -s tests -t .
@@ -140,6 +152,12 @@ jobs:
         run: |
           node node_modules/playwright/cli.js install chromium --no-shell
           if ($LASTEXITCODE -ne 0) { throw "Chromium test runtime unavailable." }
+          node acceptance/ui_beginner.cjs
+          if ($LASTEXITCODE -ne 0) { throw "First-use and consent tests failed." }
+          node acceptance/ui_pending.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Busy timeline tests failed." }
+          node acceptance/ui_requirements.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Review state tests failed." }
           node acceptance/ui_states.cjs
           if ($LASTEXITCODE -ne 0) { throw "Renderer state tests failed." }
           node acceptance/ui_notice.cjs

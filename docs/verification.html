@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Agent Blackbox · 驗收摘要 / Test results</title>
+<title>Agent Blackbox 0.1.2 · 驗收摘要 / Test results</title>
 <style>
 :root{font-family:"Segoe UI Variable","Microsoft JhengHei UI","Microsoft YaHei UI",system-ui,sans-serif;color:#1a2a23;background:#f5f6f1;line-height:1.65;--green:#0b664b;--ink:#1c392d;--muted:#475e52;--line:#cdd9cf}
 *{box-sizing:border-box}
@@ -43,7 +43,8 @@ p,li,dd{overflow-wrap:anywhere}
 .facts dt{display:flex;gap:15px;flex-wrap:wrap;align-items:baseline;line-height:1.25;font-weight:600}
 .facts strong{font-size:clamp(32px,3.3vw,44px);font-weight:600;letter-spacing:-.045em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .facts dd{font-size:15px;margin-top:7px;color:#e1ece4}
-.facts a{color:#c1f3dc;white-space:nowrap}
+.facts a{color:#c1f3dc}
+.facts .caution{color:#ffc994}
 .body{border-top:1px solid var(--line);padding:34px 0 28px;align-items:start}
 .case+.case{margin-top:17px;padding-top:17px;border-top:1px solid var(--line)}
 .case a{font-size:15px}
@@ -92,7 +93,7 @@ footer a{font-weight:600}
   h2{font-size:14pt;margin-bottom:8pt}
   h3{font-size:11pt;margin-bottom:3pt}
   .facts,aside{padding:10pt;background:#fff;border:1px solid #9aa99f;border-radius:6pt}
-  .facts,.facts dd,.facts a,p,li,footer{color:#111}
+  .facts,.facts dd,.facts a,.facts .caution,p,li,footer{color:#111}
   .facts strong{font-size:19pt}
   .facts dt{gap:2pt 7pt}
   .facts div,.facts div+div{padding:5pt 0}
@@ -101,7 +102,7 @@ footer a{font-weight:600}
   .case,aside,details{break-inside:avoid}
   summary{padding:6pt 0}
   details p{padding-bottom:7pt;max-width:none}
-  details::details-content{display:block;content-visibility:visible}
+  details:not([open])::details-content{display:none}
 }
 </style>
 </head>
@@ -116,110 +117,120 @@ footer a{font-weight:600}
 <article lang="zh-Hant">
   <div class="lead">
     <div class="story">
-      <p class="eyebrow">Windows 驗收摘要 <a href="acceptance-results/windows-audit-package.json">修正版 0.1.0</a></p>
+      <p class="eyebrow">Windows 本機預覽 <a href="acceptance-results/windows-consent-package.json">0.1.2 套件紀錄</a></p>
       <h1>找回誤刪的菜單，<br>保留新的營業時間</h1>
       <p>在中文便攜版的練習專案中，<b>選資料夾、確認位置、開始保護</b>，三步就存好第一版。接著移走菜單檔，修改營業時間。</p>
-      <p>從時間線只選菜單復原。程式先備份，再放回菜單，新的營業時間也保留了。重開程式後仍能查看四個版本。<a href="acceptance-results/windows-audit-first-use.json">首次使用紀錄</a></p>
-      <p class="method">自動化操作實際桌面程式，測試工具代選檔案和資料夾。尚未測量一般使用者完成這些步驟的時間。</p>
+      <p>從時間線只選菜單復原。程式先備份，再放回菜單，新的營業時間也保留了。重開後仍能查看四個版本。<a href="acceptance-results/windows-consent-first-use.json">首次使用紀錄</a></p>
+      <p class="method">測試工具操作真實桌面程式並代選路徑，未計時真人操作。<a href="acceptance-results/windows-consent-first-use-review.json">核對方法</a>。<a href="#history-zh">舊版 0.1.0 和 0.1.1 的結果</a>另列於下方。</p>
     </div>
     <dl class="facts">
       <div>
-        <dt><strong>240 / 240</strong> 背景儲存</dt>
-        <dd>修正版在系統匣執行兩小時。每次寫入都能從對應版本讀回，最慢 2.149 秒。<a href="acceptance-results/windows-audit-desktop-120-review.json">長時間測試</a></dd>
-        <dt>服務測試未完成</dt>
-        <dd>另一次 5,001 個檔案的測試在回讀 474 次後，查詢歷史記錄超時。最後一次修改是否已儲存，仍無法確認。<a href="acceptance-results/windows-audit-service-interrupted.json">中斷紀錄</a></dd>
+        <dt><strong>2 個專案</strong> 各自保存</dt>
+        <dd>暫停或封存其中一個，另一個仍會儲存。取消匯入沒有寫入。確認後只新增一則備註，檔案和版本仍各自獨立。<a href="acceptance-results/windows-consent-multi.json">雙專案紀錄</a></dd>
       </div>
       <div>
-        <dt><strong>331 / 331</strong> 單元測試</dt>
-        <dd>在斷網的 Windows 沙箱裡安裝、解除安裝並重裝，測試全數通過。使用系統帳戶及指定目錄，未驗證一般使用者的互動安裝流程。<a href="acceptance-results/windows-audit-guest.json">沙箱紀錄</a></dd>
+        <dt class="caution">離線沙箱的結果不一致</dt>
+        <dd>一次安裝、移除、重裝測試通過 <a href="acceptance-results/windows-consent-guest.json">349 / 349 項單元測試</a>。另一次<a href="acceptance-results/windows-consent-guest-repeat.json">重測只通過 348 / 349 項</a>，檔案權限繼承檢查逾時，該輪失敗。</dd>
       </div>
     </dl>
   </div>
   <div class="body">
     <section>
-      <h2>另外驗證了哪些情況？</h2>
+      <h2>0.1.2 還驗證了什麼？</h2>
       <div class="case">
         <h3>程式突然退出</h3>
-        <p>在另一個斷網沙箱裡，測試工具在第三版存好後強制結束應用程式。重開後可讀取前三版，還能自動存下第四版。<a href="acceptance-results/windows-audit-application-restart.json">中斷與重開</a></p>
+        <p>在另一次離線沙箱測試中，第三版存好後強制結束主程式。重開可讀回歷史，接著存下第四版。這次沒有重新啟動 Windows。<a href="acceptance-results/windows-consent-application-restart.json">中斷與重開</a></p>
       </div>
       <div class="case">
-        <h3>同時保護兩個專案</h3>
-        <p>暫停或封存其中一個，另一個照常儲存。取消匯入沒有寫入資料。確認交接後，接收方只新增一則標明來源的備註，兩邊的檔案和版本仍各自獨立。<a href="acceptance-results/windows-audit-multi.json">雙專案紀錄</a></p>
+        <h3>操作失敗後重新選取</h3>
+        <p>保護工程、關聯會話或新增環境失敗後，可以重選檔案或資料夾。必須再次確認才會提交。<a href="acceptance-results/windows-consent-ui-beginner.json">介面測試</a>使用模擬回應。</p>
       </div>
       <div class="case">
-        <h3>反重力與 Codex 一起開發</h3>
-        <p>修正版服務啟動四個程序。Codex 先完成一個模組。反重力接手實作時，另一個 Codex 同步編寫測試。最後由第四個程序審查。<a href="acceptance-results/windows-audit-mixed.json">分工與審查</a></p>
-        <p>確認合併後，程式編譯成功。重跑的 5 項測試和另行核對的 24 個輸入案例都通過。<a href="acceptance-results/windows-audit-mixed-build.json">合併後複驗</a></p>
+        <h3>升級後還能復原嗎？</h3>
+        <p>從 <a href="acceptance-results/windows-consent-upgrade-audit.json">0.1.0</a> 和 <a href="acceptance-results/windows-consent-upgrade-patch.json">0.1.1</a> 分別升級後，暫停狀態和歷史都還在，也能用備份還原。這兩次只用了練習資料。</p>
       </div>
     </section>
     <aside>
       <h2>使用前請留意</h2>
       <ul>
         <li><b>先確認檔案已收錄。</b> 主要保護每份不超過 <a href="start.html">4 MiB 的文字與原始碼</a>。尚未存檔的內容、影片和跳過的檔案請另行備份。</li>
-        <li><b>保護本機紀錄。</b> 歷史和交接稿可能含私人資料。授權啟動 AI 時，工具可能將檔案和摘要傳給服務商，並使用帳戶額度。</li>
-        <li><b>本版尚未數位簽章。</b> 安裝前請確認檔案來源。分享舊交接稿之前，重新檢查可能未遮蓋的密碼。</li>
-        <li><b>仍未驗證</b> 整機重開、實際斷電，或兩款代理協作途中被強制中斷的情況。上述實測只涵蓋列出的操作。</li>
+        <li><b>保護本機紀錄。</b> 記錄庫沒有額外加密。<a href="acceptance-results/windows-consent-privacy.json">敏感內容測試</a>只涵蓋已知範例。升級不會清除舊副本，分享前請核對。</li>
+        <li><b>先試用，再授權。</b> 首次使用測試只匯出文字交接稿。授權啟動代理後，檔案和摘要可能送往服務商並使用額度。本版尚未完成真實多代理協作驗收。</li>
+        <li><b>尚未簽章。</b> 請確認安裝來源。本版尚未驗證一般帳戶的互動安裝、實際斷電或長時間穩定性。</li>
       </ul>
     </aside>
   </div>
   <details>
-    <summary>檔案時間相同時，能分辨內容改動嗎？</summary>
-    <p>測試用相同長度和修改時間反覆寫入檔案。<a href="acceptance-results/windows-audit-rapid.json">連續改寫 60 次</a>和<a href="acceptance-results/windows-audit-spaced.json">每隔 4 秒改寫，共 5 次</a>，回讀內容都相符。這兩輪在每次寫入後主動掃描，日常自動儲存仍可能把接近的修改合併成一版。</p>
+    <summary>0.1.2 的離線和快速改寫測試涵蓋哪些情況？</summary>
+    <p>斷網沙箱使用系統帳戶和指定安裝目錄，沒有操作一般桌面。另有<a href="acceptance-results/windows-consent-guest-incomplete.json">預檢中斷</a>、<a href="acceptance-results/windows-consent-guest-timeout.json">等待逾時</a>、<a href="acceptance-results/windows-consent-guest-failures.json">多項失敗</a>及<a href="acceptance-results/windows-consent-guest-precheck.json">預檢逾時</a>。測試檔案有所變動，各輪需分開看。</p>
+    <p>在短測中，修改時間相同的檔案<a href="acceptance-results/windows-consent-rapid.json">連續改寫 60 次</a>及<a href="acceptance-results/windows-consent-spaced.json">每隔 4 秒改寫，共 5 次</a>，回讀都相符。日常自動儲存仍可能把接近的修改合併成一版。</p>
+  </details>
+  <details id="history-zh">
+    <summary>舊版紀錄 · 0.1.1 和 0.1.0，僅供對照</summary>
+    <p><b>0.1.1</b> 曾在<a href="acceptance-results/windows-patch-beginner-incomplete.json">三處重送失效的選取授權</a>。<a href="acceptance-results/windows-patch-tray-interrupted.json">背景取樣</a>與<a href="acceptance-results/windows-patch-service-interrupted.json">服務長測</a>也分別中斷。</p>
+    <p><b><a href="acceptance-results/windows-audit-package.json">0.1.0 修正版</a></b> 的<a href="acceptance-results/windows-audit-desktop-120-review.json">兩小時背景測試</a>回讀 240 / 240 次，最慢 2.149 秒。另一次 5,001 檔案的<a href="acceptance-results/windows-audit-service-interrupted.json">服務試驗</a>在 474 次核對後逾時，最後一次寫入未核實。<a href="acceptance-results/windows-audit-guest.json">離線沙箱</a>通過 331 項單元測試。</p>
+    <p>同一舊版以四個程序完成 <a href="acceptance-results/windows-audit-mixed.json">Codex 與反重力的分工及審查</a>，<a href="acceptance-results/windows-audit-mixed-build.json">合併後複驗</a>通過 5 項測試與 24 個獨立輸入。另一次<a href="acceptance-results/windows-audit-mixed-interruption.json">中斷試驗</a>無法核實審查結果，未合併。</p>
+    <p>0.1.0 的其他紀錄包括<a href="acceptance-results/windows-audit-first-use.json">首次使用</a>、<a href="acceptance-results/windows-audit-multi.json">雙專案</a>、<a href="acceptance-results/windows-audit-application-restart.json">重開程式</a>、<a href="acceptance-results/windows-audit-rapid.json">連續改寫</a>和<a href="acceptance-results/windows-audit-spaced.json">間隔改寫</a>。</p>
   </details>
   <footer><span>本頁可離線閱讀。各項實測附有本機 JSON 紀錄。</span><a href="start.html">查看圖解入門 →</a></footer>
 </article>
 <article lang="en">
   <div class="lead">
     <div class="story">
-      <p class="eyebrow">Windows test results <a href="acceptance-results/windows-audit-package.json">Revised 0.1.0</a></p>
+      <p class="eyebrow">Windows local preview <a href="acceptance-results/windows-consent-package.json">0.1.2 package record</a></p>
       <h1>Restore the menu.<br>Keep the new hours.</h1>
       <p>In a practice project, three actions saved the first version. <b>Choose the folder, confirm it and start protection.</b> The test then moved the menu file out of the project and changed the opening hours.</p>
-      <p>Only the menu was selected for recovery. The app made a backup, restored the menu and kept the new hours. All four versions remained available after reopening. <a href="acceptance-results/windows-audit-first-use.json">First-use record</a></p>
-      <p class="method">Automation operated the Chinese portable app and supplied the file and folder selections. We have no timing data from first-time human users.</p>
+      <p>Only the menu was selected for recovery. The app made a backup, restored the menu and kept the new hours. All four versions remained available after reopening. <a href="acceptance-results/windows-consent-first-use.json">First-use record</a></p>
+      <p class="method">Automation operated the Chinese portable app and supplied the paths. We have no timing data from first-time users. <a href="acceptance-results/windows-consent-first-use-review.json">How we checked</a> · <a href="#history-en">Earlier 0.1.0 and 0.1.1 results</a></p>
     </div>
     <dl class="facts">
       <div>
-        <dt><strong>240 / 240</strong> Background saves</dt>
-        <dd>The revised app ran in the tray for two hours. All versions matched their writes. The longest wait was 2.149 seconds. <a href="acceptance-results/windows-audit-desktop-120-review.json">Long-run results</a></dd>
-        <dt>Service trial interrupted</dt>
-        <dd>In a separate test with 5,001 files, a history query timed out after 474 verified edits. The final edit was never checked. <a href="acceptance-results/windows-audit-service-interrupted.json">Failed trial</a></dd>
+        <dt><strong>2 projects</strong> Separate histories</dt>
+        <dd>While one project was paused or archived, the other kept saving. Canceling an import left the destination untouched. Approval added one note. Files and versions stayed separate. <a href="acceptance-results/windows-consent-multi.json">Project record</a></dd>
       </div>
       <div>
-        <dt><strong>331 / 331</strong> Unit tests</dt>
-        <dd>All passed in an offline Windows Sandbox. Installation, removal and reinstallation used a system account and a custom folder. Interactive installation by a regular user remains unverified. <a href="acceptance-results/windows-audit-guest.json">Sandbox record</a></dd>
+        <dt class="caution">Mixed results in an offline sandbox</dt>
+        <dd>One installation, removal and reinstall trial passed <a href="acceptance-results/windows-consent-guest.json">349 of 349 unit tests</a>. A <a href="acceptance-results/windows-consent-guest-repeat.json">repeat passed 348 of 349</a>. A file permission inheritance check timed out, so that run failed.</dd>
       </div>
     </dl>
   </div>
   <div class="body">
     <section>
-      <h2>What else was tested?</h2>
+      <h2>What else was tested in 0.1.2?</h2>
       <div class="case">
         <h3>An unexpected exit</h3>
-        <p>In a separate offline sandbox, the test forcibly closed the installed app after its third save. On reopening, it could read all three versions and automatically save a fourth. <a href="acceptance-results/windows-audit-application-restart.json">Relaunch record</a></p>
+        <p>In a separate offline sandbox trial, the test forcibly closed the app after its third save. On reopening, the app could read the history and save a fourth version. Windows stayed running. <a href="acceptance-results/windows-consent-application-restart.json">Relaunch record</a></p>
       </div>
       <div class="case">
-        <h3>Two projects at once</h3>
-        <p>While one project was paused or archived, the other kept saving. Canceling an import left the destination untouched. Approving it added one note with its source. Files and version histories stayed separate. <a href="acceptance-results/windows-audit-multi.json">Project isolation record</a></p>
+        <h3>Trying again after an error</h3>
+        <p>If protection, session linking or adding an environment fails, you can select the file or folder again. You must confirm before resubmitting. The <a href="acceptance-results/windows-consent-ui-beginner.json">interface test</a> used simulated replies.</p>
       </div>
       <div class="case">
-        <h3>Antigravity and Codex working together</h3>
-        <p>The revised service ran four processes. Codex built the first module. Antigravity CLI extended it while another Codex wrote tests. A fourth process reviewed both contributions. <a href="acceptance-results/windows-audit-mixed.json">Roles and review</a></p>
-        <p>After approval and integration, the code compiled and passed a rerun of 5 tests plus 24 independent input cases. <a href="acceptance-results/windows-audit-mixed-build.json">Post-merge results</a></p>
+        <h3>Restoring after an upgrade</h3>
+        <p>Test libraries upgraded from <a href="acceptance-results/windows-consent-upgrade-audit.json">0.1.0</a> and <a href="acceptance-results/windows-consent-upgrade-patch.json">0.1.1</a> kept their paused state and history. Restoring from a backup also worked. These trials used synthetic data.</p>
       </div>
     </section>
     <aside>
       <h2>Before you start</h2>
       <ul>
         <li><b>Check what was saved.</b> Coverage focuses on eligible <a href="start.html">text and source files up to 4 MiB each</a>. Save your edits first. Back up media and skipped files separately.</li>
-        <li><b>Keep local records private.</b> History and handoff notes may contain private data. If you authorize an agent, it may share files and summaries with its provider and use your quota.</li>
-        <li><b>This build is unsigned.</b> Check where your copy came from before installing it. Review earlier exports for unmasked passwords before sharing.</li>
-        <li><b>These tests did not cover</b> a full computer restart, power loss or a forced interruption while the two agents worked together. Results apply only to the actions described here.</li>
+        <li><b>Keep records private.</b> The app adds no database encryption. <a href="acceptance-results/windows-consent-privacy.json">Privacy checks</a> cover known examples. An upgrade leaves old copies intact. Review them before sharing.</li>
+        <li><b>Check before authorizing agents.</b> The first-use trial exported a text summary. Launching agents may share files and summaries with providers and use your quota. Live teamwork remains unverified in this version.</li>
+        <li><b>This build is unsigned.</b> Verify the source before installing. Interactive installation by a regular user, power loss and long-term stability remain unverified for this build.</li>
       </ul>
     </aside>
   </div>
   <details>
-    <summary>What if the file’s modification time stays the same?</summary>
-    <p>Test files kept the same length and timestamp. All saved contents matched in <a href="acceptance-results/windows-audit-rapid.json">60 rapid writes</a> and <a href="acceptance-results/windows-audit-spaced.json">5 writes spaced 4 seconds apart</a>. Each write triggered an explicit scan in these tests. Ordinary automatic saves can group nearby edits into one version.</p>
+    <summary>What did the offline and rapid edit tests cover in 0.1.2?</summary>
+    <p>The sandbox used a system account and a custom folder without desktop interaction. Other attempts recorded an <a href="acceptance-results/windows-consent-guest-incomplete.json">interrupted precheck</a>, a <a href="acceptance-results/windows-consent-guest-timeout.json">timeout before observations</a>, <a href="acceptance-results/windows-consent-guest-failures.json">multiple failures</a> and a <a href="acceptance-results/windows-consent-guest-precheck.json">precheck timeout</a>. The test files varied across runs, so results are reported separately.</p>
+    <p>Short tests with matching timestamps read back the expected contents after <a href="acceptance-results/windows-consent-rapid.json">60 rapid writes</a> and <a href="acceptance-results/windows-consent-spaced.json">5 writes spaced 4 seconds apart</a>. Ordinary automatic saves can group nearby edits into one version.</p>
+  </details>
+  <details id="history-en">
+    <summary>Earlier results · 0.1.1 and 0.1.0 only</summary>
+    <p><b>0.1.1</b> tried to <a href="acceptance-results/windows-patch-beginner-incomplete.json">reuse expired file selections in three places</a>. Its <a href="acceptance-results/windows-patch-tray-interrupted.json">tray trial</a> and <a href="acceptance-results/windows-patch-service-interrupted.json">service trial</a> stopped early.</p>
+    <p><b><a href="acceptance-results/windows-audit-package.json">Revised 0.1.0</a></b> verified 240 of 240 saves during a <a href="acceptance-results/windows-audit-desktop-120-review.json">two-hour tray trial</a>. The longest wait was 2.149 seconds. A <a href="acceptance-results/windows-audit-service-interrupted.json">separate 5,001-file trial</a> timed out after 474 verified edits. The final edit remained unchecked. The <a href="acceptance-results/windows-audit-guest.json">offline sandbox</a> passed 331 unit tests.</p>
+    <p>Four processes ran the earlier <a href="acceptance-results/windows-audit-mixed.json">Codex and Antigravity CLI collaboration</a>. The <a href="acceptance-results/windows-audit-mixed-build.json">post-merge run</a> passed 5 tests and 24 independent input cases. A separate <a href="acceptance-results/windows-audit-mixed-interruption.json">interruption trial</a> lacked verified review evidence, so no merge occurred.</p>
+    <p>Other 0.1.0 records cover <a href="acceptance-results/windows-audit-first-use.json">first use</a>, <a href="acceptance-results/windows-audit-multi.json">two projects</a>, <a href="acceptance-results/windows-audit-application-restart.json">relaunch</a>, <a href="acceptance-results/windows-audit-rapid.json">rapid writes</a> and <a href="acceptance-results/windows-audit-spaced.json">spaced writes</a>.</p>
   </details>
   <footer><span>Available offline with links to local JSON records.</span><a href="start.html">Open the quick start →</a></footer>
 </article>

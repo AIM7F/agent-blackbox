@@ -1,7 +1,7 @@
-"""Check a synthetic library across one of two pinned Windows release pairs.
+"""Check a synthetic library across a pinned pair of Windows builds.
 
 The default repeats the historical 57c8240 to audited 0.1.0 check. Select
---transition audit-to-patch for audited 0.1.0 to 0.1.1. No account, user-supplied
+--transition audit-to-consent for audited 0.1.0 to 0.1.2. No account, user-supplied
 project, real data library, GUI or external agent is opened.
 """
 import argparse
@@ -31,15 +31,20 @@ class Build(NamedTuple):
 
 
 # Keep these pins independent of the supplied files. The portable archive
-# checksums come from windows-{audit,patch}-package.json and service source
-# digests from windows-{audit,patch}-packed.json in docs/acceptance-results.
+# checksums come from windows-{audit,patch,consent}-package.json and service source
+# digests from windows-{audit,patch,consent}-packed.json in docs/acceptance-results.
 BASE = Build("0.1.0", "67d295712ec1c22db6434a841a68e9a1d9369edcd3a24ad90232453b836290d2",
              "2b41a043c3d7f28e5322bfae6ba2ffdeea24cca194e4b0d4802021848c73566c")
 AUDIT = Build("0.1.0", "fc853e22d13acee22c6070d0cb6a940212ebe3e5e567c26c6a638b6583cca892",
               "5626b34c963c4d698db135556b2ecab6b900d7a06fce2fad83596ea0ff8695b6", 169885797)
 PATCH = Build("0.1.1", "29c2474e1f3eb8ba89856c62fd1fa8c41f6a4eb0b782cfada08d41088044394f",
               "a7a88612f1bbcaf8e5aaec52a4f4848f9f893e2dc8d493900bcc471583930c44", 169888331)
-TRANSITIONS = {"base-to-audit": (BASE, AUDIT), "audit-to-patch": (AUDIT, PATCH)}
+CONSENT = Build("0.1.2", "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434dd9b5755a8",
+                "d591cbb934f94e1890912d04270ea6df4767364b488bb0c0493ab25cbf465887", 169891130)
+TRANSITIONS = {
+    "base-to-audit": (BASE, AUDIT), "audit-to-patch": (AUDIT, PATCH),
+    "audit-to-consent": (AUDIT, CONSENT), "patch-to-consent": (PATCH, CONSENT),
+}
 PREFIX = "Agent Blackbox/App/resources/runtime/"
 
 
@@ -118,7 +123,7 @@ def restore_menu(app, key, version, before, expected_paths, menu):
 def trial(files, receipt):
     require(os.name == "nt", "Windows only")
     before, after = TRANSITIONS[files.transition]
-    patch_upgrade = files.transition == "audit-to-patch"
+    patch_upgrade = before != BASE
     with tempfile.TemporaryDirectory(prefix="abx-transition-") as scratch:
         temp = Path(scratch).resolve(strict=True)
         previous = verified_runtime(files.before.absolute(), before, temp / "old")

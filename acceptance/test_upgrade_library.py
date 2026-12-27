@@ -39,6 +39,19 @@ class UpgradeContracts(unittest.TestCase):
         folder = HERE.parent / "docs" / "acceptance-results"
         return json.loads((folder / f"windows-{name}.json").read_text(encoding="utf-8"))
 
+    def test_both_intermediate_builds_migrate_to_the_consent_build(self):
+        target = self.record("consent-package")
+        packed = self.record("consent-packed")
+        for previous in ("audit", "patch"):
+            transition = previous + "-to-consent"
+            report = upgrade.receipt_for(transition)
+            self.assertEqual(report["previous_zip"], self.record(previous + "-package")["portable_sha256"])
+            self.assertEqual(report["previous_source"], self.record(previous + "-packed")["source_sha256"])
+            self.assertEqual(report["updated_zip"], target["portable_sha256"])
+            self.assertEqual(report["updated_version"], "0.1.2")
+            self.assertEqual(upgrade.TRANSITIONS[transition][1].size, target["portable_bytes"])
+            self.assertEqual(report["updated_source"], packed["source_sha256"])
+
     def test_audited_to_patch_binds_both_versions_archives_and_service_trees(self):
         args = upgrade.options(["--transition", "audit-to-patch", "--before", "a.zip", "--after", "b.zip"])
         report = upgrade.receipt_for(args.transition)

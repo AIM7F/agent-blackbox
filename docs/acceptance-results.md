@@ -4,7 +4,40 @@
 
 **以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
 
-## 审计修正版 · ad0d2f9
+## 0.1.2 本地预览 · 286206d
+
+[安装包与免安装版](acceptance-results/windows-consent-package.json)对应 [0.1.2 发行说明](release-notes-0.1.2.md)。以下结果区分已安装程序、便携桌面、服务进程和合成测试。各组数据不相加。
+
+| 用户要做的事 | 本版证据 | 还不能证明什么 |
+| --- | --- | --- |
+| 第一次保护工程 | [便携版自动操作](acceptance-results/windows-consent-first-use.json)和[独立核对](acceptance-results/windows-consent-first-use-review.json)记录 3 次主要操作，2.682 秒首次保存，8.689 秒到导出。主程序退出两次，重开看到 4 个版本。 | 使用自动化选择器和合成工程，未测首次安装后的真人操作时间。 |
+| 找回误改的内容 | [源码服务](acceptance-results/windows-consent-source.json)和[内置运行时](acceptance-results/windows-consent-packed.json)检查预览、保留备份、选择性恢复及另存副本。[快速改写](acceptance-results/windows-consent-rapid.json)逐次核对 60 个写入结果。 | 持续覆盖同一文件时无法承诺每次瞬时写入都有独立快照。 |
+| 在两个工程间传递信息 | [桌面多工程](acceptance-results/windows-consent-multi.json)验证独立暂停、归档、导入确认与重开。[合成边界](acceptance-results/windows-consent-boundaries.json)分为 8 个账号、8 个任务队列和 6 个交接用例。 | 未连接任何真实账号。当前版本尚无真实多供应商中断后完成合并的证据。 |
+| 升级并继续 | [从审计修正版升级](acceptance-results/windows-consent-upgrade-audit.json)和[从 0.1.1 升级](acceptance-results/windows-consent-upgrade-patch.json)核对历史、暂停、恢复和备份。[隐私回读](acceptance-results/windows-consent-privacy.json)对照 13 种合成输入。 | 已经导出的材料及旧记录不会自动删除。未知凭据格式仍需人复核。 |
+| 断网保护与崩溃恢复 | [禁网安装](acceptance-results/windows-consent-guest.json)有一次 349/349，含 Git。另一次[应用强退](acceptance-results/windows-consent-application-restart.json)强制结束新装应用，重开后版本从 3 继续至 4。 | Windows Sandbox 的系统身份与指定安装目录。未验证普通用户的图形安装、整机重启或真实登录。 |
+
+### 失败与未完成记录
+
+两次离线预检超时分别见[第一次](acceptance-results/windows-consent-guest-incomplete.json)及[另一次](acceptance-results/windows-consent-guest-precheck.json)。[未收到完整阶段的试验](acceptance-results/windows-consent-guest-timeout.json)无法定位故障阶段。[一次 344/349](acceptance-results/windows-consent-guest-failures.json)涉及队列和 Windows 文件系统检查，单个用例可同时报告断言失败和清理错误。另一次[348/349](acceptance-results/windows-consent-guest-repeat.json)中，检查工作副本权限的 PowerShell 命令超过 12 秒。该次没有完成权限继承及重名创建应被拒绝的核对。以上记录均未算入成功的 21 份[固定证据](../acceptance/verify_consent.py)。
+
+### 0.1.2 的后续复测
+
+[五轮补验记录](acceptance-results/windows-drills-0.1.2.json)使用相同安装包，按时间顺序列出。每次新建一台禁网 Windows Sandbox，申请 4,096 MiB 内存，用系统身份在会话 0 运行。均已确认关闭。复测结果与上面的原始记录分开。
+
+| UTC 开始 | 结果 | 记录 |
+| --- | --- | --- |
+| 12:09、12:16 | 两轮连续通过的目标未达到 | 一轮 349/349，一轮 348/349。同一批 52 个测试文件逐个核对，名称与内容摘要一致。第二轮再次超时于工作副本权限检查。 |
+| 12:27 | 失败 | 合并后的 6 项测试通过，末次离线状态检查在外部命令调用处出错，缺少结束时的确认。 |
+| 12:31 | 单独权限诊断通过 | PowerShell 部分 7.854 秒，其中启动 4.854 秒，首次读取权限 2.787 秒。实际检查控制者的目录权限、子目录和文件继承、拒绝重复创建。一次耗时不能解释之前两次超时。 |
+| 12:35 | 合成队列通过 | 4 个独立进程。测试工作进程自行退出，替代进程取得其草稿，开发工作继续。独立进程核对两个文件并跑 6 项测试。重开队列后，缺失预览及错误校验值均被拒绝，确认后整合、核对备份并重跑 6 项测试。 |
+
+最后一轮由沙箱内的 PowerShell 在演练前后核查离线状态，程序另行读取本地适配器和路由表。演练没有使用真实模型，不表明任意代理任务都能安全接续。调用方法见[虚拟机验收](vm-acceptance.md)。
+
+### English
+
+Version 0.1.2 is a local Windows preview. The automated portable trial reached its first save in three primary actions. It used a generated project. Separate network-disabled guests exercised installation, history and application recovery. Two pairs of runs each had one clean pass and one timeout in the working-copy permission check. A later instrumented ACL check passed. A separate collaboration drill used four synthetic processes and verified six tests before and after integration. No new real provider trial, human timing study or operating-system reboot is claimed.
+
+## 0.1.0 审计修正版 · ad0d2f9
 
 [缺陷与修正](audit.zh-Hant.md)逐项列出触发条件、原始目标和限制。两次内部构建均为 0.1.0，以摘要辨认。下表对应修正版。真实协作复测使用与新程序相同摘要的 Python 源码，单独检验服务层。前版桌面及真实中断试验单列在后。
 

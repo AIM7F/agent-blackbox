@@ -1,10 +1,39 @@
 # Agent Blackbox 原始目標驗收對照
 
-## 截至 2026-12-27 的進度
+## Windows 0.1.2 本機預覽 · 2026-12-27
 
-**工程保護可以日常試用，完整多代理調度還在開發。** 你要求的兩個最終成果中，第一個「故障時還能接著工作」已在個別真實場景中成立。第二個「新手不讀教學也能用」目前有三步首次保存的自動化證據，尚無真人獨立測試。
+**可以先用練習專案試做一次復原。** [中文免安裝版](acceptance-results/windows-consent-first-use.json)在三個主要動作後保存第一版。測試移走菜單、修改營業時間，再只選菜單復原。程式先備份，保留了新營業時間，重開後可查看四版。這次由工具操作真實桌面介面，並代選資料夾與匯出位置。[紀錄複核](acceptance-results/windows-consent-first-use-review.json)不含安裝、閱讀或真人操作時間。新手能否在五分鐘內獨立完成，仍待實測。
 
-以原文 12 項強制驗收各計一項。**6 項在修正版通過，1 項僅有先前版本的實測，5 項部分驗證。** 修正版有 6/12（50%），連同舊版共有 7/12（約 58%）有相應實測證據。此比例僅計驗收情境，無法代表總工時或產品完成度。修正版的兩小時托盤驗證成功，第一輪八小時服務驗證中斷，第 10 項保留為部分驗證。另有 [331 項沙箱測試](acceptance-results/windows-audit-guest.json)，不加入分母或分子。
+[圖解入門](start.html) · [練習專案](practice/README.md) · [本版說明](release-notes-0.1.2.md) · [套件核對](acceptance-results/windows-consent-package.json)
+
+**先確認版本。** 本頁上半部只列 0.1.2。安裝程式的 SHA-256 開頭為 `8adc308d`，免安裝 ZIP 為 `f4fd7eed`。程式未簽章，尚未公開發行。下方 0.1.1 及 0.1.0 的協作、長時間測試與歷史評分只適用於各自版本。
+
+| 原始驗收項目 | 0.1.2 的證據和限制 |
+| --- | --- |
+| 1、2、5、6　真實代理開發、中斷、交接及接手 | 這次實測了[匯出文字交接稿](acceptance-results/windows-consent-first-use.json)，未啟動代理。尚未以兩款真實代理在本版完成分工、中斷、接手、審查及合併。 |
+| 3、4　程式異常結束及電腦重啟 | [斷網沙箱](acceptance-results/windows-consent-application-restart.json)強制結束已安裝程式的主程序一次，重開後能讀回歷史，再存第四版。未驗證 Windows 重開機、登入自啟或斷電。 |
+| 7　復原與回滾 | [單檔復原](acceptance-results/windows-consent-first-use.json)保留其他修改。以測試資料庫從 [0.1.0](acceptance-results/windows-consent-upgrade-audit.json) 及 [0.1.1](acceptance-results/windows-consent-upgrade-patch.json) 分別升級，核對暫停狀態、歷史以及從復原前的備份再還原。 |
+| 8　多專案與多帳號 | [兩個練習專案](acceptance-results/windows-consent-multi.json)各自保存。暫停或封存其中一個，另一個仍有新版本。匯入只新增一則備註。不同帳號的[合成測試](acceptance-results/windows-consent-boundaries.json)未使用真人帳號。 |
+| 9　斷網使用 | [一次離線安裝、移除、重裝](acceptance-results/windows-consent-guest.json)通過 14 項核心檢查及 349 項單元測試。[另一次重測](acceptance-results/windows-consent-guest-repeat.json)核心檢查通過，單元測試只通過 348 項，檔案權限繼承檢查逾時，整輪失敗。使用系統帳戶與指定目錄，未驗一般使用者的互動安裝。 |
+| 10　長時開銷與穩定性 | [連續改寫](acceptance-results/windows-consent-rapid.json)和[間隔改寫](acceptance-results/windows-consent-spaced.json)的短測回讀相符。未據此認定本版通過長時間資源或穩定性驗收。 |
+| 11　所有功能按鈕 | [新手流程](acceptance-results/windows-consent-ui-beginner.json)以模擬回應核對重新選擇、暫停、錯誤與取消。未逐一實測所有原生對話框、權限及按鈕狀態。 |
+| 12　敏感內容 | [合成標記檢查](acceptance-results/windows-consent-privacy.json)覆蓋紀錄、匯出、再匯入和資料庫。測試範例未見標記外洩。其他格式仍可能漏判，舊紀錄不會自動清除，記錄庫沒有額外加密。 |
+
+### 怎麼看待失敗和模擬結果
+
+- **沙箱曾有失敗。** 保留[測試前逾時](acceptance-results/windows-consent-guest-incomplete.json)、[未觀察到執行階段](acceptance-results/windows-consent-guest-timeout.json)、[多項失敗](acceptance-results/windows-consent-guest-failures.json)、[離線預檢逾時](acceptance-results/windows-consent-guest-precheck.json)及[重測失敗](acceptance-results/windows-consent-guest-repeat.json)。各輪的測試檔案有差異，不能拼成一次通過。逾時本身不能判定檔案權限有誤。
+- **介面共 89 組合成檢查。** [首次使用 12](acceptance-results/windows-consent-ui-beginner.json)、[通知 7](acceptance-results/windows-consent-ui-notice.json)、[等待重查 9](acceptance-results/windows-consent-ui-pending.json)、[復原與交接 19](acceptance-results/windows-consent-ui-recovery.json)、[需求 6](acceptance-results/windows-consent-ui-requirements.json)、[選取與確認 7](acceptance-results/windows-consent-ui-selection.json)、[協作與設定 29](acceptance-results/windows-consent-ui-states.json)。這些測試使用同一份介面程式和模擬後端。組數不等於按鈕數或覆蓋率。
+- **先核對再分享。** 主要保護每份不超過 4 MiB 的合適文字和原始碼。媒體、被跳過的內容及尚未存檔的變化請另行備份。授權啟動代理後，服務商可能收到檔案與摘要，也可能使用帳戶額度。
+
+## 歷史紀錄 · 0.1.1
+
+[0.1.1 套件](acceptance-results/windows-patch-package.json)曾在[選擇失效後直接重送](acceptance-results/windows-patch-beginner-incomplete.json)。三處涉及保護工程、關聯會話、添加獨立環境。0.1.2 的[同組介面測試](acceptance-results/windows-consent-ui-beginner.json)顯示，失敗後須重選並再次確認。[舊版交接範例](acceptance-results/windows-patch-boundaries-incomplete.json)也曾漏掉部分敏感寫法，分享舊檔前請重新檢查。0.1.1 的[系統匣試驗](acceptance-results/windows-patch-tray-interrupted.json)出現取樣間隔異常，[服務試驗](acceptance-results/windows-patch-service-interrupted.json)查詢逾時，均未完成。
+
+## 歷史紀錄 · 0.1.0 修正版
+
+下表中的「修正版」指 [0.1.0 修正版](acceptance-results/windows-audit-package.json)。這版完成過[真實代理合作](acceptance-results/windows-audit-mixed.json)。另一輪[中斷與接手](acceptance-results/windows-audit-mixed-interruption.json)未能核實審查結果，沒有合併，不能算作中斷後完成整個流程。
+
+當時按 12 項強制驗收逐項統計，6 項在修正版通過，1 項僅有更早版本的實測，5 項部分驗證。修正版的兩小時托盤驗證成功，第一輪八小時服務驗證中斷，第 10 項保留為部分驗證。另有 [331 項沙箱測試](acceptance-results/windows-audit-guest.json)，單獨列計。
 
 | 原始強制驗收 | 最近的證據 | 沒有完成的部分 |
 | --- | --- | --- |
@@ -23,7 +52,7 @@
 
 ### 影響正式交付的缺口
 
-1. **協作調度。** 現有依賴是開發、測試並行，再由第三個程序審查。缺少任意大型任務的動態拆解、通用主代理和跨階段自動排程。修正版四個獨立進程已完成一輪真實交接。仍缺混合團隊中斷及接續試驗。
+1. **協作調度。** 現有依賴是開發、測試並行，再由第三個程序審查。缺少任意大型任務的動態拆解、通用主代理和跨階段自動排程。修正版四個獨立進程已完成一輪真實交接。混合團隊中斷後的接續試驗尚未完成合併。
 2. **模型與身分。** 反重力使用預設環境，無法原生續接歷史聊天。反重力獨自審查時沒有可核實的退出碼，不能批准合併。Gemini CLI 和 Claude Code 使用合成記錄測試。沒有連接或登入 Claude Code。
 3. **零基礎體驗。** 已有[可複製的練習工程](practice/README.md)和圖解。需要普通帳戶的互動安裝、真人計時和完整按鈕測試。
 4. **發行。** 本機已有 Windows 套件、獨立建置原始碼、測試與發行流程。公開前仍需名稱、授權、公開範圍確認與第三方分發覆核。尚未簽章或公開。
@@ -32,7 +61,7 @@
 
 ---
 
-## 前版基準 · 57c8240
+## 歷史紀錄 · 0.1.0 初版基準 57c8240
 
 以下保留修正前的驗收範圍。「本版」均指該次基準。
 
@@ -44,7 +73,7 @@
 - **合成**代表使用人工建立的紀錄或模擬回應。**未驗**代表現有證據不足。**未實作**代表本版沒有這項能力。
 - **部分符合**代表有可用路徑，但仍有限制。下文引用的功能文件說明設計與操作，不能單憑文件判定通過。
 
-## 普通使用者能做什麼
+### 普通使用者能做什麼
 
 | 原始要求 | 目前可用範圍與限制 |
 | --- | --- |
@@ -58,7 +87,7 @@
 
 **代理接入有不同的驗證程度。** [接入對照](agent-support.md)涵蓋 Codex CLI、Claude Code、Gemini CLI 及實驗性的 Antigravity CLI。交付版實際執行了 Codex 和 Antigravity。Claude Code 與 Gemini CLI 的歷史格式只有合成驗證。Antigravity 只用預設環境，尚未實作舊對話匯入和原生恢復。Claude Code 與 Antigravity 的啟動權限預設關閉。
 
-## 多代理協作逐項對照
+### 多代理協作逐項對照
 
 | 目標 | 證據與未達範圍 |
 | --- | --- |
@@ -71,7 +100,7 @@
 
 **獨立協作驗收仍待補一項關鍵實測。** [本版復核](acceptance-results/windows-delivery-merge.json)觀察到三個獨立程序、兩個並行作者、各自的檔案和成功整合。編譯、10 項生成測試、24 個補充輸入及命令列輸出通過。該次練習由執行驗收的 Codex 檢查後確認合併。[前版同服務商中斷](acceptance-results/windows-live-verification.json)證明另一工作者可繼續。要完整通過，需在同一候選版混合團隊中中斷一個工作者，核對其餘任務繼續、新程序接手、無覆寫，再重新編譯、測試與執行。
 
-## 原始 12 項強制驗收
+### 原始 12 項強制驗收
 
 | 項次與情境 | 判定及可查紀錄 |
 | --- | --- |
@@ -88,13 +117,13 @@
 | 11 全部按鈕 | **部分符合。** [互動覆蓋表](interaction-coverage.md)列出真實桌面及模擬後端的不同範圍。原生選檔、全部錯誤與取消分支尚未逐一實測。 |
 | 12 機密外洩檢查 | **合成測試。** [內置服務](acceptance-results/windows-delivery-packed.json)檢查 13 個資料庫、4,481 行及 109 個解壓資料塊。未檢出所植入的敏感標記。未證明所有紀錄或匯出均無機密，資料庫沒有另行加密。 |
 
-## 使用門檻與下一輪驗收
+### 使用門檻與下一輪驗收
 
 [本版中文便攜介面](acceptance-results/windows-delivery-first-use.json)由自動化完成三個主要動作，歡迎頁到首次保存為 716 毫秒。測試提供選檔路徑，計時不含安裝、閱讀及真人操作。保護檔案無需命令、登入或付費 API。**真人五分鐘目標未驗。**
 
 下一輪應依[新手試用表](first-use-trial.md)，另從安裝起算，在一般 Windows 帳號上讓首次使用者不看文件完成首次保存。記錄主要點擊數、是否需要提示、是否能辨識未保存項目、讀懂錯誤、只恢復指定檔案及分辨本地匯出與授權分享。另依[虛擬機流程](vm-acceptance.md)驗證登入啟動與重啟，不對日常工作環境注入故障。
 
-## 開源及最終交付
+### 開源及最終交付
 
 | 交付項目 | 目前狀態 |
 | --- | --- |

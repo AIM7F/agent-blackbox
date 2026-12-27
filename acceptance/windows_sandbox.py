@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 RELEASE = HERE.parent / "release"
 WSB = Path(os.getenv("LOCALAPPDATA", "")) / "Microsoft/WindowsApps/wsb.exe"
 STAGES = frozenset(("preflight", "integrity", "install", "offline-service", "unit-suite", "seed-history",
+                    "queue", "acl",
                     "installed-ui", "uninstall", "reinstall", "reopen-history", "portable-extract",
                     "portable-ui", "application-restart", "finished"))
 CORE_CHECKS = frozenset(("fresh_fixture", "empty_library", "fresh_library_launch_policy", "protect_and_capture",
@@ -135,7 +136,10 @@ def unit_helper():
     return module
 
 
-def stage(work, nonce, include_units=False, include_git=False, restart=False):
+DRILLS = ("queue", "acl")
+
+
+def stage(work, nonce, include_units=False, include_git=False, restart=False, drill=None):
     if not work.is_absolute() or work.drive.startswith("\\") or ".." in work.parts:
         raise ValueError("Use a new local folder.")
     for parent in work.parents:
@@ -156,6 +160,11 @@ def stage(work, nonce, include_units=False, include_git=False, restart=False):
     }
     if restart:
         names["guest_relaunch.py"] = HERE / "guest_relaunch.py"
+    if drill is not None:
+        if drill not in DRILLS:
+            raise ValueError("Unknown guest exercise.")
+        helper = f"guest_{drill}.py"
+        names[helper] = HERE / helper
     evidence = {}
     for name, source in names.items():
         expected = digest(source)
@@ -253,6 +262,9 @@ def collect_subreports(proof, outgoing, nonce):
     """Keep the offline service and unit evidence even if a later UI phase times out."""
     if "guest_relaunch.py" in proof.get("artifacts", {}):
         proof["relaunch"] = read_receipt(outgoing / "relaunch.json", nonce)
+    for drill in DRILLS:
+        if f"guest_{drill}.py" in proof.get("artifacts", {}):
+            proof[drill] = read_receipt(outgoing / f"{drill}.json", nonce)
     core = read_receipt(outgoing / "offline.json", nonce)
     proof["offline_service"] = core
     proof["core_result"] = "INCOMPLETE"
@@ -281,8 +293,38 @@ def overall_result(proof, lifecycle_ok):
     return status if status in ("PASS", "PASS_WITH_SKIPS") else "FAIL"
 
 
+def drill_complete(proof, name):
+    """The additional exercise must belong to this specific installed copy."""
+    item = proof.get(name)
+    if name not in DRILLS or not isinstance(item, dict):
+        return False
+    hashes = proof["artifacts"]
+    installed = proof["payload"]["installed"] or {}
+    checks = item.get("checks")
+    required = {"offline_start", "offline_end", "guest_identity", "installed_payload"}
+    if name == "queue":
+        required.update(("parallel_workers", "peer_continued", "review_bound", "retained_draft",
+                         "ready_persisted", "preview_bound", "merged_suite", "isolated_workspaces"))
+    else:
+        required.update(("attempt_created", "nested_created", "controller_identity", "powershell_start",
+                         "identity", "root_acl", "child_acl", "file_acl", "powershell_exit",
+                         "within_12s", "duplicate_rejected", "cleanup"))
+        if item.get("deadline_ms") != 12000 or item.get("timed_out") is not False:
+            return False
+    return (item.get("schema") == f"agent-blackbox.guest-{name}.v1"
+            and item.get("result") == "PASS" and item.get("stage") == "complete"
+            and (name != "queue" or item.get("synthetic_only") is True)
+            and item.get("script_sha256") == hashes.get(f"guest_{name}.py")
+            and item.get("desktop_sha256") == hashes["binary"]
+            and item.get("runtime_sha256") == hashes["runtime"]
+            and bool(item.get("tree_digest")) and item["tree_digest"] == installed.get("tree_digest")
+            and bool(item.get("nonce_sha256")) and item["nonce_sha256"] == installed.get("nonce_sha256")
+            and isinstance(checks, dict) and required <= checks.keys()
+            and all(v is True for v in checks.values()))
+
+
 def exercise(work, seconds, session_zero=False, include_units=False, active_desktop=False,
-             include_git=False, restart=False, memory_mb=2304):
+             include_git=False, restart=False, memory_mb=2304, drill=None):
     if type(memory_mb) is not int or memory_mb not in (2304, 4096):
         raise ValueError("Select a supported memory size for this disposable guest.")
     if restart and (not session_zero or include_units):
@@ -291,9 +333,11 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
         raise ValueError("The optional Git fixture requires --unit and --session-zero.")
     if session_zero and active_desktop:
         raise ValueError("Choose a single guest identity.")
+    if drill is not None and (drill not in DRILLS or not session_zero or include_units or restart):
+        raise ValueError("Run one supplemental drill in a fresh Session 0 guest.")
     nonce = uuid.uuid4().hex
     guest_id = str(uuid.uuid4())
-    incoming, outgoing, hashes = stage(work, nonce, include_units, include_git, restart)
+    incoming, outgoing, hashes = stage(work, nonce, include_units, include_git, restart, drill)
     config = configuration(incoming, outgoing, nonce, memory=memory_mb)
     if session_zero or active_desktop:
         xml = ET.fromstring(config)
@@ -369,6 +413,7 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
                     and isinstance(checks, dict) and checks.get("offline_at_start") is True
                     and checks.get("offline_at_end") is True and checks.get("offline_core") is True
                     and (not include_units or checks.get("unit_suite") is True)
+                    and (drill is None or (checks.get(drill) is True and drill_complete(proof, drill)))
                     and (not restart or (checks.get("application_restart") is True
                                          and (proof.get("relaunch") or {}).get("result") == "PASS"))
                     and all(v is True for v in checks.values()) and history_ok and payload_ok
@@ -432,11 +477,15 @@ if __name__ == "__main__":
     identity.add_argument("--existing-login", action="store_true",
                           help="Connect the new guest, verify its interactive WDAG session and dispatch once.")
     parser.add_argument("--unit", action="store_true", help="Verify indexed unit fixtures inside the guest too.")
+    parser.add_argument("--drill", choices=DRILLS,
+                        help="Session 0 only. Synthetic collaboration or an instrumented ACL probe.")
     parser.add_argument("--unit-git", action="store_true",
                         help="Stage only the pinned Git for Windows fixture for --unit --session-zero.")
     parser.add_argument("--application-restart", action="store_true",
                         help="In a fresh offline Session 0 guest interrupt one newly launched application and reopen.")
     args = parser.parse_args()
+    if args.drill and (not args.session_zero or args.unit or args.application_restart):
+        parser.error("--drill requires --session-zero without --unit or --application-restart")
     if args.application_restart and (not args.session_zero or args.unit):
         parser.error("--application-restart must be used with --session-zero without --unit")
     if args.unit_git and not (args.session_zero and args.unit):
@@ -446,4 +495,4 @@ if __name__ == "__main__":
     if shutil.disk_usage(os.environ["SystemRoot"]).free < 4 * 1024**3:
         parser.error("Insufficient host system drive headroom for a Windows Sandbox.")
     raise SystemExit(exercise(args.work, args.timeout, args.session_zero, args.unit, args.existing_login,
-                              args.unit_git, args.application_restart, args.memory_mb))
+                              args.unit_git, args.application_restart, args.memory_mb, args.drill))

@@ -1,7 +1,7 @@
 'use strict'
 
 // Opt-in Windows x64 acceptance for a newly extracted, independently verified ZIP.
-// node acceptance/portable_desktop.cjs --root "<D-drive folder>\Agent Blackbox" --sha256 <exe SHA-256> --tree-sha256 <tree SHA-256> [--soak-seconds 5400 | --first-use | --multi-project]
+// node acceptance/portable_desktop.cjs --root "<local NTFS folder>\Agent Blackbox" --sha256 <exe SHA-256> --tree-sha256 <tree SHA-256> [--soak-seconds 5400 | --first-use | --multi-project]
 // The caller verifies the archive and its manifest before extraction. This check
 // verifies every app file before launches and after quitting. It writes only synthetic
 // projects, isolated test state and the portable app's own new UserData.
@@ -32,7 +32,7 @@ const inside = (base, child) => {
 
 function localDirectory(dir) {
   const resolved = path.resolve(dir)
-  requireCheck(/^D:\\/i.test(resolved), 'local_d_drive_required')
+  requireCheck(/^[A-Z]:\\/i.test(resolved), 'local_drive_required')
   let current = path.parse(resolved).root
   for (const segment of resolved.slice(current.length).split(path.sep)) {
     current = path.join(current, segment)
@@ -113,7 +113,8 @@ function desktopClear(osEnv) {
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     if ($identity.IsSystem -or $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 11 }
     if (-not [Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { exit 12 }
-    $drive = [IO.DriveInfo]::new('D:\')
+    if ($env:ABX_TRIAL_DRIVE -notmatch '^[A-Z]:\\$') { exit 13 }
+    $drive = [IO.DriveInfo]::new($env:ABX_TRIAL_DRIVE)
     if ($drive.DriveType.ToString() -notin @('Fixed', 'Removable') -or $drive.DriveFormat -ne 'NTFS') { exit 13 }
     if ($drive.AvailableFreeSpace -lt 2GB) { exit 14 }
     if ([Diagnostics.Process]::GetProcessesByName('Agent Blackbox').Length -gt 0) { exit 15 }
@@ -345,7 +346,7 @@ async function exercise() {
   requireCheck(process.platform === 'win32' && process.arch === 'x64', 'windows_x64_required')
   // Windows Playwright can use a shell internally. Reject metacharacters and
   // noncanonical paths before handing it a verified executable path.
-  requireCheck(/^D:\\/i.test(input) && !/["%&!^<>|*?\x00-\x1f:]/.test(input.slice(2)) &&
+  requireCheck(/^[A-Z]:\\/i.test(input) && !/["%&!^<>|*?\x00-\x1f:]/.test(input.slice(2)) &&
     /^[a-f0-9]{64}$/.test(digest), 'root_and_binary_sha256_required')
   const base = path.resolve(input)
   const checkout = fs.realpathSync.native(path.join(__dirname, '..'))
@@ -360,7 +361,8 @@ async function exercise() {
     COMSPEC: path.join(system, 'System32', 'cmd.exe'),
   }
   report.stage = 'preflight'
-  desktopClear(osEnv)
+  const probeEnv = { ...osEnv, ABX_TRIAL_DRIVE: path.parse(base).root }
+  desktopClear(probeEnv)
   localDirectory(base)
   const data = path.join(base, 'UserData')
   const library = path.join(data, 'Library')
@@ -415,7 +417,7 @@ async function exercise() {
     if (reopen) {
       requireCheck(storageProof(library, projectId).every((ino, i) => ino === savedFiles[i]), 'history_replaced')
     } else requireFresh()
-    desktopClear(osEnv)
+    desktopClear(probeEnv)
     // No override of userData, deployment mode, renderer isolation or app security.
     // Playwright uses its local Electron debugging transport. No provider starts.
     // A helper or graphics runtime may make relative directories. Use a fresh,
@@ -691,7 +693,7 @@ async function exercise() {
       report.quit_count++
     }
     report.stage = phase + '_storage'
-    await afterQuit(osEnv)
+    await afterQuit(probeEnv)
     savedFiles = storageProof(library, projectId)
     mark(phase + '_clean_quit_and_stored_databases')
   }

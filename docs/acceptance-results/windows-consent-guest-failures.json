@@ -1,0 +1,64 @@
+{
+  "schema": "agent-blackbox.incomplete-guest.v1",
+  "result": "FAIL",
+  "started": "2026-12-27T09:31:34+00:00",
+  "finished": "2026-12-27T09:39:01+00:00",
+  "guest_stopped": true,
+  "core": "PASS",
+  "unit": {
+    "planned": 349,
+    "tests_run": 349,
+    "passed": 344,
+    "errors": 2,
+    "failures": 4,
+    "skips": 0,
+    "result": "FAIL"
+  },
+  "errors": [
+    {
+      "test": "tests.test_scheduler.SchedulerTests.test_manual_takeover_of_scope_conflict",
+      "type": "PermissionError"
+    },
+    {
+      "test": "tests.test_vault.ProjectTest.test_linked_directory_never_read_or_written",
+      "type": "TimeoutExpired",
+      "source": "tests/test_vault.py",
+      "line": 992
+    }
+  ],
+  "failures": [
+    {
+      "test": "tests.test_scheduler.SchedulerTests.test_manual_takeover_of_scope_conflict",
+      "type": "AssertionError",
+      "source": "tests/test_scheduler.py",
+      "line": 256
+    },
+    {
+      "test": "tests.test_scheduler.SchedulerTests.test_missing_cli_can_be_taken_over_without_provider_process",
+      "type": "AssertionError",
+      "source": "tests/test_scheduler.py",
+      "line": 434
+    },
+    {
+      "test": "tests.test_scheduler.SchedulerTests.test_missing_project_dependency_leaves_evidence_without_automatic_retries",
+      "type": "AssertionError",
+      "source": "tests/test_scheduler.py",
+      "line": 423
+    },
+    {
+      "test": "tests.test_scheduler.SchedulerTests.test_mixed_antigravity_route_is_child_only_and_settings_are_not_recorded",
+      "type": "AssertionError",
+      "source": "tests/test_scheduler.py",
+      "line": 173
+    }
+  ],
+  "stage": "finished",
+  "artifacts": {
+    "setup.exe": "8adc308d2c335bc256bd61bd067ea6b509ede9deecea1f3c45c83187ddfc74c4",
+    "portable.zip": "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434dd9b5755a8",
+    "guest_tests.py": "a388fca08117099b7b765f223bfb94e062558f9cb7d6925f1efec25c82149439",
+    "unit.zip": "81e81fd9b61d761b3ec02d43609910130658c02693893d52dc9962f5a4b21b89"
+  },
+  "receipt_sha256": "b7c831fb76e678f53f78dcf1f08d84597042360e3ab4366f0f20488523ea1452",
+  "scope": "Per-test failure counts and cleanup errors can overlap. All project data was synthetic. The suite must pass as a whole on an identical guest payload."
+}

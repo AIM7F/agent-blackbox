@@ -6,7 +6,11 @@
 
 只想保护文件时，无需登录、联网或购买 API。软件没有项目内容上传服务。你主动启动编程代理时，代理可以使用现有账号额度，并将选定的工程内容发送给相应的服务商。
 
-本地候选版均标为 0.1.0。建议选择[修正后的构建](docs/acceptance-results/windows-audit-package.json)，安装程序 SHA-256 以 `e1520897` 开头，免安装 ZIP 以 `fc853e22` 开头。旧版在某些密码、历史数据损坏和任务切换情形下有缺陷。分享旧材料前请重新检查。修正版服务已实测 [Codex 交给反重力、并行开发与独立审查](docs/acceptance-results/windows-audit-mixed.json)。混合团队中途崩溃仍待验证。
+**Windows x64 本地预览 0.1.2。** 安装包的 SHA-256 以 `8adc308d` 开头，便携 ZIP 以 `f4fd7eed` 开头。[校验值](docs/acceptance-results/windows-consent-package.json) · [新版说明](docs/release-notes-0.1.2.md)
+
+**使用过旧版的用户请注意**，升级会重新检查文件，不会清除过去的快照或已经发出的摘要。重新分享前请核对内容。此前在合成样例中发现部分凭据格式未被过滤，另有普通源码被跳过。[旧版复现](docs/acceptance-results/windows-patch-boundaries-incomplete.json)与[本版检查](docs/acceptance-results/windows-consent-boundaries.json)提供可对比的测试结果。
+
+[真实的 Codex 和反重力协作](docs/acceptance-results/windows-audit-mixed.json)完成于 0.1.0。另一轮中途替换工作者的试验在审查时受阻，未合并。0.1.2 使用合成输入和本地程序集成测试，尚未重跑真实模型。
 
 ## 第一次使用
 
@@ -62,4 +66,4 @@ npm run portable
 
 [架构](docs/architecture.zh-CN.md) · [构建与发布审核](docs/build-pipeline.md) · [独立验收](docs/acceptance.md) · [性能数据](docs/performance.md) · [项目调研](docs/research.md) · [版本变更](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 
-源代码使用 [Apache License 2.0](LICENSE)。随包组件保留各自的[许可证和声明](docs/dependencies.md)。对外分发前请查看[二进制分发审核](docs/distribution-review.md)和[本版说明](docs/release-notes-0.1.0.md)。
+源代码使用 [Apache License 2.0](LICENSE)。随包组件保留各自的[许可证和声明](docs/dependencies.md)。对外分发前请查看[二进制分发审核](docs/distribution-review.md)和[本版说明](docs/release-notes-0.1.2.md)。
