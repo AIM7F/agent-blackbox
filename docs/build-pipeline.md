@@ -48,27 +48,41 @@ The job requests read access to repository contents. Checkout credentials are di
 ### Prepare a release candidate
 
 1. Obtain the owner's approval for the repository name, license, public scope and exact source revision before any public push or tag. Inspect the complete proposed Git history and index for private files.
-2. On an approved repository, use an existing version tag such as `v0.1.3`. The manual [release workflow](../.github/workflows/release.yml) requires that tag as both the run ref and the confirmation input. A branch, mismatched version or wrong commit fails validation. From a trusted GitHub CLI session, an equivalent dispatch is `gh workflow run release.yml --ref v0.1.3 -f confirm_tag=v0.1.3`.
+2. On an approved repository, use an existing version tag such as `v0.1.4`. The manual [release workflow](../.github/workflows/release.yml) requires that tag as both the run ref and the confirmation input. A branch, mismatched version or wrong commit fails validation. From a trusted GitHub CLI session, an equivalent dispatch is `gh workflow run release.yml --ref v0.1.4 -f confirm_tag=v0.1.4`.
 3. A successful dispatch stores a seven-day review artifact inside the workflow run, subject to repository access controls. It contains the installer, portable ZIP, tracked-source ZIP, source and embedded-service acceptance reports, `BUILD.json` and `SHA256SUMS`. Review artifacts on public repositories can be accessible to other users. Keep review builds in a private repository until disclosure has been approved.
 4. Match the commit in `BUILD.json` against the approved tag. Verify each SHA-256 after extraction and repeat installation, launch, recovery and uninstallation checks in a disposable Windows VM. Review any unverified acceptance items separately.
 
 The workflows have no Git push, release creation, package publication, signing or provider-login step. Artifact hashes identify one build. Changes to runners, external tools and embedded timestamps may change installer bytes across rebuilds. Public distribution is a separate owner-approved action. [GitHub workflow security](https://docs.github.com/en/actions/reference/security/secure-use)
+
+### Keeping test storage bounded
+
+Build only in a fresh, private checkout with its own temporary directory in a disposable guest. Keep `out` and `release` absent before the first build. Vite empties its UI output, the runtime tool can replace its named cache entry and packaging may replace an earlier same-version build. Keep personal files, junctions and portable profiles out of these paths. [Installer lab exit codes](vm-acceptance.md) distinguish an unconfirmed cleanup from a failed trial.
+
+An extracted desktop build contains the Electron runtime, even when the project used for testing has one file. Extracting it again for every case can fill a drive. Maintain a single verified copy of each input needed by the current test. Use read-only inputs and a disposable guest for installation, UI and rebuild work. Worktrees and full installer archives belong outside user projects and the history library.
+
+Keep the final artifacts, source commit, digests, timing records and independent verification reports. Keep original test witnesses private. For a temporary duplicate, wait until its own guest has stopped and compare it to the retained original before releasing it. Treat unexplained files and used portable directories as private data. Never infer that a directory is disposable from its name. Run one guest at a time and check space before starting the next one.
+
+The [storage experiment](../acceptance/storage_growth.py) uses one private synthetic text fixture. It queries content counts and byte lengths, verifies every version after reopening and removes its own temporary fixture. It excludes agent working copies, exported rescue folders, installers and build caches.
 
 ### Local delivery without a remote
 
 Start with the clean, complete `main` checkout used to produce the installer and portable ZIP. [The delivery command](../scripts/deliver.py) assembles an unsigned review folder under `release/Agent-Blackbox-<version>`. It never publishes a release, creates a tag or copies your live application folder. The optional guest receipt must be the raw report from a successful offline installation, uninstall and reinstall with full payload verification.
 
 ~~~powershell
-python -I -B scripts/deliver.py --guest-receipt <path-to-the-guest-report>
-python -I -B acceptance/verify_delivery.py release/Agent-Blackbox-0.1.3 --commit <trusted-commit> --sums-sha256 <trusted-sha256sums-digest>
+python -I -B scripts/deliver.py --guest-receipt <run>/report.json --require-guest-units --unit-zip <run>/input/unit.zip
+python -I -B acceptance/verify_delivery.py release/Agent-Blackbox-0.1.4 --commit <trusted-commit> --sums-sha256 <trusted-sha256sums-digest> --require-guest-units --package-report docs/acceptance-results/windows-move-package.json --guest-receipt <run>/report.json --unit-zip <run>/input/unit.zip
 ~~~
 
+Use the original private receipt and unit archive from the same sandbox run. Keep the archive out of public releases. It contains local test tools. Strict paired validation also checks the two independent runs with [verify_move_pair.py](../acceptance/verify_move_pair.py).
+
 The first command reruns package, notice, secret and source checks. It exports the source ZIP and the reachable main-branch history. It also fetches the local bundle into a new empty bare repository, runs Git's full object and reference checks and compares its tip and revision count. An explicit guest receipt requires a complete Git-enabled unit suite with no skipped cases. A build without `--guest-receipt` records that package installation was not verified by this command. An existing delivery directory is never replaced.
+
+Keep the delivery private. The history bundle contains commit authors, email addresses, messages and older file contents, including files subsequently removed. Review all of these before any publication. A source scan alone cannot clear the history for public sharing. For local installation use the installer or the portable ZIP, and keep the bundle separately.
 
 To check a second build, unpack the **delivered** source ZIP into a fresh directory. Follow the source build steps there and preserve the original `SOURCE-MANIFEST.json`. Save a UTF-8 report for each build using `acceptance/check_package.py --portable` without `--static-only`. Run the [offline comparison](../acceptance/verify_rebuild.py) from the trusted checkout.
 
 ~~~powershell
-python -I -B acceptance/verify_rebuild.py --package-report original.json --rebuilt rebuilt.json --delivery release/Agent-Blackbox-0.1.3 --rebuilt-manifest <extracted-SOURCE-MANIFEST.json>
+python -I -B acceptance/verify_rebuild.py --package-report original.json --rebuilt rebuilt.json --delivery release/Agent-Blackbox-0.1.4 --rebuilt-manifest <extracted-SOURCE-MANIFEST.json>
 ~~~
 
 It compares the delivered ZIP with the manifest from the second build and verifies every file in the portable application against both reports. The installer digests are shown separately. The manifests and reports are local evidence and cannot authenticate a publisher. A package identity check still needs the independently retained commit and checksum digest above.
@@ -77,7 +91,13 @@ For a copy of the introduction that works offline without the rest of the checko
 
 ## 中文说明
 
-本地交付可使用上述 `scripts/deliver.py`。它核对程序与许可证、导出已提交的源码，在全新的本地空仓库中导入 Git 历史包，复查对象、版本和提交数。提供 `--guest-receipt` 时，须同时通过禁网安装、重装和带 Git 的完整单元测试，且没有跳过项。核验最终源码重建时，请使用交付目录内的 ZIP，在空目录构建。保留解压时的源码清单，用 `verify_rebuild.py` 核对两份带服务启动检查的包报告和便携版完整内容，另看安装器摘要有无差异。校验表不提供发行人身份证明。没有任何上传和公开操作。
+**测试目录与工程记录库分开管理。** 多轮桌面验收会反复解压整个运行环境。每轮只在临时虚拟机里展开应用，尽量共用已校验的只读输入，一次只运行一台。保留正式包、源码、校验值与验收凭据。测试专用副本须等对应虚拟机完全关闭后，与保留原件逐一核对再释放。遇到来源不明的目录或已经使用过的便携版，保留原件。不能按文件夹名称批量清理。日常记录的去重范围和占用见[性能说明](performance.md)。
+
+**交付目录仅供本地审阅。** 历史包包含提交者信息、邮箱、提交说明和旧文件内容，可能包括后来删除过的文件。源码扫描无法代替全历史检查。请单独保管历史包，勿直接转发整个交付目录。公开前需单独核对这些内容并确认范围。
+
+构建请用一次性虚拟机、新检出的代码和专用临时目录。首次构建前应没有 `out` 和 `release`。Vite 会清空界面输出，运行时工具可能更新同名缓存，打包工具可能替换同版本旧包。不要在这些位置存放私人文件、目录联接或用过的便携版。连续安装验收遇到任何非零退出码都要停下核对。[查看控制器说明](vm-acceptance.md)
+
+本地交付可使用上述 `scripts/deliver.py`。它核对程序与许可证、导出已提交的源码，在全新的本地空仓库中导入 Git 历史包，复查对象、版本和提交数。上面的严格模式需要同一次隔离验收留下的原始报告和单元测试 ZIP。测试 ZIP 包含本地工具，不能随交付包分发。提供 `--guest-receipt` 时，须同时通过禁网安装、重装和带 Git 的完整单元测试，且没有跳过项。核验最终源码重建时，请使用交付目录内的 ZIP，在空目录构建。保留解压时的源码清单，用 `verify_rebuild.py` 核对两份带服务启动检查的包报告和便携版完整内容，另看安装器摘要有无差异。校验表不提供发行人身份证明。没有任何上传和公开操作。
 
 在干净的 Windows x64 工程目录中使用 Git、Node.js 24.19.0 和 Python 3.13.15，依次执行上面的构建命令。只需要从源码压缩包生成安装程序时，运行 `npm ci --no-audit --no-fund` 和 `npm run build` 即可。检查完整历史需要包含 `.git` 的完整仓库。构建阶段会下载依赖和工具，安装版内置独立的 Python 运行时。
 

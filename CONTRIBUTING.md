@@ -22,6 +22,8 @@ python -B -m unittest acceptance.test_source_archive
 
 Use an isolated disposable VM for the complete Python suite, crash injection, installer tests and destructive fixtures. The [VM guide](docs/vm-acceptance.md) describes the offline boundary. Do not interrupt someone else's work, disable the host network or modify global proxy, firewall, account or startup settings to run a test. Real-provider checks are separate, opt-in and can consume quota. Never enable them in public CI.
 
+For repeated builds, track free space on the system and work volumes. Keep signed-off packages, receipts and unit fixtures separate from disposable extracts. Run one sandbox at a time. Confirm disposal before the next run. See [test storage](docs/vm-acceptance.md) for the limited cleanup in the Windows installer controller. A failed trial can leave copies. Never purge an entire temp root, a linked worktree or a used portable folder.
+
 Before committing, inspect the exact staged paths and run `git diff --cached --check` and `python -B acceptance/check_release.py`. The scanner is an extra check. Manually inspect proposed files and image metadata. Exclude packages, credentials, profile files, local routing policies, exports, raw test output and working databases.
 
 ## Submit a focused review
@@ -34,5 +36,7 @@ Before committing, inspect the exact staged paths and run `git diff --cached --c
 ## 中文速览
 
 请先读[架构](docs/architecture.zh-CN.md)和[验收指南](docs/acceptance.md)。用虚构工程和全新的资料库复现问题。界面改动要同时照顾中文、英文、键盘操作和首次使用体验。真实代理调用需要单独授权，完整故障测试在隔离虚拟机中进行。
+
+多轮打包前核对系统盘和工作盘的余量。将需保留的包、收据和单测输入与临时解压目录分开。一次只开一个隔离沙箱，确认已停止并检查空间后再继续。安装测试的[回收范围](docs/vm-acceptance.md)仅限本轮可验证的副本。失败时保留证据。不要清空临时目录、Git 工作树或已使用的便携版目录。
 
 提交前逐项查看暂存文件、截图内容和元数据。请勿提交个人工程、用户资料库、代理路由、账号、密钥、会话内容或构建缓存。说明实际通过、失败和未验证的部分。对外发布前由项目所有者确认名称、许可证和公开范围。

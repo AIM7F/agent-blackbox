@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Agent Blackbox 0.1.4 · 驗收摘要 / Test results</title>
+<style>
+:root{font-family:"Segoe UI Variable","Microsoft JhengHei UI","Microsoft YaHei UI",system-ui,sans-serif;color:#1a2a23;background:#f5f6f1;line-height:1.65;--green:#0b664b;--ink:#1c392d;--muted:#475e52;--line:#cdd9cf}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,ul,dl,dd{margin:0}
+header,main{width:min(1120px,90%);margin:auto}
+header,.brand,.language,footer,.eyebrow{display:flex;align-items:center}
+header,footer{justify-content:space-between;gap:14px}
+header{padding:20px 0;border-bottom:1px solid var(--line)}
+a{color:var(--green);text-decoration-thickness:1px;text-underline-offset:.2em}
+a:hover{text-decoration-thickness:2px}
+.brand{font-size:20px;letter-spacing:-.65px;gap:10px;color:inherit;text-decoration:none}
+.mark{width:34px;height:34px;border-radius:10px;background:#17261f;flex:none;position:relative}
+.mark:before{content:"";position:absolute;width:28%;height:28%;right:22%;top:22%;background:#ff9963;border-radius:50%}
+.toggle{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+.language{border:1px solid #c5d3c9;border-radius:30px;background:#fff;padding:3px}
+label{padding:6px 16px;cursor:pointer;color:var(--muted);border-radius:24px;font-size:14px}
+#zh:checked~header [for=zh],#en:checked~header [for=en]{color:#fff;background:var(--ink)}
+#zh:focus-visible~header [for=zh],#en:focus-visible~header [for=en],a:focus-visible,summary:focus-visible{outline:3px solid #a25223;outline-offset:4px}
+#zh:checked~main [lang=en],#en:checked~main [lang=zh-Hant]{display:none}
+.lead,.body{display:grid;grid-template-columns:1.28fr minmax(0,1fr);gap:clamp(32px,6vw,88px)}
+.lead{align-items:center;padding:clamp(32px,4.6vw,62px) 0}
+.eyebrow{flex-wrap:wrap;gap:10px;color:var(--green);font-size:14px;font-weight:600}
+.eyebrow:before{content:"";width:24px;height:3px;background:#dc713a}
+h1,h2,h3{line-height:1.28;text-wrap:balance;letter-spacing:-.025em}
+h1{font-size:clamp(32px,3.6vw,49px);line-height:1.18;letter-spacing:-.04em;margin:15px 0 18px}
+h2{font-size:25px;margin-bottom:18px}
+h3{font-size:18px;margin-bottom:6px}
+p,li,footer{color:var(--muted)}
+p,li,dd{overflow-wrap:anywhere}
+.story{font-size:17px;max-width:55ch}
+.story p+p{margin-top:13px}
+.story .method{font-size:14px}
+.facts{background:var(--ink);border-radius:20px;padding:22px clamp(22px,2.6vw,36px);color:#fff}
+.facts div{padding:6px 0 16px}
+.facts div+div{padding:17px 0 6px;border-top:1px solid #587567}
+.facts dt{display:flex;gap:15px;flex-wrap:wrap;align-items:baseline;line-height:1.25;font-weight:600}
+.facts strong{font-size:clamp(32px,3.3vw,44px);font-weight:600;letter-spacing:-.045em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.facts dd{font-size:15px;margin-top:7px;color:#e1ece4}
+.facts a{color:#c1f3dc}
+.facts .caution{color:#ffc994}
+.body{border-top:1px solid var(--line);padding:34px 0 28px;align-items:start}
+.case+.case{margin-top:17px;padding-top:17px;border-top:1px solid var(--line)}
+.case a{font-size:15px}
+aside{background:#e5ede5;border-radius:16px;padding:24px 28px}
+ul{padding-left:1.18em}
+li+li{margin-top:11px}
+li::marker{color:var(--green)}
+li b{color:var(--ink)}
+details{border-top:1px solid var(--line);font-size:15px}
+summary{cursor:pointer;font-weight:600;padding:17px 38px 17px 0;list-style:none;position:relative}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font-size:24px;line-height:1;position:absolute;right:6px;top:16px;color:var(--green)}
+details[open] summary:after{content:"−"}
+details p{max-width:90ch;padding:0 0 18px}
+footer{border-top:1px solid var(--line);padding:19px 0 32px;font-size:14px;flex-wrap:wrap}
+footer a{font-weight:600}
+@media screen and (max-width:920px){
+  header,main{width:min(680px,90%)}
+  .lead,.body{grid-template-columns:minmax(0,1fr);gap:25px}
+  .lead{padding:32px 0}
+  .story{max-width:none}
+  .facts dt{gap:6px 14px}
+}
+@media screen and (max-width:530px){
+  .brand{font-size:16px;gap:6px}
+  .mark{width:26px;height:26px;border-radius:8px}
+  header{gap:8px;padding:14px 0;flex-wrap:wrap}
+  label{padding:6px 10px}
+  h1{font-size:30px}
+  .story{font-size:16px}
+  .facts,aside{padding:18px}
+  .body{padding:25px 0}
+  footer{align-items:start;flex-direction:column;gap:8px}
+}
+@page{margin:12mm}
+@media print{
+  :root{background:#fff;color:#111;line-height:1.38;font-size:10pt}
+  header,main{width:100%}
+  .language,.mark,summary:after{display:none}
+  header,footer{padding:7pt 0}
+  .brand{font-size:13pt}
+  .lead,.body{grid-template-columns:1.2fr minmax(0,1fr);gap:18pt;padding:14pt 0}
+  .eyebrow,.story .method,.case a,footer,details{font-size:9pt}
+  .story,.facts dd{font-size:10pt}
+  h1{font-size:21pt;margin:7pt 0}
+  h2{font-size:14pt;margin-bottom:8pt}
+  h3{font-size:11pt;margin-bottom:3pt}
+  .facts,aside{padding:10pt;background:#fff;border:1px solid #9aa99f;border-radius:6pt}
+  .facts,.facts dd,.facts a,.facts .caution,p,li,footer{color:#111}
+  .facts strong{font-size:19pt}
+  .facts dt{gap:2pt 7pt}
+  .facts div,.facts div+div{padding:5pt 0}
+  .case+.case{margin-top:8pt;padding-top:8pt}
+  li+li,.story p+p{margin-top:6pt}
+  .case,aside,details{break-inside:avoid}
+  summary{padding:6pt 0}
+  details p{padding-bottom:7pt;max-width:none}
+  details::details-content{display:block;content-visibility:visible}
+}
+</style>
+</head>
+<body>
+<input class="toggle" type="radio" id="zh" name="locale" aria-label="中文" checked>
+<input class="toggle" type="radio" id="en" name="locale" aria-label="English">
+<header>
+  <a class="brand" href="start.html"><span class="mark" aria-hidden="true"></span><span>Agent <b>Blackbox</b></span></a>
+  <div class="language"><label for="zh">中文</label><label for="en" lang="en">English</label></div>
+</header>
+<main>
+<article lang="zh-Hant">
+  <div class="lead">
+    <div class="story">
+      <p class="eyebrow">Windows x64 本機預覽 <a href="acceptance-results/windows-move-package.json">0.1.4 校驗值</a></p>
+      <h1>只找回誤刪的檔案，<br>保留剛剛改好的內容</h1>
+      <p>我們在練習工程裡移走菜單，再更新營業時間。從時間線勾選菜單，軟體先備份，復原後菜單回來了，新營業時間也留著。重新開啟仍能找到四個版本。<a href="acceptance-results/windows-move-first-use.json">查看操作紀錄</a></p>
+      <p class="method">從歡迎頁到第一版共三個主要操作，耗時 6.981 秒。測試程式在隔離環境中操作真實視窗，代選兩個路徑。未計安裝和真人操作時間。<a href="acceptance-results/windows-move-window-review.json">核對方式</a></p>
+    </div>
+    <dl class="facts">
+      <div>
+        <dt><strong>2 個專案</strong> 各自保留歷史</dt>
+        <dd>兩份便攜版合計開啟四次。取消匯入沒有改動，確認後只增加一則未核實的備註。<a href="acceptance-results/windows-move-transfer.json">交接紀錄</a> · <a href="acceptance-results/windows-move-transfer-review.json">核對範圍</a> · <a href="acceptance-results/windows-move-two-guests.json">另測兩個沙箱的同名工程</a></dd>
+      </div>
+      <div>
+        <dt><strong>2 次</strong> 從全新環境安裝</dt>
+        <dd>每輪都通過 <a href="acceptance-results/windows-move-paired.json">443 項測試</a>，零跳過。解除安裝再重裝後仍可讀取歷史。測試使用沙箱系統帳戶。</dd>
+      </div>
+    </dl>
+  </div>
+  <div class="body">
+    <section>
+      <h2>工作中斷後，還能找回什麼？</h2>
+      <div class="case">
+        <h3>突然退出或搬走工程</h3>
+        <p>存好第三版後，測試強制結束應用程式，<a href="acceptance-results/windows-move-restart.json">重開後存下第四版</a>。<a href="acceptance-results/windows-move-timeline.json">移走原資料夾</a>後仍可從已存歷史匯出摘要、另存檔案。<a href="acceptance-results/windows-move-upgrade.json">升級測試</a>使用合成的舊版記錄庫。</p>
+      </div>
+      <div class="case">
+        <h3>重複儲存佔多少空間？</h3>
+        <p>48 個文字檔連續手動保存 12 次，檔案內容區塊沒有增加，記錄庫增加 16 KiB。另改寫一個檔案 24 次，再改回原文，共核對 <a href="acceptance-results/windows-move-storage.json">38 個版本</a>。歷史資料、協作副本與另存的檔案仍會佔空間。 開發驗收另計。<a href="acceptance-results/windows-move-staging.json">5 輪安裝測試</a>結束後，10 份臨時安裝包與便攜包副本均已釋放。</p>
+      </div>
+      <div class="case">
+        <h3>連續記錄一小時</h3>
+        <p>在 5,001 個測試檔案上，逐次核對了 <a href="acceptance-results/windows-move-soak.json">221 次自動儲存</a>。最慢一次等了 3.598 秒。<a href="acceptance-results/windows-move-soak-review.json">資源用量</a>只包含記錄服務。<a href="acceptance-results/windows-move-runtime.json">已核對本次測試使用的便攜包和服務檔案</a>。</p>
+      </div>
+      <div class="case">
+        <h3>切換工程和帳號</h3>
+        <p>兩個工程可<a href="acceptance-results/windows-move-multi-project.json">分別暫停和封存</a>。切換前請先儲存編輯的交接稿。<a href="acceptance-results/windows-move-boundaries.json">隔離測試</a>使用合成目錄，無法辨識在同一設定目錄內切換的帳號。</p>
+      </div>
+    </section>
+    <aside>
+      <h2>第一次使用前</h2>
+      <ul>
+        <li><b>選一種版本。</b> 普通使用者用安裝版即可。舊的便攜資料夾可能包含私人歷史，請完整保留。</li>
+        <li><b>先確認檔案已收錄。</b> 以每份不超過 4 MiB 的原始碼和文字為主。影片、大檔及跳過項請另外備份。尚未存檔的內容無法復原。</li>
+        <li><b>分享前核對內容。</b> 記錄庫未額外加密。<a href="acceptance-results/windows-move-privacy.json">過濾驗收</a>只涵蓋已知樣本。啟動代理可能會送出程式碼並使用服務商額度。</li>
+        <li><b>仍屬未簽章預覽。</b> 尚未驗證一般使用者第一次安裝、兩部實體電腦搬遷、真實斷電與 Windows 整機重開。</li>
+      </ul>
+    </aside>
+  </div>
+  <details>
+    <summary>哪些協作結果來自真實代理？</summary>
+    <p>本版的<a href="acceptance-results/windows-move-queue.json">佇列演練</a>使用合成程序，驗證並行、中斷、接續和整合。真實的 <a href="acceptance-results/windows-audit-mixed.json">Codex 和 Antigravity CLI 協作</a>屬於 0.1.0。該版另一輪<a href="acceptance-results/windows-audit-mixed-interruption.json">中斷後接手</a>未通過審查，沒有合併。新版真實模型仍待驗證。</p>
+  </details>
+  <details>
+    <summary>如何區分通過、失敗和模擬結果？</summary>
+    <p>先前的候選版在<a href="acceptance-results/windows-move-superseded-stress.json">第 6 輪</a>中斷後檢查失敗。<a href="acceptance-results/windows-move-withdrawn-reproduction.json">再測</a>發現殘留的暫存檔。新版本通過<a href="acceptance-results/windows-move-publications.json">87 項恢復與衝突檢查</a>。另在復原時強制結束測試程序，<a href="acceptance-results/windows-move-interruption-source.json">原始碼版 100 次</a>及<a href="acceptance-results/windows-move-packaged-crashes.json">隨包服務 60 次</a>重開後均為完整的操作前或操作後狀態。測試使用一次性工程，未模擬硬碟損壞。</p>
+    <p>另一個候選版在復原刪除後<a href="acceptance-results/windows-move-extra-capture.json">多記一個空版本</a>。修正後，同樣的三個情境都沒有再出現。<a href="acceptance-results/windows-move-poll-recheck.json">180 輪檔案變更</a>也通過比對。保留未歸屬的同名前綴檔案。</p>
+    <p>請分開查看<a href="acceptance-results/windows-move-packed.json">打包服務</a>、<a href="acceptance-results/windows-move-stress.json">復原中斷測試</a>和<a href="acceptance-results/windows-move-renderer.json">使用模擬後端的介面測試</a>。部分案例重疊。<a href="acceptance-results/windows-move-issues.json">故障與複測紀錄</a>保留先前失敗的環境和修正後的驗收結果。</p>
+  </details>
+  <footer><span>可離線閱讀，所有紀錄均為本地檔案。</span><a href="start.html">打開圖解入門 →</a></footer>
+</article>
+<article lang="en">
+  <div class="lead">
+    <div class="story">
+      <p class="eyebrow">Local Windows x64 preview <a href="acceptance-results/windows-move-package.json">0.1.4 checksums</a></p>
+      <h1>Bring back one file.<br>Keep your other edits.</h1>
+      <p>We removed the café menu and changed the opening hours in a practice project. We selected only the menu on the timeline. The app made a backup and restored the menu. The new hours stayed intact. All four versions were there after reopening. <a href="acceptance-results/windows-move-first-use.json">First use</a></p>
+      <p class="method">Three main actions took 6.981 seconds from the welcome screen to the first save. Automation used the real app and supplied two paths. This excludes installation and human selection time. <a href="acceptance-results/windows-move-window-review.json">Method</a></p>
+    </div>
+    <dl class="facts">
+      <div>
+        <dt><strong>2 projects</strong> with separate histories</dt>
+        <dd>Two portable copies launched four times in total. Cancelling import changed nothing. Confirming added one unverified note. <a href="acceptance-results/windows-move-transfer.json">Transfer</a> · <a href="acceptance-results/windows-move-transfer-review.json">Checks</a> · <a href="acceptance-results/windows-move-two-guests.json">Separate trial with the same project name in two sandboxes</a></dd>
+      </div>
+      <div>
+        <dt><strong>2 runs</strong> on clean systems</dt>
+        <dd>Each passed <a href="acceptance-results/windows-move-paired.json">443 tests</a> with zero skips. History survived uninstall and reinstall under a disposable sandbox system account.</dd>
+      </div>
+    </dl>
+  </div>
+  <div class="body">
+    <section>
+      <h2>What could we recover?</h2>
+      <div class="case">
+        <h3>After a crash or folder move</h3>
+        <p>The test stopped the app after the third save. It <a href="acceptance-results/windows-move-restart.json">saved a fourth version on relaunch</a>. After a <a href="acceptance-results/windows-move-timeline.json">folder move</a>, saved history still supported a brief and a new file copy. The <a href="acceptance-results/windows-move-upgrade.json">upgrade</a> used a synthetic older library.</p>
+      </div>
+      <div class="case">
+        <h3>Storage per save</h3>
+        <p>Twelve repeat saves of 48 text files added 16 KiB of metadata and no content blocks. We edited one file 24 times, reverted it and verified <a href="acceptance-results/windows-move-storage.json">38 versions</a>. Metadata, new data, workspaces and exported copies still take space. In <a href="acceptance-results/windows-move-staging.json">5 separate installation trials</a>, all 10 temporary package copies were released after guest shutdown.</p>
+      </div>
+      <div class="case">
+        <h3>An hour of edits</h3>
+        <p>We verified <a href="acceptance-results/windows-move-soak.json">221 automatic saves</a> in a 5,001-file fixture. The longest wait was 3.598 seconds. <a href="acceptance-results/windows-move-soak-review.json">Resource samples</a> cover the recording service only. <a href="acceptance-results/windows-move-runtime.json">The test used this release’s portable archive.</a></p>
+      </div>
+      <div class="case">
+        <h3>Switching projects and accounts</h3>
+        <p>Projects can be <a href="acceptance-results/windows-move-multi-project.json">paused and archived separately</a>. Save edited drafts before switching. The <a href="acceptance-results/windows-move-boundaries.json">isolation checks</a> used synthetic folders. Switching accounts inside one configuration directory can go undetected.</p>
+      </div>
+    </section>
+    <aside>
+      <h2>Before you start</h2>
+      <ul>
+        <li><b>Choose one edition.</b> Setup is enough for everyday use. Keep existing portable folders intact. They may contain private history.</li>
+        <li><b>Check coverage.</b> Protection focuses on source and text up to 4 MiB per file. Back up media, larger files and skipped items separately. Unsaved edits are outside coverage.</li>
+        <li><b>Review before sharing.</b> The library has no additional encryption. <a href="acceptance-results/windows-move-privacy.json">Privacy tests</a> cover known examples. Launching an agent may share code and use account quota.</li>
+        <li><b>Unsigned preview.</b> First-time human installation, migration between physical computers, power loss and rebooting Windows remain unverified.</li>
+      </ul>
+    </aside>
+  </div>
+  <details>
+    <summary>Which results involved live agents?</summary>
+    <p>The current <a href="acceptance-results/windows-move-queue.json">queue drill</a> used synthetic processes for parallel work, interruption, retry and integration. Live <a href="acceptance-results/windows-audit-mixed.json">Codex and Antigravity CLI collaboration</a> ran on 0.1.0. In a separate <a href="acceptance-results/windows-audit-mixed-interruption.json">interruption trial</a>, review was incomplete and no merge occurred. Live-provider verification on this build is pending.</p>
+  </details>
+  <details>
+    <summary>How should I read the evidence?</summary>
+    <p>A previous candidate failed at <a href="acceptance-results/windows-move-superseded-stress.json">interruption 6</a>. A <a href="acceptance-results/windows-move-withdrawn-reproduction.json">repeat</a> found a leftover temporary file. The replacement passed <a href="acceptance-results/windows-move-publications.json">87 recovery and conflict checks</a>. After each forced stop, the disposable project matched its full before or after state in <a href="acceptance-results/windows-move-interruption-source.json">100 source trials</a> and <a href="acceptance-results/windows-move-packaged-crashes.json">60 packaged trials</a>. Disk failure was outside the test.</p>
+    <p>A later candidate recorded <a href="acceptance-results/windows-move-extra-capture.json">an extra checkpoint</a> after a restore removed a file. After the fix, all three reproductions stayed quiet and <a href="acceptance-results/windows-move-poll-recheck.json">180 rounds of edits</a> matched the independent reference. Unrelated files with similar names were preserved.</p>
+    <p>The <a href="acceptance-results/windows-move-packed.json">packaged service</a>, <a href="acceptance-results/windows-move-stress.json">interrupted restore</a> and <a href="acceptance-results/windows-move-renderer.json">mock-backed UI</a> exercises cover some of the same cases. See the <a href="acceptance-results/windows-move-issues.json">incident and retest log</a> for earlier failures and subsequent checks.</p>
+  </details>
+  <footer><span>Available offline with links to local records.</span><a href="start.html">Quick start →</a></footer>
+</article>
+</main>
+</body>
+</html>

@@ -4,6 +4,8 @@
 
 The Windows app bundles an Electron desktop shell, a React and TypeScript renderer and a Python service. Version history, event capture, diffs, restore and packet generation run locally. Invoking a coding agent can use its provider's network and account quota.
 
+**Platform boundary for the 0.1.4 candidate.** The macOS and Linux desktop previews offer offline functionality only. Users can protect and recover local files and prepare or export a brief. Electron blocks agent launches, live handoff, native session resume, history reauthorization, collaboration integration and changes to provider permissions. It exposes providers as unavailable without rewriting stored grants. Pause and stop remain available for existing work. This describes the source design. [Acceptance results](acceptance.md) apply to the versions and platforms they identify.
+
 ## Process boundaries
 
 ```text
@@ -25,7 +27,7 @@ React views and ui/src/api.ts
 
 With the tray enabled, closing the window hides it. Opening the app again brings the existing instance forward. The two main processes compare a digest of the allowed launch environment. If it differs or cannot be compared, the running instance warns that it still uses the original environment. To load changed proxy or profile settings, quit from the tray and relaunch. A second launch never replaces an active service's environment.
 
-## Private IPC for app release 0.1.3
+## Private IPC for the 0.1.4 candidate
 
 The desktop and service ship together. **`state.version` is the application release.** The internal IPC has no independent version negotiation or external compatibility guarantee. Each SQLite schema currently uses `user_version = 1`. The portable [continuity protocol 1.0](protocol.md) has its own explicit format and version.
 
@@ -45,7 +47,7 @@ A reply contains `id` and either `result` or `error` with `code` and a localized
 | In-place restore | `diff`, `preview`, `restore` | Match the live folder, previous comparison, selected paths and expected current hashes. |
 | Conversation | `choose_session`, `link_session`, `unlink_session`, `resume_session` | Check provider metadata and recheck eligibility before native resume. |
 | Transfer | `packet`, `choose_packet`, `import_packet`, `save_packet`, `copy` | Main calls `inspect_file` or `validate_export` where appropriate. Confirmed import records a note. |
-| Team | `start`, `handoff`, `runs`, `control`, `proposals`, `proposal_preview`, `integrate` | Authorize profiles and check the review, preview and live files before applying changes. |
+| Team | `start`, `handoff`, `runs`, `control`, `run_history_review`, `run_history_approve`, `proposals`, `proposal_preview`, `integrate` | Confirm the environments, file scope, optional history, current task identity and reviewed proposal. |
 
 The full surface is in [api.ts](../ui/src/api.ts), [main.cjs](../desktop/main.cjs) and [service.py](../blackbox/service.py). `shutdown` belongs to the shell. A `confirmed: true` parameter records UI intent. It cannot authenticate an arbitrary caller with access to the user's processes.
 
@@ -64,6 +66,10 @@ The installed edition uses Electron's user data location. The [standalone ZIP](i
 
 A project binds a canonical folder, provider and profile location. The service checks directory identity before accessing the root and registered profiles. Two profiles pointed at the same checkout still observe the same source files. Changing the signed-in user inside a shared profile cannot be detected reliably. Local storage contains readable source and metadata. Protect the Windows user and disk accordingly.
 
+**Which history belongs here?** A project registration has its own ID even when multiple accounts use the same checkout. The live vault checks the original folder and the registration ID before any journal recovery. The last indexed snapshot must still exist with matching metadata. It may precede a newer commit after an interrupted index update. A checkpoint belonging to another registration of that checkout disqualifies the history. A missing indexed vault cannot become a new empty history. A previously unlabelled vault requires a matching checkpoint or a genuinely empty store with no pending recovery.
+
+Queues check both the root path and registration ID. A legacy queue without that ID must first match every run's baseline to the selected vault. A missing registered database, zero-length queue or leftover work without its database blocks opening. If a library moves, existing attempts must match the original OS user, checkout, history and queue directories, queue file and attempt directories. The scheduler also verifies selected profiles. It never follows a stale absolute path to pick a replacement. Older attempts without identity evidence require their original location.
+
 Windows directory notifications trigger a scan after a quiet interval or sustained edits. A periodic sweep covers missed notifications. Polling takes over when notifications are unavailable. The [vault](vault.md) applies path, file type, size, secret and exclusion checks. Git evidence is optional. An unchanged automatic scan can advance the last check time without creating a version. A manual save forces a checkpoint. The registry updates **Last saved** from the latest committed snapshot. Check the file count and skipped items as well. An empty version has no recoverable files.
 
 ## Recovery with and without the original folder
@@ -76,7 +82,15 @@ The renderer checks the saved-only extension, empty runs, recipient and JSON aga
 
 **Save a separate copy.** Main picks a local parent folder. The service checks space and verifies the selected snapshot's complete manifest and content. The preview shows the proposed destination, counts, size, skipped items and a sample of paths. A short-lived, single-use confirmation binds the project, version, manifest and destination. Saving rechecks them, writes the covered files and directories to a fresh staging folder, then verifies the tree before publishing it under a new name. It cannot overwrite a project or redirect into a registered profile or the library. A leftover `.incomplete` folder may contain partial data. The new copy needs its own registration for protection.
 
-**Restore in place.** The UI shows the impact of the entire selection, including files hidden by a filter. Restore requires a fresh comparison and explicit confirmation. Integration also checks the proposed hashes. The vault commits a backup and undo record before writing. Success commits a new snapshot and clears the journal. Other applications can see intermediate file states. On interrupted writes the live vault undoes recognized replacements and preserves later user edits. Unresolved recovery blocks further writes to that vault.
+**Restore in place.** The UI includes every selected file in its confirmation, even when filters hide some rows. A paused, unarchived project still permits an explicitly confirmed historical restore. A proposal comparison captures a current snapshot, so both comparison and integration require active protection.
+
+**Interrupted writes.** The vault commits a backup and undo journal before changing files. Each operation records its parent, temporary file identity and confirmed publication state as available. Recovery checks those records and the actual bytes before undoing a published change. A matching digest alone cannot authorize deletion of a replacement file. The vault leaves another writer's winning file alone and removes only identifiable empty directories it created. A legacy journal without publication evidence can clear only when targets retain their original content and staging files are absent. Uncertain recovery blocks further vault writes. Success stores a fresh snapshot and clears the journal. Other applications can observe intermediate changes.
+
+**Windows recovery protocol 3.** The writer creates a disposable sibling on the project volume. It records the file identity in SQLite before asking Windows to keep the name. It closes the handle, reopens the name and verifies both the proof and the bytes before publication. A refused or ineffective disposition operation prevents publication. Cross-name comparisons keep the volume, file ID, birth and write times, length and read-only bits. The execute bits synthesized from a Windows file extension are excluded. Recovery of an interrupted rename requires the full reserved proof, unchanged parent, missing staging name and matching contents. An explicit publication-receipt error stays pending.
+
+An approved deletion reserves the original file under a unique sibling name until every change has been verified. Snapshot commit and transition to cleanup share one SQLite transaction. Before that commit, rollback can move the same original back without overwriting a new arrival. After commit, retries only retire the recorded siblings. Each removal verifies the bytes and identity through the same exclusively opened handle used for disposal. A busy file delays further saves, while the scheduler still records the approved changes. A deferred reconciliation examines fresh bytes without launching a worker or replaying the merge. [Reproduction and limits](vm-acceptance.md#publication-drill).
+
+The final Windows scan excludes only the exact originals held by this transaction. It checks the journal, parent, temporary name, identity and contents. Other similar names remain ordinary exclusions. After commit, retirement rechecks each target against the current policy, tolerating unrelated changes but refusing excluded targets. Rollback still requires the original policy.
 
 ## Provider permissions and routing
 
@@ -89,16 +103,19 @@ The optional [Antigravity routing policy](../blackbox/connections.py) comes from
 ## Collaboration and recovery
 
 1. Starting a run authorizes the selected environments to use the brief and covered files. A handoff requires approval of the recipient and draft. An optional Codex partner also receives the brief and copies for tests and review. Each run allows one environment per provider. A launch or continuation checks project activity, folder identity, provider permissions and the selected profiles.
-2. The [scheduler](scheduler.md) saves a baseline. Local rules assign implementation and tests to separate copies with two worker slots per scope by default. After both finish, a separate process reviews the combined changes. It prefers Codex when selected. A single authorized provider can supply all three processes.
-3. The process runner manages owned Windows worker trees with Job Objects. It bounds time and output, extracts activity and filters evidence. Working copies prevent ordinary edit collisions but cannot contain hostile code. Only run trusted projects.
-4. Conflicts, reviewer edits, missing approval or insufficient test evidence block integration. The reviewer must cover all changed paths. The scheduler checks the test command, exit status and evidence of executed tests. Approval covers the full combination. Retest a partially integrated selection.
+2. The [scheduler](scheduler.md) saves a baseline. The default `team` plan and explicit handoffs use separate implementation and test copies. Ordinary starts can instead choose `tests`, `implementation` or `docs`. One writer, initially the first selected environment, can submit only tests, non-test files or non-test documentation respectively. Documentation permits `.md`, `.markdown`, `.mdx`, `.rst`, `.adoc` and `.txt` with common build and dependency manifests excluded. All workers can still read the protected copy. Retry, reassignment and manual submission retain the original file limits. Legacy runs without `plan.scope` keep the team workflow.
+3. Windows starts workers suspended and assigns them to a Job Object before execution. After the writers finish, a separate read-only reviewer gets an assembled copy. Codex is preferred when selected, otherwise the first environment supplies review. Roles may share an account. Working copies limit ordinary collisions. Run only trusted projects.
+4. Review requires explicit approval, all proposed paths, an unchanged review copy and successful direct test events with numeric exit codes. Changed tests require matching evidence. Implementation and documentation runs bind the review to the existing protected suite. Supported formats include verbose Python unittest or pytest and one named file per built-in Node test command. Missing or unsupported proof leaves integration disabled.
+5. Preview, confirmation and the backup transaction check the full protected file manifest, including dependencies outside the proposal. Only previously integrated changes from the same run replace baseline entries. A mismatch blocks integration and preserves the proposal. The selected current and proposed hashes must also match. A partial merge locks authorship. Test the subset separately because approval covers the whole candidate.
+
+**POSIX supervision in the source.** A separate Linux or macOS helper watches a control pipe independent of prompt input. On controller loss or worker exit it signals its own worker group while the leader still identifies that group, then waits for the child. Linux also requests orphan reaping. This relies on the helper surviving and descendants remaining in the group. The desktop preview keeps managed execution disabled.
 
 History, events and team runs are paged. Run pages follow creation order and report where to find active work. The controller checks the full queue when guarding against competing work, disabling providers or removing a profile. An older busy run can still block a new start. Corrupt queue entries are shown as blocked and excluded from dispatch.
 
 | Failure | Recovery boundary |
 | --- | --- |
-| Missing session or provider | Saved files can still be recovered locally. A brief supplies context when the original root is available. |
-| Offline or interrupted worker | At most one automatic retry per cycle. Only a connectivity failure can automatically transfer work to another provider already authorized for the run. Quota and access errors stop that task. Unrelated work can finish. |
+| Missing session or provider | Local recovery and a saved brief can use verified history even when the original checkout is unavailable. |
+| Offline or interrupted worker | One automatic retry per cycle. Only connection errors can transfer work to another approved provider. Handoffs, guarded Antigravity jobs, restricted-scope reviewers and partially integrated runs keep their assignment. Quota and access errors stop that task. Independent work can finish. |
 | Queue save pending | A worker can exit before its result is committed. The scheduler flags the pending save and retries storage during polling without launching another process. An interruption can lose an in-memory result. Reopening uses the last committed state and retains the working folder. |
 | App or service interruption | On reopen the registry reports an unclean exit. Active project observation resumes separately from the queue. Interrupted work waits for explicit continuation. Pending integrations are checked against file content without replaying writes. |
 | Service disconnect | Main waits for the failed service to close before attempting a bounded restart. A second failure within a minute suppresses another automatic restart. Explicit quit stops managed work and waits for the service to finish pending writes. |

@@ -1,5 +1,26 @@
 # Windows recording performance
 
+## 0.1.4 · Windows recorder, disk use and save intervals
+
+[One-hour run](acceptance-results/windows-move-soak.json) · [Independent checks](acceptance-results/windows-move-soak-review.json) · [Runtime comparison](acceptance-results/windows-move-runtime.json)
+
+The service came from the exact portable ZIP in this release. The lab verified its SHA-256 and recorded a manifest of all 66 runtime files. Only the recording process was measured. UI and tray checks are separate. A disconnected Windows Sandbox with 2,304 MiB of guest memory used a synthetic 5,001-file project. Polling and scheduling time contribute to observed delays.
+
+| Observation | Result |
+| --- | ---: |
+| Requested / observed seconds | 3,600 / 3,602.211 |
+| Verified saves / process samples | 221 / 1,509 |
+| Slowest observed save in seconds | 3.598 |
+| CPU seconds / share of one logical core | 302.422 / 8.395% |
+| Peak sampled process working set | 37.82 MiB |
+| Final measured data on disk | 5,224,792 bytes |
+
+[Storage fixture](acceptance-results/windows-move-storage.json) used 48 text files. Twelve explicit saves of unchanged files held the block count at 48. Library size went from 512,000 to 528,384 bytes. After 24 distinct one-file edits and a return to the original, all 38 versions and 72 blocks were checked. Final size was 741,376 bytes. This is one fixture. File history, separate projects, dependencies, task workspaces, recovery copies and build folders can all consume space.
+
+[Repeated time stamps](acceptance-results/windows-move-rapid.json) and [spaced writes](acceptance-results/windows-move-spaced.json) covered 60 and 5 writes respectively. Each test read back the expected bytes. Autosave groups changes. It cannot preserve data overwritten between scans. Save explicitly before a risky operation.
+
+**中文说明**　5,001 个测试文件在一小时内核对 221 次保存，最慢一次 3.598 秒。最高采样工作集 37.82 MiB，平均占一个逻辑核心的 8.395%。计时使用本次交付的便携包，已核对其摘要及服务文件。另有 48 个文本文件连续手动保存 12 次，内容块没有增加，记录库增加 16 KiB。协作和恢复副本不计入这项测量。运行环境未涉及账号、远程服务、整机重启或断电。
+
 ## 0.1.3 · Packaged service under continuous edits
 
 [Raw observations](acceptance-results/windows-archive-soak.json) · [Independent checks](acceptance-results/windows-archive-soak-review.json)

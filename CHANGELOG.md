@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.4 · Windows x64 local preview · 2026-12-27
+
+- Keep the selected project when a refresh fails. Show uncertain status and partial session capture separately from file history. Drop stale tray counts after hiding a window.
+- Review the original folder, source profile and saved version before restoring. Show unique short labels when two visible versions have the same displayed time and reason. Preserve changes outside a selected restore.
+- Keep each Windows deletion recoverable until the entire batch commits. Verify the exact temporary file before cleanup. Refuse read-only changes and keep committed merges recorded if cleanup is blocked.
+- Keep in-progress deletions out of the committed snapshot’s exclusion statistics. Validate the exact original before omitting it. Retry cleanup after an unrelated policy edit only if the target still passes current checks.
+- Check project, library and queue ownership before writing. Reject task integration if the reviewed files have changed. Keep unresolved results for review.
+- Exercise a reviewed summary transfer between two clean Windows guests, using distinct projects with the same name. The destination receives one unverified note and keeps its own history.
+- Check available space before installer trials. Release only two verified package duplicates from a successful trial after confirming guest disposal. Retain original packages and private evidence.
+- Add an offline Linux x64 preview, native smoke tests and synthetic worker supervision checks. Mac builds and live provider use on this version remain unverified. See [release notes](docs/release-notes-0.1.4.md) and [measurements](docs/performance.md).
+
 ## 0.1.3 · Windows x64 local preview · 2026-12-27
 
 - Recover a local text or JSON brief after the original folder moves or is replaced. The brief labels current files and team progress as unknown. Starting an agent still requires a verified working folder.

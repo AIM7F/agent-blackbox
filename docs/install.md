@@ -2,12 +2,14 @@
 
 [简体中文](install.zh-CN.md) · [First project and recovery](guide.md) · [Move to another computer](move.md#english)
 
-This guide covers **Windows x64**. Both editions include Python and work without a specific drive letter or the developer’s project folder. Offline protection needs no coding agent, sign-in or paid API. Other operating systems remain unverified.
+This guide covers **Windows x64**. Both editions include Python and work without a specific drive letter or the developer’s project folder. Offline protection needs no coding agent, sign-in or paid API. Linux currently offers experimental offline functionality. Other platforms and architectures are outside supported coverage.
 
 | Choose | Best when | Where records live |
 | --- | --- | --- |
 | **Setup** | You want Start menu access and optional launch at sign-in. | In the current Windows user's app data. |
 | **Standalone ZIP** | You want to choose a private local NTFS folder and skip installation. | In `UserData` next to the extracted `App` folder. |
+
+**Pick one edition.** Setup users can skip the portable ZIP. For the portable edition, extract once, then open the same app each time. Each extraction can create a separate program and history. Keep any previously used portable directory intact. See the [release notes](release-notes-0.1.4.md#english-summary).
 
 Only use a build from a trusted source. Check any supplied checksum against the release information. If Windows cannot verify the publisher or the file looks unfamiliar, stop and verify its origin. Leave Windows security protections enabled.
 

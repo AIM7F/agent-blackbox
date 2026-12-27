@@ -1,5 +1,19 @@
 # Agent Blackbox 原始目標驗收對照
 
+## 0.1.4 本機預覽 · 2026-12-27
+
+[圖解入門](start.html) · [本版交付](release-notes-0.1.4.md) · [離線驗收頁](verification-0.1.4.html) · [詳細結果](acceptance-results.md)
+
+| 原始要求 | 觀察到的結果 | 仍須驗證 |
+| --- | --- | --- |
+| 新手三步開始 | [中文視窗](acceptance-results/windows-move-first-use.json)三個主要操作，首版 6.981 秒。直接瀏覽兩個檔案，復原誤刪的菜單後保留新營業時間。 | 程式代選路徑，未計入下載、安裝、閱讀和真人操作。五分鐘目標仍需真人試用。 |
+| 1、2、5、6　真實代理與中斷後接手 | [本版佇列](acceptance-results/windows-move-queue.json)在獨立工作目錄中測試並行、中斷、接手和整合，工作者均為合成程序。[舊版真實合作](acceptance-results/windows-audit-mixed.json)及[舊版中斷失敗](acceptance-results/windows-audit-mixed-interruption.json)分別保留。 | 仍須本版兩個真實代理完成同一項開發、故障後接手、獨立審查、整合和實測。尚未完成這項硬性驗收。 |
+| 3、4、7　中斷、備份與復原 | [應用中斷](acceptance-results/windows-move-restart-review.json)後讀回歷史並存第四版。[100 次原始碼中斷](acceptance-results/windows-move-interruption-source.json)、[60 次隨包服務中斷](acceptance-results/windows-move-packaged-crashes.json)、[87 項定點及衝突檢查](acceptance-results/windows-move-publications.json)、[另 12 次復原中斷](acceptance-results/windows-move-stress.json)及[舊庫升級](acceptance-results/windows-move-upgrade.json)各有記錄。 | 未對實體主機斷電或重開，登入自動啟動尚待實機驗證。 |
+| 8、9　多工程、隔離、斷網 | [兩個離線沙箱](acceptance-results/windows-move-two-guests.json)各有同名專案和獨立記錄，確認匯入後接收端只新增一則待核對的備註。另有[合成帳號邊界](acceptance-results/windows-move-boundaries.json)。 | 非真實多帳號或兩部實體電腦。同一設定資料夾中切換帳號無法自動辨識。 |
+| 10　長時間記錄與空間 | 5,001 個檔案連續一小時核對 221 次保存。[重複儲存](acceptance-results/windows-move-storage.json)十二次未增加檔案內容區塊。 | [資源量測](performance.md)只涵蓋記錄服務，不代表所有工程、整體桌面或連續多日使用。 |
+| 11、12　操作與敏感資料 | [實際時間線](acceptance-results/windows-move-timeline.json)、[模擬後端介面](acceptance-results/windows-move-renderer.json)及[合成敏感資料](acceptance-results/windows-move-privacy.json)分別驗證。 | 仍需一般帳戶、實際代理權限、全按鈕及無障礙檢查。記錄庫未獨立加密，分享前需自行檢查。 |
+| 其他電腦與發布 | Windows x64 [兩次獨立安裝](acceptance-results/windows-move-paired.json)各 443 項零跳過。[Linux x64](acceptance-results/linux-move-guest.json)僅測離線視窗和服務。 | 私人預覽未簽章。尚無 macOS 實包，未驗其他 CPU、所有系統版本及企業管理環境。公開前須確認倉庫名稱、授權條款和範圍。 |
+
 ## Windows 0.1.3 本機預覽 · 2026-12-27
 
 [安裝包和便攜版校驗值](acceptance-results/windows-archive-package.json) · [本次變更](release-notes-0.1.3.md) · [圖解入門](start.html)

@@ -4,6 +4,77 @@
 
 Use a disposable Windows 11 x64 guest with its own system disk. This procedure records no results by itself. Keep the host network, proxy, firewall, routes, DNS, virtual switches, login settings and installed apps unchanged. If a suitable VM is unavailable, record the machine-level checks as unverified.
 
+## 0.1.4 现版候选的两轮独立验收
+
+**先核对版本。** 取自 `9853c83` 的候选源码和测试输入应与[本版打包记录](acceptance-results/windows-move-package.json)对应。使用已绑定本轮摘要的[配对核验器](../acceptance/verify_move_pair.py)，保留记录原始 UTF-8、LF 字节。安装包和便携包的 SHA-256 分别以 `750d1dfd`、`9179e3ef` 开头，须核对完整摘要。旧候选同样标为 0.1.4，[已替换的打包记录](acceptance-results/windows-move-superseded-package.json)和以前的失败记录均保留，不能混用。复核其他版本时使用各自的源码、工具和原始证据。
+
+同一沙箱内两份便携版的演练保留了提交 `1087fe1` 中的单沙箱驱动 `acceptance/relocated_desktop.cjs`。另一次双沙箱演练使用本版驱动，分别运行发送端与接收端。两个驱动的适用范围不同，核对时使用各自的摘要。第二轮候选包及原始核验器可在本地 Git 提交 `e6d6cef` 复查。
+
+**只读复核已有记录**时，替换为实际路径，仅执行下方最后一条命令。每轮的 `report.json` 必须配上**该轮原始** `input/unit.zip`，按时间先后提交两组。不要重新压缩或跨轮复制。公开摘要缺少核对所需的原始输入。
+
+**重新取证**只在已获准的 Windows Sandbox 测试环境中进行。实验机上的[控制器](../acceptance/windows_sandbox.py)负责准备输入和收取记录，安装、单测、中断、卸载和重装全部发生在新沙箱内。仅禁用本轮沙箱网络，保持宿主机网络、代理、账户和安全策略不变。单测需要干净的对应版本 Git 索引、[固定的离线 Git 测试工具](guest-unit-tests.md)和 `release` 下的原始安装包、便携 ZIP 与 `win-unpacked`。没有这些输入时保留未验证状态。
+
+每次只开一个沙箱，为它申请 4096 MB 内存。系统盘可用空间不足 4 GiB 时控制器拒绝启动，达到阈值也不能保证空间足够。每轮工作目录中仅两份包就约占 287 MiB，还需为测试归档、输出和沙箱临时磁盘留余量。使用私有本地磁盘上两个尚不存在的目录，第一轮成功并确认沙箱已销毁后再复查余量。空间紧张时暂停，保留历史和原始证据。
+
+~~~powershell
+python -I -B acceptance/windows_sandbox.py --offline-sandbox --session-zero --memory-mb 4096 --unit --unit-git --timeout 900 --work C:\ABX-Lab\move-A
+if ($LASTEXITCODE -ne 0) { throw 'First run incomplete. Keep its original evidence.' }
+# Confirm disposal and check free space again before continuing.
+python -I -B acceptance/windows_sandbox.py --offline-sandbox --session-zero --memory-mb 4096 --unit --unit-git --timeout 900 --work C:\ABX-Lab\move-B
+if ($LASTEXITCODE -ne 0) { throw 'Second run incomplete. Keep its original evidence.' }
+python -I -B acceptance/verify_move_pair.py --package-report docs/acceptance-results/windows-move-package.json --run C:\ABX-Lab\move-A\report.json C:\ABX-Lab\move-A\input\unit.zip --run C:\ABX-Lab\move-B\report.json C:\ABX-Lab\move-B\input\unit.zip
+~~~
+
+每轮须完成 14 项核心检查、26 个 Windows 模块共 443 项测试且零跳过。两轮必须时段不重叠、标记及历史绑定各自独立、归档的 61 项内容一致，安装与重装文件均须匹配指定包。此项仅覆盖访客 LocalSystem 的 Session 0，普通用户窗口、整机重启、真实代理和 POSIX 测试另行验收。原始报告、一次性标记、输入输出目录和含 Git 二进制的 ZIP 只在本地受控保存。公开材料限人工检查过的脱敏摘要。
+
+## Publication drill
+
+**恢复中断演练仅在隔离的 Windows 测试系统内进行。** 以下命令使用临时合成工程。测试驱动只终止自己启动、已通过一次性握手的测试进程。不要指向日常工作目录。使用 Python 3.13 及全新的证据目录。原始失败见[第六轮](acceptance-results/windows-move-superseded-stress.json)，补充诊断在[复现记录](acceptance-results/windows-move-withdrawn-reproduction.json)中。
+
+Inside the offline disposable guest, start at the root of the reviewed source checkout. The conflict suite needs the historical service in a new sibling folder called `legacy`. Use a checkout with the project history, or clone the supplied Git bundle first. The other suites do not require that fixture. The testing credentials and original project are synthetic. `--guest` signals intent, it does not create a VM.
+
+~~~powershell
+$before = '9a98120612e7e979b3671090b84dac46aefb4f8e'
+$legacy = Join-Path (Split-Path -Parent (Get-Location).Path) 'legacy'
+if (Test-Path -LiteralPath $legacy) { throw 'Choose a fresh guest directory' }
+$lab = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString('N')))
+$zip = Join-Path $lab.FullName 'previous.zip'
+git archive --format=zip --output=$zip $before blackbox acceptance/test_crash_publication.py
+if ($LASTEXITCODE) { throw 'Historical tree unavailable' }
+Expand-Archive -LiteralPath $zip -DestinationPath $legacy
+foreach ($suite in 'crash_publication','crash_undo','publication_retirement','nt_staging','cleanup_accounting','retirement_rules') {
+    python -I -S -B "acceptance/test_$suite.py" --guest
+    if ($LASTEXITCODE) { throw "Failed $suite" }
+}
+python -I -S -B acceptance/test_publication_conflicts.py --guest --legacy
+if ($LASTEXITCODE) { throw 'Conflict or legacy check failed' }
+python -B -m unittest -v tests.test_vault_stress
+if ($LASTEXITCODE) { throw 'Unchanged post-restore capture failed' }
+$priorRounds = $env:BLACKBOX_TEST_VAULT_ROUNDS
+try {
+    $env:BLACKBOX_TEST_VAULT_ROUNDS = '180'
+    python -B -m unittest -v tests.test_vault_stress
+    if ($LASTEXITCODE) { throw 'Extended version comparison failed' }
+} finally {
+    $env:BLACKBOX_TEST_VAULT_ROUNDS = $priorRounds
+}
+python -B acceptance/run.py --scratch $lab.FullName --stress-cycles 100 --report (Join-Path $lab.FullName 'source.json')
+if ($LASTEXITCODE) { throw 'Source interruption failed' }
+~~~
+
+For the packaged drill, set `$runtime` to the verified portable folder's `App\resources\runtime\python.exe` in the same guest. Use a new report path.
+
+~~~powershell
+python -B acceptance/run.py --packaged-python $runtime --scratch $lab.FullName --stress-cycles 60 --report (Join-Path $lab.FullName 'packaged.json')
+if ($LASTEXITCODE) { throw 'Packaged interruption failed' }
+~~~
+
+核对[定点测试](acceptance-results/windows-move-publications.json)的 8 个首次中断点、10 个回滚再中断点、8 个暂存与提交边界、17 个冲突及旧版场景、40 个 Windows 属性与写入能力场景，以及 4 个队列记账与清理场景。部分检查注入文件系统错误或合成队列事件。另核对[源码](acceptance-results/windows-move-interruption-source.json)和[随包解释器](acceptance-results/windows-move-packaged-crashes.json)的实际轮次、服务摘要和目录完整性。不得把未运行、只跑到部分断点、清理失败或他人文件被覆盖记为通过。
+
+另核对[442/443 的失败记录](acceptance-results/windows-move-extra-capture.json)和[复测](acceptance-results/windows-move-poll-recheck.json)。恢复到不含某文件的旧版本后，重开并连续调用两次未强制的保存。若没有其他改动，应两次都没有新快照。分别检查根目录、带无关同前缀文件的目录和子目录。保留原始随机历史测试的默认轮数，再单独测 180 轮。另有 4 项已提交后的清理规则检查，单独计数。
+
+Each randomized request must reopen to exactly one complete version, including the absence of unexpected siblings. The seed controls requested delays, while OS scheduling determines the actual boundaries. Verify pending journals, safety backups and ownership independently with the targeted checks. These tests do not establish behavior under physical power loss, a hostile writer or unsupported file systems.
+
 ## 独立的权限与队列诊断
 
 已安装 Windows Sandbox 且已准备本项目发行文件的测试机，可以使用下列两次独立运行。每次指定从未使用过的工作目录。控制器只向新建的禁网访客提供程序和验收脚本。这两项都不需要真实 AI 账号。
@@ -149,6 +220,12 @@ Adding `--unit-git` to `--unit --session-zero` stages the reviewed local Git for
 
 Use `--session-zero` for an explicitly headless installation lifecycle and `--headless` to verify its saved report. The optional controller flag `--unit` adds indexed test fixtures. A headless receipt automatically includes unit verification when requested. The default verifier still requires both installed and portable UI evidence. Use `--service-only` exclusively to describe a partial result, never as a release gate.
 
+### Windows 0.1.4 paired review
+
+The one-guest transfer used the single-guest driver at commit `1087fe1`. The separate sender and receiver runs used the current two-role driver. Keep their hashes and evidence separate. The previous candidate and its matching verifiers are available in Git commit `e6d6cef`.
+
+The commands near the top use the `9853c83` candidate sources and the verifier bound to the [current package](acceptance-results/windows-move-package.json). To check existing evidence, use only the last command with each original report and its own original unit ZIP. For fresh evidence, use two sequential network-disabled Windows Sandboxes. Preserve host connectivity, proxies and accounts. Recheck space after disposal. Keep both raw runs private. A pair requires two independent zero-skip results with 443 Windows tests each. Session 0 does not verify interactive use.
+
 ## Repeat the 0.1.3 offline checks
 
 The [0.1.3 package record](acceptance-results/windows-archive-package.json) identifies the tested build. Its SHA-256 is `bcde25eff9e2a674edfa5a3cdfe9c372a7022f7d3e86c103d6f9437040b31452` for the exact UTF-8 file with LF line endings. Keep a trusted copy of the checkout and the original local packages. A fresh build can have different byte hashes. Pinned checks will refuse a different build.
@@ -187,3 +264,13 @@ python -I -B acceptance/upgrade_library.py --transition consent-to-summary --bef
 ```
 
 The standalone service runner supports `--stress-cycles 12` on source. Its interruption targets are its own child processes. The [interruption receipt](acceptance-results/windows-archive-stress.json) covers the files in that generated project. See the earlier guest instructions for the separate application-restart and synthetic queue drills. Real account logins and host-network changes are outside this procedure.
+
+### 安装验收控制器的磁盘保护 / Installer controller storage
+
+创建工作目录前，控制器要求系统卷留出 4 GiB，工作卷留出两个实际包的总大小再加 64 MiB。同卷时合并计算。这是启动前检查，无法阻止其他程序占用空间。完整通过、确认访客已停止并写回核对收据后，默认仅释放本轮 `input/setup.exe` 与 `input/portable.zip` 两份副本。用 `--keep-packages` 可保留它们。遇到异常或无法确认身份时请查看提示并保留现场。原包、旧目录、报告及 `input/unit.zip` 均保留。
+
+Before staging, allow 4 GiB on the system volume plus both actual package sizes and 64 MiB on the work volume. Add the requirements on a shared volume. After a full pass, confirmed disposal and receipt verification, only this run’s two verified package copies are eligible for removal. Use `--keep-packages` to retain them. Investigate any storage warning locally. Original releases, prior runs, reports and unit ZIPs remain private and untouched.
+
+连续运行 `acceptance/windows_sandbox.py` 时，每轮都要检查退出码。验收通过但清理受阻时，原始 `report.json` 保留通过结果，控制器返回 `3`。遇到任意非零退出码都应停下检查，避免在同一磁盘上继续堆积安装包。`--keep-packages` 表示明确保留，验收通过时返回 `0`。即使返回 `0`，仍需检查下一轮所需空间。历史版 `windows_portable.py` 用于 0.1.3，另行保留整套输入，不适合循环执行。
+
+Check the exit code after each `acceptance/windows_sandbox.py` run. When a guest passes but cleanup cannot be confirmed, the original verdict stays in `report.json` and the controller exits with code `3`. Stop a batch on any nonzero exit. With `--keep-packages`, successful retention is intentional and a passing run exits with `0`. Always check space before staging again. The historical 0.1.3 `windows_portable.py` driver keeps all its inputs. Avoid running it in a loop.

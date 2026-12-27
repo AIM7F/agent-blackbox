@@ -4,6 +4,29 @@
 
 **以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
 
+## 0.1.4 本地预览 · 9853c83
+
+[离线验收页](verification-0.1.4.html) · [版本说明](release-notes-0.1.4.md) · [原始目标核对](goal-review.zh-Hant.md) · [失败和复测](acceptance-results/windows-move-issues.json)
+
+应用构建与第一次验收使用 Git 树 `5bdef700825e34058b76b7e9bf9d6e8c127ddb44`。后续提交补齐了包核验器、收据、文档及工作流。下列 Windows 应用测试只在断开网络的 Windows Sandbox 来宾中执行。发布控制器只负责在宿主准备、核对和收取证据。禁网测试没有改变宿主代理。摘要不含个人工程或登录资料。
+
+| 需要验证的事 | 观察与证据 |
+| --- | --- |
+| 基础功能 | [打包记录](acceptance-results/windows-move-package.json)列出 151 个文件和 32 个 Python 源文件。[构建前检查](acceptance-results/windows-move-preflight.json)包括 44 项桌面测试、121 项工具检查及 333 项核心子集。[源码路径](acceptance-results/windows-move-source.json)29 项，[打包服务](acceptance-results/windows-move-packed.json)24 项。另测 31 次本地接口往返、恢复和重开。 |
+| 独立安装、卸载和重装 | [两轮新沙箱](acceptance-results/windows-move-paired.json)采用 LocalSystem、Session 0 和指定目录。两组输入归档分别校验，内容相同。每轮 14 项服务检查和 443 项单测全部通过，零跳过。[复核工具本身](acceptance-results/windows-move-tool-tests.json)另有 133 项检查。 |
+| 第一次保护与恢复 | [真实中文桌面窗口](acceptance-results/windows-move-first-use.json)三个主要操作，首版 6.981 秒。只恢复误删的菜单，保留修改过的营业时间。第一次导出摘要和再次打开也已核对。[独立复核](acceptance-results/windows-move-window-review.json)说明路径选择由驱动提供，未计入安装和真人理解时间。 |
+| 不同来源和同名工程 | [双工程](acceptance-results/windows-move-multi-project.json)验证暂停、归档和取消导入。[时间线](acceptance-results/windows-move-timeline.json)验证选择性恢复和原目录移走后的另存。[合成边界](acceptance-results/windows-move-boundaries.json)覆盖已知隔离样本。并未授权任何真实账号。 |
+| 在另一个环境接手 | [同一沙箱两份便携版](acceptance-results/windows-move-transfer-review.json)共启动四次。[两个独立沙箱](acceptance-results/windows-move-two-guests.json)只传入核对过的 998 字节合成摘要。两边用同名、不同 ID 的工程。导出端四个版本，接收端保留自己的一个版本，只新增一条未核实的备注。未迁移账号、文件或原生会话。 |
+| 还原时崩溃 | [撤回版本在第 6 次异常](acceptance-results/windows-move-superseded-stress.json)，[另一次复现](acceptance-results/windows-move-withdrawn-reproduction.json)留下一个临时文件。新版本通过[87 项独立检查](acceptance-results/windows-move-publications.json)，包含原件保留、回滚再中断、只读文件拒绝、旧版日志与合并记账。[源码 100 次](acceptance-results/windows-move-interruption-source.json)和[随包服务 60 次](acceptance-results/windows-move-packaged-crashes.json)随机中断后均为完整前态或后态。次数包括请求在提交前或提交后才到达的情况，精确的中断点另测。 |
+| 恢复后出现零改动记录 | [后续一次安装](acceptance-results/windows-move-extra-capture.json)只通过 442/443，三种情景复现多余快照。原测试未改。[复测](acceptance-results/windows-move-poll-recheck.json)包括三种原场景、180 轮增删改与核对，以及 4 项规则或文件身份变化。 |
+| 中断与升级 | [强制终止应用后重开](acceptance-results/windows-move-restart-review.json)读回旧历史并保存第四版。[12 次恢复中断](acceptance-results/windows-move-stress.json)、[0.1.3 到 0.1.4 合成库升级](acceptance-results/windows-move-upgrade.json)及[目录权限](acceptance-results/windows-move-acl.json)各自独立。没有重启物理主机。 |
+| 连续保存、磁盘与隐私 | [一小时测试](acceptance-results/windows-move-soak-review.json)核对 221 次保存，最慢 3.598 秒。[逐文件比对](acceptance-results/windows-move-runtime.json)核对测试使用的本版便携包及服务文件。另有[存储增长](acceptance-results/windows-move-storage.json)、[相同时间戳](acceptance-results/windows-move-rapid.json)、[间隔写入](acceptance-results/windows-move-spaced.json)、[凭据样本](acceptance-results/windows-move-privacy.json)。详见[使用条件与性能](performance.md)。 |
+| 安装验收临时副本 | [5 轮用量核对](acceptance-results/windows-move-staging.json)分别在沙箱停用后检查两份临时包。原包、报告和两份测试归档保留，10 份暂存包均已释放。与工程历史、协作目录或构建缓存的用量分开计算。 |
+| 界面与协作的模拟范围 | [浏览器交互](acceptance-results/windows-move-renderer.json)以模拟后端完成 111 项断言，另有[控件静态清单](acceptance-results/windows-move-ui-inventory.json)。[队列演练](acceptance-results/windows-move-queue.json)使用合成进程，覆盖并行、中断后重派、审查与集成。均不代表本版已通过真实模型合作验收。 |
+| Linux x64 离线预览 | [构建清单](acceptance-results/linux-move-package.json)、[包内许可文件](acceptance-results/linux-move-notices.json)和[嵌套 Linux 来宾](acceptance-results/linux-move-guest.json)单独核对。普通 UID 在虚拟显示器上发现可见窗口、服务及数据库，另有 31 次本地接口调用、10 项写入检查和 6 种[合成进程情景](native-preview.md)。冷启动的两次失败及两种时限的复测结果分开保留。未测真实 Linux 桌面全流程、macOS 或不同 CPU 架构。 |
+
+[单次虚拟机步骤](vm-acceptance.md)与[源码构建](build-pipeline.md)说明如何复核。旧同版候选的证据分别保留在[首轮记录](acceptance-results/windows-move-superseded-package.json)及 Git 提交 `e6d6cef`。具体包须以完整校验值为准。真实服务商分工只在 0.1.0 有[成功案例](acceptance-results/windows-audit-mixed.json)。同版另一场[中断接手](acceptance-results/windows-audit-mixed-interruption.json)未通过审查。未以模拟结果代替本版真实模型、个人账户、真人五分钟上手或真实断电。
+
 ## 0.1.3 本地预览 · 0bf8090
 
 本轮全部测试在关闭网络的 Windows Sandbox 中执行。源码树 `f2221742b84e7d5091d7f6161bf36ab754ae4d9a` 对应应用提交 `0bf8090`。验收脚本与文档由后续提交完善。下列数字来自独立运行，覆盖范围有重叠。

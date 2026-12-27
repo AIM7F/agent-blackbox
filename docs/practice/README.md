@@ -16,6 +16,8 @@
 
 需要现成的 Python 3、Codex CLI 和 Antigravity CLI 环境。启动协作可能将练习文件和需求交给两款服务，也会使用账号额度。只想试本地保护时到此即可。
 
+若未显示反重力，请到 **设置 → 编程代理** 检查 Antigravity CLI。仅在打算使用时启用。回到工程总览，手动选中它和 Codex CLI，核对分工。
+
 1. 单独保护 `Clock` 副本。核对只有 [SPEC.md](Clock/SPEC.md)。这份英文需求和[真实协作试验](../acceptance-results.md)的初始文件完全相同。目标是让程序把 3,661 秒换算为 `01:01:01`。
 2. 用记事本打开它，把全文复制进工程总览的需求框。**无需在终端执行文件中的命令。** 确认 Antigravity CLI 开发，Codex 写测试，由另一个 Codex 进程审查。不要附上任何私人历史。
 3. 确认愿意分享后再点 **启动协作**。查看进度和审查证据。只有在读过代码并确认能信任后，才考虑合并。预计新增 `duration_tool.py` 和 `tests/test_duration_tool.py`，不会改写原需求。
@@ -37,6 +39,8 @@ Reopen both files. The recovered menu should contain `Tea 5` and opening time sh
 ### Clock · Optional Antigravity and Codex practice
 
 You need Python 3 and working local Codex CLI and Antigravity CLI environments. Running agents can send the files and request to both providers and use your quota. Skip this exercise for offline use.
+
+If Antigravity is missing, check **Settings → Coding agents**. Enable Antigravity CLI only if you want to use it. Back in Overview, select it and Codex CLI, then review the assignments.
 
 1. Protect a separate copy of `Clock`. Check that its only file is [SPEC.md](Clock/SPEC.md). This is the original input from the [mixed-provider trial](../acceptance-results.md). The example converts 3,661 seconds to `01:01:01`.
 2. Copy the text from Notepad into the goal field in Overview. **You don't need to run any commands in a terminal.** Check that Antigravity is developing and two separate Codex processes will write tests and review the result. Leave prior history unattached.

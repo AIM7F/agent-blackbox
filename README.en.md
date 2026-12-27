@@ -1,22 +1,26 @@
 # Agent Blackbox
 
-[简体中文](README.md) · [Quick start](docs/start.html) · [Install on Windows](docs/install.md) · [User guide](docs/guide.md) · [Antigravity and Codex](docs/antigravity.md#english) · [First aid](docs/first-aid.md#windows-first-aid) · [Test summary](docs/verification.html) · [Audit (中文)](docs/audit.zh-Hant.md) · [Goal review (中文)](docs/goal-review.zh-Hant.md) · [Test results](docs/acceptance-results.md)
+[简体中文](README.md) · [Quick start](docs/start.html) · [Install on Windows](docs/install.md) · [User guide](docs/guide.md) · [Antigravity and Codex](docs/antigravity.md#english) · [Moving computers](docs/move.md#english) · [First aid](docs/first-aid.md#windows-first-aid) · [Test summary](docs/verification-0.1.4.html) · [Audit (中文)](docs/audit.zh-Hant.md) · [Goal review (中文)](docs/goal-review.zh-Hant.md) · [Test results](docs/acceptance-results.md)
 
 Agent Blackbox is a Windows x64 desktop app that helps you pick up a coding project after a crash, a lost conversation or a change of agent. It saves local file history, prepares a handoff summary and coordinates coding agents in separate working copies.
 
 **File protection and recovery summaries work offline.** You can start without a coding agent, account or API key.
 
-**Local Windows x64 preview 0.1.3.** The installer SHA-256 starts with `69ea17ec` and the portable ZIP starts with `b3d26ffe`. [Complete digests](docs/acceptance-results/windows-archive-package.json) · [Release notes](docs/release-notes-0.1.3.md)
+**Local Windows x64 preview 0.1.4.** The installer SHA-256 starts with `750d1dfd` and the portable ZIP starts with `9179e3ef`. [Complete digests](docs/acceptance-results/windows-move-package.json) · [Release notes](docs/release-notes-0.1.4.md)
 
 **After upgrading, check a fresh save.** Paused and archived projects keep their state. When ready, resume protection and save a version manually. Check the included files and exclusions. New saves use the current checks. Earlier snapshots, working copies and exports remain. Review them before sharing. [Earlier findings](docs/acceptance-results/windows-patch-boundaries-incomplete.json) · [0.1.2 retest](docs/acceptance-results/windows-consent-boundaries.json)
 
-The [live Codex and Antigravity collaboration](docs/acceptance-results/windows-audit-mixed.json) ran on 0.1.0. Another attempt replaced an interrupted worker but the reviewer could not verify the tests, so the changes were held for inspection. Testing on 0.1.3 covers local integration and synthetic fixtures. A live-provider rerun remains outstanding.
+The [live Codex and Antigravity collaboration](docs/acceptance-results/windows-audit-mixed.json) ran on 0.1.0. Another attempt replaced an interrupted worker but the reviewer could not verify the tests, so the changes were held for inspection. Testing on 0.1.4 covers local integration and synthetic fixtures. A live-provider rerun remains outstanding.
 
 ## Protect your first project
+
+If the project contains private files, move them out or exclude them with [`.blackboxignore`](docs/privacy.md) before starting. Files listed only in `.gitignore` may be recorded.
 
 1. Run the per-user installer or extract the standalone ZIP to a private local NTFS folder and open `App\Agent Blackbox.exe`. Select **English** at the top of the window.
 2. Click **Choose project folder**, select your code folder and click **Start protection**. To try it first, select a copy of the [Cafe practice project](docs/practice/README.md). This step launches no agents.
 3. Check **Protected** and **Last saved** in **Overview**. Use **Timeline → Versions → Browse all files** to check coverage. If you see **No files saved**, save a source or text file in the selected folder.
+
+Choose one edition to start. The recorder compresses and reuses identical file contents within one project history. Separate profiles, team workspaces, retries and exported copies take more space. The library has no fixed total size limit. [How storage works](docs/guide.md)
 
 Save edits in your editor as usual. Closing the window normally keeps protection running. Use the system tray to **Quit**.
 
@@ -54,6 +58,6 @@ npm run build
 npm run portable
 ```
 
-This builds the Windows installer and standalone ZIP in `release/`. The local candidate is unsigned. No public package has been authorized. See [build and test instructions](docs/build-pipeline.md), [architecture](docs/architecture.md), [collaboration](docs/scheduler.md) and [independent acceptance](docs/acceptance.md).
+[Linux builds](docs/native-preview.md) are offline engineering previews. Check the [test results](docs/acceptance-results.md) for platform limits. This builds the Windows installer and standalone ZIP in `release/`. The local candidate is unsigned. No public package has been authorized. See [build and test instructions](docs/build-pipeline.md), [architecture](docs/architecture.md), [collaboration](docs/scheduler.md) and [independent acceptance](docs/acceptance.md).
 
 [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE) · [Third-party dependencies](docs/dependencies.md) · [Binary distribution review](docs/distribution-review.md)

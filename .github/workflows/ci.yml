@@ -1,4 +1,4 @@
-name: Windows verification
+name: Desktop verification
 
 on:
   pull_request:
@@ -60,6 +60,13 @@ jobs:
 
       - name: Check version agreement and scan all reachable Git history
         run: |
+          $npmVersion = npm.cmd --version
+          if ($LASTEXITCODE -ne 0) { throw "Cannot determine npm version." }
+          $bundled = node -p "require('node:path').join(require('node:path').dirname(process.execPath),'node_modules','npm','package.json')"
+          if ($LASTEXITCODE -ne 0 -or $npmVersion -cne (Get-Content -LiteralPath $bundled -Raw | ConvertFrom-Json).version) {
+            throw "Use the npm bundled with the pinned Node distribution."
+          }
+          Write-Host "npm $npmVersion"
           if ((git rev-parse --is-shallow-repository) -cne "false") {
             throw "The history scan requires a full clone."
           }
@@ -69,6 +76,8 @@ jobs:
           from blackbox import __version__
           package = json.loads(Path("package.json").read_text(encoding="utf-8"))
           lock = json.loads(Path("package-lock.json").read_text(encoding="utf-8"))
+          if lock.get("lockfileVersion") != 3:
+              raise SystemExit("Expected npm lockfile v3.")
           if len({package["version"], lock["version"], lock["packages"][""]["version"], __version__}) != 1:
               raise SystemExit("Package, lockfile and service versions must match.")
           '@ | python -
@@ -86,6 +95,9 @@ jobs:
           python -B -m unittest acceptance.test_delivery_checks acceptance.test_multi_receipt acceptance.test_recovered_mixed acceptance.test_upgrade_library acceptance.test_privacy_roundtrip acceptance.test_verify_patch
           if ($LASTEXITCODE -ne 0) { throw "Delivery evidence tests failed." }
           python -B -m unittest acceptance.test_verify_consent acceptance.test_guest_repeats acceptance.test_archive_pair acceptance.test_sandbox_window acceptance.test_windows_portable
+          if ($LASTEXITCODE -ne 0) { throw "Consent and historical archive checks failed." }
+          python -B -m unittest acceptance.test_delivery_guest acceptance.test_native_smoke acceptance.test_move_pair acceptance.test_sandbox_move acceptance.test_two_guests acceptance.test_sandbox_storage
+          if ($LASTEXITCODE -ne 0) { throw "Installation and bundled service verifier tests failed." }
 
       - name: Test account binding, queue state, export safety and re-import
         run: |
@@ -97,8 +109,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Patch evidence checks failed." }
           python -I -B acceptance/verify_consent.py --self-test
 
-      - name: Exercise source tests on temporary projects
-        run: python -m unittest discover -s tests -t .
+      - name: Exercise every Windows source module and account for POSIX-only skips
+        run: |
+          @'
+          from collections import Counter
+          import unittest
+          from acceptance.verify_guest import WINDOWS_CASES
+
+          def cases(suite):
+              for item in suite:
+                  if isinstance(item, unittest.TestSuite):
+                      yield from cases(item)
+                  else:
+                      yield item
+
+          suite = unittest.defaultTestLoader.discover("tests", top_level_dir=".")
+          expected = WINDOWS_CASES | {"test_publish_portability": 10}
+          selected = list(cases(suite))
+          counts = Counter(type(case).__module__.removeprefix("tests.") for case in selected)
+          posix = {case.id() for case in selected if type(case).__module__ == "tests.test_publish_portability"}
+          result = unittest.TextTestRunner().run(suite)
+          if (counts != expected or len(posix) != 10 or result.testsRun != sum(expected.values())
+                  or not result.wasSuccessful() or result.expectedFailures
+                  or len(result.skipped) != len(posix) or {case.id() for case, _ in result.skipped} != posix):
+              raise SystemExit("Windows test inventory, results or POSIX exclusions disagree.")
+          print(f"{sum(WINDOWS_CASES.values())} Windows tests passed. {len(posix)} POSIX tests run separately.")
+          '@ | python -B -
+          if ($LASTEXITCODE -ne 0) { throw "Windows source tests failed." }
 
       - name: Verify the offline protocol, historical receipts and delivery verifier
         run: |
@@ -124,6 +161,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "First-use receipts disagree." }
           python -I -B acceptance/verify_sandbox_window.py --package-report docs/acceptance-results/windows-archive-package.json --lab docs/acceptance-results/windows-archive-window-lab.json docs/acceptance-results/windows-archive-first-use.json
           if ($LASTEXITCODE -ne 0) { throw "Isolated first-use receipts disagree." }
+          python -I -B acceptance/verify_sandbox_window.py --version 0.1.4 --package-report docs/acceptance-results/windows-move-package.json --lab docs/acceptance-results/windows-move-window-lab.json docs/acceptance-results/windows-move-first-use.json
+          if ($LASTEXITCODE -ne 0) { throw "First protection and restore records disagree." }
+          python -I -B acceptance/verify_sandbox_move.py --package-report docs/acceptance-results/windows-move-package.json --lab docs/acceptance-results/windows-move-transfer-lab.json docs/acceptance-results/windows-move-transfer.json
+          if ($LASTEXITCODE -ne 0) { throw "Portable transfer records disagree." }
+          python -I -B acceptance/verify_two_guests.py --package-report docs/acceptance-results/windows-move-package.json --sender docs/acceptance-results/windows-move-sender-lab.json docs/acceptance-results/windows-move-sender.json --receiver docs/acceptance-results/windows-move-receiver-lab.json docs/acceptance-results/windows-move-receiver.json
+          if ($LASTEXITCODE -ne 0) { throw "Independent portable desktop records disagree." }
+          python -I -B acceptance/storage_growth.py
+          if ($LASTEXITCODE -ne 0) { throw "Content reuse or history re-open failed." }
           python -I -B acceptance/verify_audit.py --self-test
           if ($LASTEXITCODE -ne 0) { throw "Post-audit evidence checks failed." }
           python -I -B acceptance/verify_evidence.py --self-test
@@ -144,8 +189,15 @@ jobs:
       - name: Test historical file comparisons
         run: npm run test:ui
 
-      - name: Verify local IPC framing, failure handling and shutdown
-        run: node --test acceptance/bridge.test.cjs acceptance/practice.test.cjs acceptance/ui_inventory.test.cjs
+      - name: Verify desktop IPC, display placement, practice, shutdown and UI inventory
+        run: |
+          node --test acceptance/bridge.test.cjs acceptance/display.test.cjs acceptance/practice.test.cjs acceptance/quit.test.cjs acceptance/ui_inventory.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Desktop or UI inventory tests failed." }
+          $sites = node acceptance/ui_inventory.cjs --json
+          if ($LASTEXITCODE -ne 0) { throw "Cannot inventory the renderer sources." }
+          $summary = (ConvertFrom-Json -InputObject ($sites -join '') -AsHashtable).summary
+          if (!$summary) { throw "Missing renderer inventory." }
+          $summary | ConvertTo-Json -Depth 4
 
       - name: Build the renderer
         run: npm run ui
@@ -162,6 +214,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Review state tests failed." }
           node acceptance/ui_states.cjs
           if ($LASTEXITCODE -ne 0) { throw "Renderer state tests failed." }
+          node acceptance/ui_freshness.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Stale state or project selection regression." }
           node acceptance/ui_notice.cjs
           if ($LASTEXITCODE -ne 0) { throw "Project notification scope checks failed." }
           node acceptance/ui_recovery.cjs
@@ -170,6 +224,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Recomparison and selection tests failed." }
           node acceptance/handbook.cjs
           if ($LASTEXITCODE -ne 0) { throw "Offline guide tests failed." }
+          node acceptance/verification.cjs --move
+          if ($LASTEXITCODE -ne 0) { throw "Current offline report failed." }
           node acceptance/verification.cjs
           if ($LASTEXITCODE -ne 0) { throw "Offline test summary checks failed." }
 
@@ -189,13 +245,21 @@ jobs:
         run: npm run portable
 
       - name: Check the final ZIP against the unpacked application
-        run: python -I -B acceptance/check_package.py --portable --static-only
+        run: |
+          $package = python -I -B acceptance/check_package.py --portable
+          $status = $LASTEXITCODE
+          $package
+          if ($status -ne 0) { throw "Portable package verification failed." }
+          $package | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'abx-package.json') -Encoding utf8NoBOM
 
       - name: Verify the embedded service with an isolated project
         run: >-
           python acceptance/run.py
           --packaged-python release/win-unpacked/resources/runtime/python.exe
           --report acceptance/results/windows-packaged.json
+
+      - name: Exercise bundled recovery and reopen without tools on PATH
+        run: python -I -S -B acceptance/native_smoke.py --resources release/win-unpacked/resources --scratch "$env:RUNNER_TEMP"
 
       - name: Check source integrity after packaging
         run: |
@@ -240,16 +304,49 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Source ZIP portable build failed." }
             python -B scripts/check_licenses.py --packaged
             if ($LASTEXITCODE -ne 0) { throw "Source ZIP notice verification failed." }
-            $result = python -I -B acceptance/check_package.py --portable --static-only
+            $result = python -I -B acceptance/check_package.py --portable
             if ($LASTEXITCODE -ne 0) { throw "Source ZIP package verification failed." }
             $audit = ConvertFrom-Json -InputObject ($result -join '')
             if ($audit.result -cne 'PASS' -or $audit.source -cne 'source-manifest') {
               throw "The rebuilt package was not verified against the source manifest."
             }
+            $result | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'abx-rebuilt.json') -Encoding utf8NoBOM
           } finally {
             Pop-Location
           }
           "sha256=$sha" >> $env:GITHUB_OUTPUT
+
+      - name: Bind both service runs to the source ZIP and compare rebuilt payloads
+        run: |
+          @'
+          import os, platform
+          from pathlib import Path
+          from acceptance import verify_delivery as delivery, verify_rebuild as rebuild
+
+          tmp = Path(os.environ["RUNNER_TEMP"])
+          original = rebuild.receipt((tmp / "abx-package.json").read_bytes(), "git-index")
+          rebuilt = rebuild.receipt((tmp / "abx-rebuilt.json").read_bytes(), "source-manifest")
+          # Installer timestamps can differ. Check the full application tree, executable and portable ZIP.
+          if any(original[key] != rebuilt[key] for key in rebuild.PAYLOAD):
+              raise SystemExit("The source ZIP did not reproduce the reviewed portable payload.")
+          build = {"python": "Python " + platform.python_version(), "commit": os.environ["GITHUB_SHA"],
+                   "lock_sha256": delivery.sha(Path("package-lock.json").read_bytes())}
+          fingerprints = {
+              delivery.ci_report(delivery.document((Path("acceptance/results") / name).read_bytes()), mode, build)
+              for name, mode in delivery.REPORTS.items()
+          }
+          if len(fingerprints) != 1:
+              raise SystemExit("Service runs used different source trees.")
+          build["source_sha256"] = fingerprints.pop()
+          with (tmp / "abx-source.zip").open("rb") as source:
+              code, _ = delivery.source_files(source, original["version"], build)
+          portable = Path("release") / delivery.layout(original["version"])[1]
+          with portable.open("rb") as stream:
+              if delivery.portable_files(stream, code, exact=True) != original["portable_members"]:
+                  raise SystemExit("The final portable runtime differs from tested sources.")
+          print("Both full service runs and both portable builds agree on the tested source.")
+          '@ | python -B -
+          if ($LASTEXITCODE -ne 0) { throw "Aggregate Windows evidence verification failed." }
 
       - name: Assemble the selected build for review
         if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
@@ -296,3 +393,133 @@ jobs:
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
+
+  native:
+    name: Native ${{ matrix.target }} ${{ matrix.arch }} build and bundled service
+    # The manual tag-review workflow remains Windows-only. No native release,
+    # signing, user credentials, artifact upload or shared package cache.
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux
+            arch: x64
+          - runner: macos-15
+            target: darwin
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Check out without retaining credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up native Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13.15"
+          architecture: ${{ matrix.arch }}
+
+      - name: Set up native Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.19.0"
+          architecture: ${{ matrix.arch }}
+          package-manager-cache: false
+
+      - name: Check native toolchain and locked npm dependencies
+        run: |
+          set -euo pipefail
+          python -I -S -B - <<'PY'
+          import os, platform, sys
+          arch = {"x86_64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine().lower())
+          if (sys.platform, arch, platform.python_version()) != (os.environ["TARGET"], os.environ["ARCH"], "3.13.15"):
+              raise SystemExit("The interpreter does not match this native target.")
+          PY
+          node - <<'JS'
+          const path = require('node:path')
+          const {execFileSync} = require('node:child_process')
+          const bundled = require(path.resolve(path.dirname(process.execPath), '../lib/node_modules/npm/package.json'))
+          const npm = execFileSync('npm', ['--version'], {encoding:'utf8'}).trim()
+          if (process.platform !== process.env.TARGET || process.arch !== process.env.ARCH ||
+              process.version !== 'v24.19.0' || npm !== bundled.version ||
+              require('./package-lock.json').lockfileVersion !== 3) {
+            throw Error('Unexpected Node, npm, architecture or lockfile')
+          }
+          console.log(process.platform, process.arch, process.version, 'npm', npm)
+          JS
+          npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Exercise all ten Linux file publication cases and isolated worker lifetimes
+        if: matrix.target == 'linux'
+        run: |
+          set -euo pipefail
+          python -B - <<'PY'
+          import unittest
+          suite = unittest.defaultTestLoader.loadTestsFromName("tests.test_publish_portability")
+          result = unittest.TextTestRunner().run(suite)
+          if not result.wasSuccessful() or result.testsRun != 10 or result.skipped or result.expectedFailures:
+              raise SystemExit("All ten POSIX publication cases must pass.")
+          PY
+          python -I -S -B acceptance/posix_lifetime.py
+
+      - name: Build the native archive without publishing
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          npm run ui
+          python -I -B scripts/posix_bundle.py --target "$TARGET" --arch "$ARCH" --fetch
+
+      - name: Exercise the final archive's bundled service in a disposable workspace
+        run: |
+          set -euo pipefail
+          umask 077
+          unpack=$(mktemp -d "$RUNNER_TEMP/Native Blackbox.XXXXXXXX")
+          version=$(node -p "require('./package.json').version")
+          case "$TARGET" in
+            linux)
+              archive="release/Agent-Blackbox-$version-linux-$ARCH.tar.gz"
+              python -I -S -B acceptance/check_linux_notices.py --archive "$archive" --arch "$ARCH"
+              python -I -S -B - "$archive" "$unpack" <<'PY'
+          import sys, tarfile
+          with tarfile.open(sys.argv[1], "r:gz") as archive:
+              archive.extractall(sys.argv[2], filter="data")
+          PY
+              test -x "$unpack/Agent Blackbox/Agent Blackbox"
+              resources="$unpack/Agent Blackbox/resources"
+              test -f "$resources/app/desktop/main.cjs"
+              test -f "$resources/app/desktop/display.cjs"
+              ;;
+            darwin)
+              archive="release/Agent-Blackbox-$version-macOS-$ARCH.zip"
+              /usr/bin/ditto -x -k "$archive" "$unpack"
+              test -x "$unpack/Agent Blackbox.app/Contents/MacOS/Agent Blackbox"
+              resources="$unpack/Agent Blackbox.app/Contents/Resources"
+              test -f "$resources/app.asar"
+              ;;
+            *) exit 1 ;;
+          esac
+          test -x "$resources/runtime/bin/python3.13"
+          python -I -S -B - "$resources" <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+          import sys
+          def modules(root):
+              return {p.relative_to(root): sha256(p.read_bytes()).digest() for p in root.rglob("*.py")}
+          expected = modules(Path("blackbox"))
+          if not expected or modules(Path(sys.argv[1]) / "runtime/blackbox") != expected:
+              raise SystemExit("The bundled service modules differ from the checkout.")
+          PY
+          python -I -S -B acceptance/native_smoke.py --resources "$resources" --scratch "$RUNNER_TEMP"
+          git diff --quiet --no-ext-diff HEAD --

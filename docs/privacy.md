@@ -43,6 +43,8 @@ Antigravity CLI 仅允许当前默认环境执行新任务。软件不导入它�
 
 运行 CLI 可能消耗额度、向服务商传输代码或上下文，并在其自身目录生成记录。工具继承运行所需的部分系统、代理和证书环境设置。代理地址本身可能含有认证信息。协作可在已授权的工具间分工或转交任务。每个获选工具都应有权查看该工程。独立工作目录能减少文件冲突，无法隔离不受信任的代码或工具。
 
+**默认环境的限制。** 外部软件可以把默认配置目录指向错误的位置，甚至指向另一工具改名后的旧目录。显式注册和关联会话会核对已登记目录的身份。新工程采用外部默认配置时仍需核对工具和账号。登录状态以该工具自身显示的内容为准。
+
 **重复启动。** 同一数据目录的第二次启动仅唤醒原窗口。两个主进程通过内存中的摘要比较传给服务的环境设置，不传递原始环境值，也不保存该摘要。设置不同或无法比对时会提醒你，已有任务仍沿用原环境。要应用新的代理或账号目录，请先结束或暂停任务，再从托盘退出并重新打开。
 
 **可选的 Antigravity 启动检查。** 默认不查询公网地址。私人策略文件 `Library/antigravity-routing.json` 是明文文件，包含本机端口、预期公网 IPv4 和明确指定的 Gemini 模型。请保存在个人数据目录，勿放入工程、交接包或共享备份。没有绑定该文件的库也可通过进程环境启用检查。私人使用时应明确指定 Gemini 模型。库会记住哪些设置是必需的，不会把地址、端口、模型值或原始探测结果写入路由要求记录。
@@ -90,6 +92,8 @@ Antigravity CLI can run new jobs in its existing default environment only. Its a
 Choose a different existing configuration folder for each account. Codex and Claude Code use their own config folders. For Gemini CLI select the parent of `.gemini`. Records are scoped by project, provider and profile directory. Blackbox does not inspect login credentials to authenticate a person. Changing the login within one folder or sharing an OS credential store may change the active identity. Check the chosen environment before each launch. Use separate OS users or virtual machines for stronger boundaries.
 
 CLIs may use quota, send code or context to their providers and keep their own logs. They inherit selected system, proxy and certificate settings. A proxy URL may itself contain credentials. Every agent you authorize for a run should be allowed to see that project. Roles and reassignment can share context across the authorized set. Separate working directories reduce collisions but cannot contain unsafe code.
+
+**Default environment limits.** An external tool can set the wrong default, including a renamed directory previously used by another provider. Stored folder identities are checked when registering an account or linking a session. Check the tool and account before authorizing work in a new project that uses an external default.
 
 **Opening a second instance.** A second launch for the same data directory reopens the original window. The main processes compare a transient digest of the inherited service settings. The comparison sends no raw values and stores no digest. A mismatch or unavailable comparison triggers a warning. Running tasks keep the original environment. To apply a different proxy or profile location, finish or pause work, quit from the tray and reopen.
 

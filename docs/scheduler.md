@@ -1,86 +1,96 @@
 # 多代理协作 / Agent collaboration
 
-## 从需求到合并
+[English](#english) · [架构](architecture.zh-CN.md) · [验收记录](acceptance.md)
 
-调度器只根据明确的交接操作启动交接。在普通需求里提到“已确认的交接材料”不会让旧目标替换本次要求。重新授权旧队列时，会从当时的文件清单、目标和本次确认的文字重算工作计划。若原计划或任务范围不再匹配，队列保持暂停。若摘要意外变空，但队列中保留历史授权标记、交接要求或记忆提示，也会拒绝继续派发。普通新任务仍可不附摘要。请查看原有副本，再按当前需求启动新任务。
+本文说明 0.1.4 候选版的设计。代理协作面向 Windows。macOS 和 Linux 桌面预览版只开放离线功能，能保存和恢复受保护文件，准备可复制、导出的交接材料。它们不启动代理、不把交接材料发给代理，也不执行协作合并。历史版本的联网验收结果只适用于记录中标明的版本和环境。
 
-**交接与普通协作的权限不同。** 在交接中勾选 Codex 仅授权它负责测试和审查。如果开发方离线，系统在原环境重试，跨角色改派需要额外操作。普通协作的离线任务可以转给其他已选服务商。需要指定线路的反重力任务和已部分合并的任务不会自动转派。触发额度限制时不使用换账号的办法继续执行。审查方收到变更内容和执行次数统计。完整的本地命令记录不会作为审查回执再次转发。工程文件和已授权的摘要内仍可能包含命令内容。
+## 选择分工
 
-选中一个正在保护的工程，输入需求，选择愿意分享该工程的代理环境，然后点击**启动协作**。一个已授权的 CLI 可以同时运行两个独立任务。执行过程中可能消耗所选服务商的额度。应用本身的本地记录、快照和恢复功能无需模型或额外 API。
+在正在保护的工程里输入需求，选择可以接收工程副本的代理，核对分工后启动。默认使用完整团队。调度器先保存工程版本，再根据需求、文件名、接口和测试提示生成工作说明。它使用本地规则，不调用在线规划服务。启动代理可能使用所选账号的额度。
 
-1. 本地调度器先保存版本，提取工程语言、需求片段、文件名、公共接口和验收要求。它会针对修复、重构、性能或新功能调整工作说明。可在需求中直接写明函数名、期望行为和测试框架，避免并行工作时出现理解偏差。
-2. **开发**和**测试**分别在独立目录里运行。开发负责实现和文档，测试负责测试文件和夹具。两方都收到相同的需求、接口约定和已授权的工程摘要。只有快照覆盖的文件进入副本。本地依赖目录、凭据和 Git 元数据均排除在外。
-3. 两方完成后，调度器组装第三份副本，交给单独启动的只读审查代理。它需要核对实际文件、确认所有变更路径，并提供可观察的测试运行证据。若选择了 Codex，调度器优先使用它执行审查。审查与开发可以使用同一种模型，但各自有独立进程和工作目录。
-4. **审查通过**后仍需查看文件差异、选择文件并明确确认。程序会再次检查当前内容，先做备份，然后才写入原工程。若只选一部分，测试证据仅适用于审查时的完整组合。使用时间线可查阅安全备份和合并后的版本。
+| 分工 | 谁可以提交哪些修改 | 审查依据 |
+| --- | --- | --- |
+| 完整团队 `team` | 开发负责实现和文档，测试负责测试和相关配套文件。两者可在独立副本中并行工作。 | 两份提案组合后的文件和实际测试结果。 |
+| 只改测试 `tests` | 第一位代理只提交测试、测试辅助文件或样例数据。 | 本次修改的测试需要对应的执行证据。 |
+| 只改实现 `implementation` | 第一位代理只提交测试范围之外的修改，不得添加、编辑或删除测试。 | 必须能核对工程原有的测试。 |
+| 只改文档 `docs` | 第一位代理只提交测试范围以外的 `.md`、`.markdown`、`.mdx`、`.rst`、`.adoc`、`.txt` 文件。 | 同样需要原有测试的执行证据。测试通过不能证明文档表述正确。 |
 
-从交接页启动时，调度器会从中英文摘要中提取原始目标、下一步、公共接口和当前快照内仍存在的文件。历史信息在工作说明中标为待核对线索。命令记录、导入的备注和代理自述不会自动变成任务或通过证据。仅使用本次选择的本地代理，不会额外调用在线规划服务。
+文档模式还排除 `CMakeLists.txt` 和路径中有名称以 `requirements` 或 `constraints` 开头的文本清单。文件归属按路径判断，不能判断每行内容的用途。越界的新增、编辑、移动或删除会阻止合并。人工接管、重试、重启和改派均保留原分工。若要扩大范围，请重新发起协作。
 
-Antigravity CLI 和 Gemini CLI 是分别授权的两种工具。Antigravity 只使用默认环境，可在混合团队中负责开发或测试。若已指定本地出口策略，发起任务前须通过该策略，失败时停止相应任务。子进程的代理配置只适用于本次启动。队列只记住哪些设置必需。重启后如缺少原本必需的设置，相应代理无法继续启动。应用不会修改系统代理，启动前的检查也无法证明后续每条连接的出口。Antigravity 的命令结果若没有明确的数字退出状态，自动审查保持未核验。
+**分工限制可合并的改动。** 各角色仍可能读取整个受保护副本。工程里的代码、说明和测试都可能被选中的代理发送给服务商。默认只提供本次需求与受保护文件。历史摘要需另外选择，可在确认前删减。更换成员后需重新附加。提交时不根据最新会话补回删去的内容。删去摘要中的一句话不会删除副本中的文件。
 
-## 证据和保存状态
+每个服务商在同一次协作中只使用一个授权环境。若只选一个代理，它可以分别执行不同任务。审查总是单独启动，优先交给已选的 Codex，否则使用第一位代理。审查与写入拥有不同工作目录和进程，可能共用模型或账号。
 
-新协作默认只取本次需求和保护范围内的工程副本。历史摘要需要单独选择，确认前可删减。选择的摘要固定在本次草稿，不会在提交时用最新历史覆盖。更换成员或离开编辑页后需重新附加。已启动的协作保留原授权材料，新版不会改写已保存的上下文。
+## 从审查到合并
 
-只有审查进程完成后才记录本轮一致性摘要，把运行、分工、尝试、候选文件内容、基线和执行证据关联起来。它能发现记录之间的不一致，不能充当外部认证。旧版未合并的批准如果无法绑定这些记录，将要求重新审查。部分已经合并时，只能让审查进程复核未变的成果，两次之间文件漂移会阻止继续。无法确定原负责环境的旧队列需要明确重新指派。
+1. 调度器把提案内容按摘要单独保存，在新的工程副本中组合成果。审查者收到文件差异和执行统计。工作代理的完整命令记录不会作为审查附件再次转发。共享文件和已批准的摘要仍可能含有命令。
+2. 审查者需要检查实际文件，明确批准，并列全变更路径。审查副本中可检测的文件改动、失败的测试、缺少数字退出状态、空测试集或不完整的测试证据都会阻止合并。单独一句“测试通过”没有效力。
+3. 通过后查看差异、选择文件并明确确认。比较、提交和写入前备份都会核对保护范围内的整份文件清单。即使只改了未列入提案的依赖，也会阻止合并。可以查看保留的提案，在当前工程上发起新协作，或在已核对的原文件恢复一致后重新比较。
+4. 只合并一部分时，已应用的文件按批准后的内容核对，包括删除操作。其余文件仍按原版本核对。不能重分配开发工作，只能重新审查未变的组合。审查覆盖完整组合，不能据此认定部分合并后的工程通过了测试。
 
-Python 测试文件发生变动时，审查需要一份完整的详细输出。程序对照变动的模块名、实际通过的方法和数量。遇到无关的测试目录、重复方法凑数、丢失命令事件或测试记录不完整时，保持未核验。单纯显示长文件导致的截断有独立标记。只有识别出的成功读文件操作可从证据里排除，不能用截断的测试输出批准合并。
+**怎样核对测试。** Python 的 unittest 或 pytest 需要一次完整的详细执行记录，能对上要求的模块、通过的测试和数量。Node 内置运行器需要逐文件直接执行 `node --test`，每份结果要有对应路径、实际通过数和一致的统计。改变测试时，运行另一份旧测试无法代替。只改实现或文档时，调度器用最初受保护版本中识别到的测试清单核对结果。没有可核验的原有测试、只改辅助数据、测试文件被删除或采用当前无法绑定到文件的混合框架时，成果可能只能留在副本里检查。
 
-审查记录中的 `listed` 表示相对路径与详细测试名称相符，`absolute` 表示测试目标也显式指定了本次副本下的绝对路径。两者都依赖工具提供的事件，无法证明任意程序的内部行为。当前额外的逐模块核对只覆盖支持的 Python unittest 和 pytest 格式。其他测试框架采用通用命令、退出状态与结果核对。改名、删除测试或自定义运行器可能需要人工接管。
+`listed` 表示命令或详细结果列出的相对名称与要求的测试相符。`absolute` 表示同时核对了指向本次副本的绝对目标。两者都依赖工具记录。能启动审查代理不代表它能提供这些证据。Windows 支持由工具原生的 PowerShell 或 cmd.exe 直接调用运行器。内联脚本、复合命令和截断的测试输出不能作为批准依据。同一次审查里已经观察到的测试失败，不会被后续通过覆盖。单纯显示长文件导致的截断只能在确认命令属于允许的成功读文件操作后排除。
 
-如果界面显示结果暂未保存，先留在应用中并检查存储空间。完成结果在进程内保留，读取状态时会重试写入。写入成功前禁止重复调度。恢复后如有待办任务，请核对后再继续。断电或强行退出仍可能丢失未写入的结果。原有资料库不会因为显示了进度就被当作已经写入。
+## 交接、改派和恢复
 
-## 遇到中断
+普通请求里写到“交接”不会自动调取旧目标。显式交接始终使用完整团队。接收方取得确认的文字和工程副本，另选 Codex 时仅授权它负责测试和审查。交接材料中的目标、后续计划和命令只是待核对的线索。原有的完成声明不能代替验收。
 
-已附上的历史正文、原始需求、工程版本和接收环境由同一份确认记录关联。旧任务中的非空历史若缺少这项记录，或内容已变化，必须先在本机重新核对。只在打开预览后才能确认，切换记录、再次预览、内容改变或重开软件后，旧预览不能用于下一次授权。确认后仍需单独继续任务。关闭窗口不会清除已确认材料。旧版自动改派在错误环境中产生的未核准草稿保留在本机，重新安排工作时不会把它们当作上一次授权的草稿。
-
-| 状况 | 可采取的操作 |
+| 情况 | 应用如何处理 |
 | --- | --- |
-| 有一方中断 | 另一方仍可完成。调度器对连接中断或异常退出最多自动再尝试一次。已选的其他服务商可用于连接故障转交。额度和登录错误将停止相关任务。 |
-| 暂停或停止 | 结束受管子进程，保留目录和队列。继续时创建新副本，并带入验证通过、符合任务范围的部分修改。中断时的删除操作需要重新核对。 |
-| 软件异常退出或系统重启 | 重新载入已保存的任务、依赖和成果。未完成的工作保持暂停或停止，选择继续才会再次调用代理。 |
-| 越界改动或冲突 | 展开任务选择人工接管，在该任务的独立副本里处理问题后提交，或只重试受影响的一方。原工程同时被修改时，其变更路径会阻止对应文件合并。请在当前工程上启动新的协作，重新核对差异。 |
-| 审查要求修改 | 修正相应任务，或将其分给已授权的代理。调度器会使旧审查结果失效，并重新审查最新组合。 |
-| 测试证据不足 | 查看审查任务的命令记录。选择支持只读运行测试和报告退出值的已授权代理重试审查。无法核实的成果可在独立副本中检查，自动合并入口会保持关闭。 |
-| 合并中断 | 重启后只核对已批准文件的实际状态，不重放写入。若尚未一致，请重新查看差异。已合并的前置文件随后被改动时，剩余合并会被阻止。 |
-| 队列损坏 | 若任务依赖、工作目录或指派记录不一致，该次协作停止调度，保留记录并提示从受保护快照重新开始。其他完整队列仍能工作。 |
+| 连接中断或进程异常退出 | 每轮最多自动再试一次。没有依赖关系的任务仍可完成。仅连接故障可转给另一位已授权服务商。交接、已部分合并、要求指定线路的 Antigravity 任务和受限分工的审查任务均不自动换人。登录、额度和权限问题需要处理，不自动换账号。 |
+| 暂停或停止协作 | 结束本轮受管进程，保留目录和任务。继续时另建副本，只带入符合分工、通过检查的部分修改。中断时的删除不会自动重放。 |
+| 需要人工修正 | 接管写入任务，在其独立目录处理后提交。审查仍须独立进行。操作确认期间如任务尝试、状态或负责人已改变，请重新核对。 |
+| 工程暂停或归档 | 可以看已保存的任务和证据。比较提案会创建合并前快照，须先恢复保护。归档后不允许原地恢复。仅暂停时可主动确认从历史恢复文件。 |
+| 结果暂未保存 | 应用只重试保存，不重复派发。检查存储空间，等待保存完成。突然退出仍可能丢失仅存于内存的结果。 |
+| 应用意外退出或电脑重启 | 恢复已提交的队列、依赖和提案。被中断的任务保持暂停或停止，需明确继续。未决合并只核对批准的文件结果，不重放写入。 |
+| 记录、目录或账号不匹配 | 对应的任务受阻。保留原记录，先检查正确的本地记录库和账号目录。不能因为目录同名就改绑账号或接管旧副本。 |
 
-## 实现与边界
+## 既有记录与工作目录
 
-- 队列使用每个工程和账号环境独立的 SQLite 数据库。每次执行都会保存指派、依赖、尝试次数、进程标识、开始及结束时间、文件列表、过滤后的输出和命令结果。最近 20 次尝试保留状态摘要。各版本以内容哈希核对，提案与可编辑工作目录分开保存。
-- 正在运行的任务可显示最近活动时间、命令次数、活动类型、异常分类和仅在本次协作内可比对的会话代号。进度信息不包含原始命令或凭据。长时间没有活动记录可能是代理仍在等待结果，不能据此判断任务成功或断线。
-- 各次运行的临时文件目录独立于工程副本。退出时仅清理本次创建并通过身份核对的目录。遇到链接、文件替换或访问失败时保留剩余内容，并记录 `temp_retained`。应用突然退出也可能留下临时内容。暂存和提案写入会检查磁盘余量，无法为第三方工具的任意写入提供硬性配额。
-- 自动分解采用本地规则生成开发、测试和审查三类任务。它不会假定任意复杂需求都已被完整理解。默认每个工程同时运行最多两个子进程。一次 CLI 调用默认最多 20 分钟，标准输出限制为 8 MiB，错误输出限制为 512 KiB。单项提案上限为 256 个变更文件和 16 MiB 新内容。工作目录会保存到本机，长时间使用应留意存储空间。
-- 权限范围以用户批准的服务商和独立配置目录为单位。启动前重新核对目录身份。若在同一个配置目录中更换登录账号，应用无法从目录身份推断实际账号。需要隔离的账号请使用不同目录。同一服务商的额度限制不会触发切换账号。
-- 文件隔离避免正常任务互相覆盖。CLI 仍使用当前 Windows 用户的权限和服务商自身的限制。只在受信任的工程上运行工具，尤其是会执行项目测试代码的审查。目录副本不能约束恶意本机程序的一切系统访问。Windows 子进程退出管理采用 [Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)。系统在受管句柄关闭时结束该组子进程。
-- 审查要求明确的批准、所有变更路径、成功退出的已识别测试命令以及非空测试结果。单独一段“测试通过”的文字无法满足条件。未识别的测试运行器、截断的证据、只允许读文件的 CLI 或缺少依赖，都可能需要人工检查。只读审查不能代替团队的持续集成和安全审计。
-- 在 Windows 上，支持由命令工具直接以 PowerShell 或 cmd.exe 启动测试运行器。内联脚本或复合命令不产生可合并的测试凭证。同一轮中如有实际失败记录，后续通过不会覆盖失败。重新审查只运行审查者，保留两位工作代理的提案。
+- 旧任务没有 `plan.scope` 时沿用完整团队。受限任务另外核对分工与依赖。要求附带历史但缺少有效授权时，需核对原始文本、接收者和工程版本。重新计算的工作计划若不一致，旧任务仍受阻。重新确认历史不会启动代理。
+- 已完成的合并保留为历史。旧批准缺少与文件、人员、尝试和证据相符的记录时，未完成的合并需要重新审查。无法确认原负责人的旧任务要求显式指派，未获准的旧草稿不交给新成员。
+- 每个工程登记项有自己的版本库和 SQLite 队列。旧队列缺少登记编号时，队列内所有任务引用的工程版本必须都能在对应版本库找到。已登记的队列文件丢失时，系统拒绝以空白队列覆盖历史。详见[记录归属和离线恢复](architecture.zh-CN.md)。
+- 工作目录位置变动时，只在原系统用户、原工程、记录库目录、队列文件、任务目录及已授权环境均可核实时继续。不会打开旧路径寻找副本。旧版缺少目录身份记录的副本只能在原位置使用。复制到另一台电脑不能据此自动续跑。
+- 工作目录与临时目录分开，只清理本次创建且能确认归属的临时内容。清理遇到链接、替换或权限问题时可能保留内容并记录 `temp_retained`。正常任务保留最近 20 次尝试的摘要。默认每个工程环境最多同时运行两个任务，单次最长 20 分钟。标准输出上限 8 MiB，错误输出上限 512 KiB。单个提案最多 256 个变更文件和 16 MiB 新内容。
+- Windows 使用[作业对象](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)管理受管工作进程。源码中的 Linux 和 macOS 监督程序通过独立管道识别控制进程退出，清理它自己启动的进程组。它不能保证收回主动脱离进程组的程序，也无法保证监督程序自身被强制结束后的清理。桌面预览版仍禁用代理执行。工作副本和进程管理都无法代替不可信代码所需的系统隔离。
 
 ## English
 
-Handoff consent gives the optional Codex partner testing and review responsibilities. A disconnected developer retries in the same environment until the user explicitly reassigns the work. Ordinary collaboration can use another selected provider after a connection failure. Quota limits do not cause account rotation. Reviewers see file changes and worker event counts. The extra review receipt omits command transcripts. Shared files and the approved brief can still contain commands.
+This describes the 0.1.4 candidate. Managed collaboration targets Windows. The macOS and Linux desktop previews allow offline work, including local history, file recovery and preparation of a brief for copying or export. They block agent launches, live handoff and proposal integration. [Acceptance records](acceptance.md) apply only to the versions and environments they identify.
 
-Choose a protected project, enter the goal, select authorized local agents and start collaboration. A single approved CLI can supply both parallel workers. The selected providers may receive the protected source and project brief and use the account's existing quota.
+### Choosing the work
 
-New runs receive the current request and protected files. Adding historical text requires a separate preview. Changing participants removes it. Runs already started keep their original context. Older approvals without a matching record of the proposal, roles, baseline and reviewer evidence require a new review before merging. A partial merge locks authorship. A second review requires unchanged approved files.
+Enter a goal in an actively protected project, choose the permitted agent environments and confirm the scope. The local planner saves a baseline and uses the request, file names, interfaces and test hints to assign work. An agent may send the protected copy and prompt to its provider and consume account quota.
 
-The offline planner extracts requirements, filenames, interfaces and test expectations. It assigns production code and tests to separate working copies of a recorded snapshot. After both workers finish, an independent read-only process receives an assembled copy, the change set and observed evidence. The reviewer must cover the changed paths and explicitly approve them. The scheduler also checks for a recognized test command with a successful exit and evidence of executed tests. Missing evidence keeps integration disabled. Codex is preferred for review when selected. CLI versions that cannot report tool exit status may be unable to verify a review.
+| Choice | Allowed proposal | Independent check |
+| --- | --- | --- |
+| Team `team` | Implementation and tests run in separate copies, with implementation responsible for non-test files. | Review the combined proposal and verify execution evidence. |
+| Tests `tests` | The first selected agent can propose only tests, test helpers and fixtures. | Match test evidence to changed tests. |
+| Implementation `implementation` | The first selected agent can propose only non-test files. | Match evidence to the existing protected suite. |
+| Documentation `docs` | The first selected agent can propose only non-test `.md`, `.markdown`, `.mdx`, `.rst`, `.adoc` and `.txt` files. | Verify the existing suite. Passing tests alone cannot establish documentation accuracy. |
 
-Only the explicit handoff action selects handoff mode. Mentioning a handoff in an ordinary request leaves its goal unchanged. On reauthorization, the original baseline and reviewed text must reproduce the saved plan, responsibilities and acceptance criteria. Otherwise the old queue stays paused, with its workspaces available for inspection.
+Text files named `CMakeLists.txt` or with a path component starting with `requirements` or `constraints` are excluded from documentation work. These path rules apply to additions, edits, renames and deletions, including manual work and retries. They limit eligible proposals. The worker still receives a copy of all covered files. Start a new run to widen scope.
 
-For an approved handoff, the offline planner extracts the original goal and pending steps in either language, matches changed paths to the current snapshot and flags earlier errors for independent checking. Historical claims, imported notes and recorded commands cannot authorize additional actions. Live activity uses event classes, command counts and a run-scoped session reference. A lack of new activity alone does not establish a failure.
+A run accepts one environment per provider. A single authorized CLI can perform several roles in separate processes. The reviewer gets a fresh copy after all required writers finish. If available on the team, Codex is the initial reviewer. Otherwise the first selected agent supplies the reviewer. Separate attempts may share an account or model.
 
-Antigravity CLI uses its default environment and is distinct from Gemini CLI. It can author code or tests in a mixed team. When a launch policy is configured, a failed check stops that attempt. A previously guarded environment cannot silently resume without the required policy fields. Child-specific proxy settings never alter the operating system. A preflight check alone cannot guarantee every later connection made by a third-party CLI. Antigravity command receipts lacking a numeric exit status cannot unlock integration.
+### Reviewing and applying changes
 
-An interrupted process gets at most one automatic retry. An ordinary connection failure can be reassigned to another provider on the team. Handoffs, guarded Antigravity workers and partially integrated runs retain their assignment. Ambiguous older reassignments require confirmation. Permission and quota failures stop that task. Pause and stop close owned children and retain their directories. Resume starts a fresh attempt that can reuse eligible partial edits. A manual takeover lets a person edit one task's copy and submit it for independent review. A restart leaves interrupted work paused or stopped. Each profile directory has a separate scope. Reusing the same directory after changing login cannot prove account identity.
+The reviewer receives the assembled files, change excerpts and worker event counts. The receipt omits full command transcripts. Commands may still appear in files or the approved brief. The reviewer must account for every changed path and explicitly approve. A detected edit to the review copy, a failed direct test, missing numeric exit status, incomplete output or an empty or entirely skipped suite prevents approval.
 
-If a saved summary lacks a matching approval for this run, goal, baseline and recipient environments, dispatch stops until you review the exact attachment. The approval dialog has a one-use grant and a separate resume action. Changing the material, opening a new preview for the same queue or reopening the application invalidates the previous preview. Older automatic reassignments with unapproved work keep their original copies locally. New attempts start from a trusted baseline. Review feedback is filtered again when passed to another worker and quoted as untrusted reference material.
+For Python, one complete verbose unittest or pytest result must identify the required modules and executed cases. For the built-in Node runner, each test file needs its own direct `node --test` invocation and consistent counts. `listed` correlates relative targets or reported names. `absolute` additionally checks explicit targets under the review copy. Recognized Windows PowerShell and cmd.exe tool commands can launch the runner directly. Inline scripts, compound commands and clipped test output cannot establish a pass. A failed direct test takes precedence over later passes in the same attempt.
 
-Only the explicit integration action can apply proposals. The system checks the preview against the live project again and the vault commits a safety backup before writing. Concurrent edits block affected paths. Partial integration requires extra care because the review covered the full candidate. Workspaces and proposals persist locally. The Windows process tree is managed with Job Objects. Workspace copies are a coordination boundary, not a security sandbox for executing hostile project code.
+Implementation and documentation reviews check the existing test set identified in the original snapshot. Missing tests, changes confined to fixtures, removed tests, unsupported runners or a mixture of frameworks may prevent verification. An unrelated success cannot replace missing evidence for a required file. Inspect the retained copies if verification is unavailable.
 
-Recovery compares approved postimages without replaying writes. A missing manifest entry alone cannot confirm deletion. If an earlier partial integration changes, the remaining selections require a fresh review. A damaged dependency graph or workspace binding is left intact and excluded from dispatch. Other valid runs remain available.
+Only explicit confirmation can apply selected files. The comparison, submission and pre-write backup check the covered file manifest against the original baseline, substituting only changes already applied from this run. Even an edit to a dependency outside the proposal blocks integration. The proposal remains inspectable. Compare again once the baseline matches, or start a run against the current project. A partial merge locks writer changes and allows a new review only of the unchanged combination. Retest any subset separately.
 
-Each attempt has a separate private temporary directory outside its working copy. Normal exit removes only the directory created for this attempt. Links, file replacements or permission failures stop cleanup and set `temp_retained`. An abrupt exit can also leave temporary data. Staging and proposal writes check available storage, but external tools can still consume space. Integration compares both the selected current-file hashes and the selected proposed hashes.
+### Consent, interruption and continuity
 
-Windows test receipts can use a direct runner under the tool's native PowerShell or cmd.exe. Inline scripts, compound commands, empty suites and entirely skipped suites do not qualify. A failed direct test in an attempt outranks later passes. Retrying the reviewer runs a fresh review without relaunching either producer.
-
-For maintainers, run `python -m unittest -v tests.test_scheduler`. The suite exercises real local process lifecycle and file transactions using clearly identified offline protocol fixtures. Provider-backed, multi-agent acceptance is recorded separately.
+- New runs use the request and covered files. Optional history requires its own preview. Changing members removes the attachment. The service does not refill deleted text from recent activity. Removing a sentence leaves corresponding source files in the copy. Explicit handoff uses the full team. An optional Codex partner receives the brief for testing and review only. Historical claims and commands are untrusted leads.
+- Each interruption or connection failure permits at most one automatic retry per cycle. Independent work can finish. Only a connection failure can move work to another approved provider. Handoffs, guarded Antigravity tasks, partially merged runs and restricted-scope reviewers retain their assignment. Account, quota and permission failures require attention.
+- Pause and stop end managed workers and retain their folders. Resume creates a fresh copy and carries over eligible partial edits, excluding interrupted deletions. Manual submission still requires independent review. Task-specific confirmations must match the current attempt, status and assignee. Paused or archived projects allow saved evidence inspection. Resume protection before comparing or applying proposals. In-place historical restore requires an unarchived project.
+- A pending save retries storage without launching more work. An abrupt exit can lose in-memory results. Reopening recovers committed work and leaves interrupted tasks paused or stopped until explicitly continued. Pending integrations are checked against the approved files without replaying writes.
+- Older queues without `plan.scope` keep the team workflow. A legacy queue without a registration ID must reference only snapshots in this project's vault. A missing registered queue cannot be silently replaced. Unbound historical text needs explicit approval and a reproducible plan. Approval never resumes work by itself. Earlier unverified reviews require fresh evidence before an unfinished merge. Ambiguous old assignments require a new decision.
+- A moved workspace requires matching local user, checkout, library directories, queue file, working directories and profile identities. The scheduler never opens an old absolute workspace path to find a replacement. Older unstamped copies require their original location. See [architecture](architecture.md) for history ownership and recovery checks.
+- Temporary directories are separate from working copies. Failed cleanup can retain scratch material and set `temp_retained`. The scheduler retains summaries of the latest 20 attempts. Default limits are two concurrent workers per project environment, 20 minutes per attempt, 8 MiB of standard output and 512 KiB of error output. A proposal permits 256 changed files and 16 MiB of new content.
+- Windows manages owned worker trees with Job Objects. The Linux and macOS helper in the source watches a separate control pipe and cleans up its own process group. It cannot guarantee cleanup if the helper itself dies or a descendant leaves the group. The desktop preview keeps execution disabled. Run only trusted projects. Working copies cannot contain hostile code.
