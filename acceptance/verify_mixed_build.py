@@ -1,6 +1,6 @@
-"""Independently rebuild a reviewed live_mixed.py --codex-lead disposable exercise.
+"""Independently rebuild a reviewed live_mixed.py lead or interruption exercise.
 
-Run only after inspecting all three files. Use the digest from inspection and
+Run only after inspecting all approved files. Use the digest from inspection and
 the observed test count, not a digest or a count supplied by the exercise.
 Only a fresh copy of the exact approved files is executed.
 """
@@ -23,7 +23,7 @@ else:
     from . import verify_mixed as mixed
 
 
-def checked_sources(root, approved, report):
+def checked_sources(root, approved, report, *, interruption=False):
     checker.require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
     checker.require(os.name == "nt" and root.is_absolute() and root.drive.upper() == "D:"
                     and ".." not in root.parts and len(root.parts) >= 3)
@@ -32,10 +32,12 @@ def checked_sources(root, approved, report):
     before, first = mixed.receipt(root / "evidence.json", 2 * 1024 * 1024)
     after, second = mixed.receipt(root / "integration.json", 2 * 1024 * 1024)
     checker.require(before["approval_digest"] == approved)
-    verified = mixed.assess(before, after, require_lead=True)
+    verified = mixed.assess(before, after, require_lead=not interruption, require_interruption=interruption)
     checker.require(verified["result"] == "PASS" and all(verified["checks"].values()))
-    hashes = {**after["proposed"], "units.py": after["handoff"]["lead_sha256"]}
-    checker.require(set(hashes) == {*checker.NAMES, "units.py"})
+    hashes = dict(after["proposed"])
+    checker.require(set(hashes) == set(checker.NAMES))
+    if not interruption:
+        hashes["units.py"] = after["handoff"]["lead_sha256"]
     sources = {}
     for name, expected in hashes.items():
         code = checker.read(root / "duration" / name)
@@ -43,7 +45,7 @@ def checked_sources(root, approved, report):
         compile(code, name, "exec")
         sources[name] = code
     report.update(inspection_sha256=first, integration_sha256=second, files=hashes,
-                  separate_processes=1 + len(after["processes"]), observed_parallel=True,
+                  separate_processes=int(not interruption) + len(after["processes"]), observed_parallel=True,
                   receipt_checks=len(verified["checks"]), compiled=True)
     return sources
 
@@ -53,12 +55,13 @@ def main():
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--run-reviewed-code", required=True, metavar="INSPECTION_DIGEST")
     parser.add_argument("--expected-tests", type=int, required=True)
+    parser.add_argument("--require-interruption", action="store_true")
     args = parser.parse_args()
     report = {"schema": "agent-blackbox.mixed-build.v1", "result": "INCOMPLETE",
               "utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "stage": "approval"}
     try:
         checker.require(1 <= args.expected_tests <= 1000)
-        sources = checked_sources(args.root, args.run_reviewed_code, report)
+        sources = checked_sources(args.root, args.run_reviewed_code, report, interruption=args.require_interruption)
         report["test_receipt"] = {"executed": args.expected_tests}
         report["stage"] = "isolated_copy"
         checker.execute(args.root, sources, report)

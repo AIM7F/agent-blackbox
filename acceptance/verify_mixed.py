@@ -133,7 +133,49 @@ def lead_checks(before, after):
     }
 
 
-def assess(before, after, *, require_lead=False):
+def uninterrupted_peer(record):
+    """Verify two overlapping pairs and a single replacement test worker."""
+    fault = record["interruption"]
+    tasks = {t["role"]: t for t in record["tasks"]}
+    by_attempt = {(p["role"], p["attempt"]): p for p in record["processes"]}
+    if (len(record["processes"]) != 4
+            or len({p["identity"] for p in record["processes"]}) != 4
+            or set(by_attempt) != {("implementation", 1), ("tests", 1), ("tests", 2), ("review", 1)}):
+        return False
+    impl, initial, replacement = (by_attempt[key] for key in (("implementation", 1), ("tests", 1),
+                                                              ("tests", 2)))
+    attempts = fault["attempts"]
+    if len(attempts) != 2:
+        return False
+    first, second = attempts
+    overlap = False
+    for observation in record["observations"]:
+        current = {t[0]: t for t in observation["tasks"]}
+        if (current["tests"][2:5] == [1, "running", initial["pid"]]
+                and current["implementation"][2:5] == [1, "running", impl["pid"]]
+                and current["tests"][6] == fault["activity"] and when(observation["at"]) <= when(fault["at"])):
+            overlap = True
+    return bool(overlap and fault["activity"] in ("connected", "waiting", "message", "command", "tool")
+                and fault["retained_child_handle"] is True and fault["peer_continued"] is True
+                and fault["role"] == "tests" and type(fault["attempt"]) is int and fault["attempt"] == 1
+                and fault["identity"] == initial["identity"] and fault["peer"] == impl["identity"]
+                and [impl["identity"], initial["identity"]] in record["overlap"]
+                and [impl["identity"], replacement["identity"]] in record["overlap"]
+                and first["agent"] == second["agent"] == "codex"
+                and type(first["attempt"]) is int and first["attempt"] == 1 and second["attempt"] == 2
+                and first["status"] == "failed" and first["error"] == "interrupted"
+                and type(first["exit_code"]) is int and first["exit_code"] == 1
+                and type(fault["exit_code"]) is int and fault["exit_code"] == first["exit_code"]
+                and second["status"] == "done" and not second["error"] and success(second["exit_code"])
+                and second["finished_at"] == tasks["tests"]["finished"]
+                and tasks["implementation"]["attempt"] == tasks["review"]["attempt"] == 1
+                and tasks["tests"]["attempt"] == 2
+                and max(when(initial["seen"]), when(impl["seen"])) <= when(fault["at"])
+                <= when(fault["confirmed_at"]) <= when(tasks["implementation"]["finished"])
+                and when(fault["at"]) <= when(first["finished_at"]) <= when(replacement["seen"]))
+
+
+def assess(before, after, *, require_lead=False, require_interruption=False):
     lead = before.get("scenario") == "live-mixed-lead-v1"
     if (before.get("scenario") not in ("live-mixed-handoff-v1", "live-mixed-lead-v1")
             or after.get("scenario") != before["scenario"]
@@ -215,6 +257,10 @@ def assess(before, after, *, require_lead=False):
                  "native session recovery, account identity or human reviewer identity.")
     elif require_lead:
         checks["separate_native_lead"] = False
+    if "interruption" in before or "interruption" in after or require_interruption:
+        checks["interrupted_worker_replaced_while_peer_continued"] = (
+            not lead and "interruption" in before and "interruption" in after and uninterrupted_peer(after)
+        )
     return {
         "schema": "agent-blackbox.mixed-verification.v1",
         "result": "PASS" if all(checks.values()) else "FAIL", "checks": checks,
@@ -227,11 +273,12 @@ def main():
     parser.add_argument("inspection", type=Path)
     parser.add_argument("integration", type=Path)
     parser.add_argument("--require-lead", action="store_true", help="require the separate live Codex lead scenario")
+    parser.add_argument("--require-interruption", action="store_true", help="require both test-worker attempts")
     args = parser.parse_args()
     try:
         before, first = receipt(args.inspection, 2 * 1024 * 1024)
         after, second = receipt(args.integration, 2 * 1024 * 1024)
-        report = assess(before, after, require_lead=args.require_lead)
+        report = assess(before, after, require_lead=args.require_lead, require_interruption=args.require_interruption)
         report.update(inspection_sha256=first, integration_sha256=second)
     except (AttributeError, KeyError, OSError, OverflowError, RecursionError, TypeError, ValueError):
         print("Incomplete, unreadable or unsupported mixed-provider evidence.", file=sys.stderr)

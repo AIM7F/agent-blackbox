@@ -81,7 +81,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Documentation self-test failed." }
           python -B acceptance/check_docs.py
           if ($LASTEXITCODE -ne 0) { throw "Documentation verification failed." }
-          python -B -m unittest acceptance.test_client_timeout acceptance.test_source_archive acceptance.test_guest_inventory acceptance.test_relaunch acceptance.test_first_use acceptance.test_rebuild
+          python -B -m unittest acceptance.test_interrupt_fixture acceptance.test_client_timeout acceptance.test_source_archive acceptance.test_guest_inventory acceptance.test_relaunch acceptance.test_first_use acceptance.test_rebuild
           if ($LASTEXITCODE -ne 0) { throw "Archive and guest verifier tests failed." }
           python -B -m unittest acceptance.test_delivery_checks acceptance.test_multi_receipt
 
@@ -131,7 +131,7 @@ jobs:
         run: npm run test:ui
 
       - name: Verify local IPC framing, failure handling and shutdown
-        run: node --test acceptance/bridge.test.cjs acceptance/practice.test.cjs
+        run: node --test acceptance/bridge.test.cjs acceptance/practice.test.cjs acceptance/ui_inventory.test.cjs
 
       - name: Build the renderer
         run: npm run ui

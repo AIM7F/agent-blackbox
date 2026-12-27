@@ -8,6 +8,7 @@ The harness neither supplies credentials nor initiates login.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import ast
 import ctypes
 from ctypes import wintypes
@@ -241,7 +242,7 @@ def active(run):
     )
 
 
-def observe(service, record, work, binaries, launches, save):
+def observe(service, record, work, binaries, launches, save, fault=None):
     previous, identities = None, {}
     while True:
         [run] = service.request("runs", {"project": record["project"]})
@@ -279,7 +280,31 @@ def observe(service, record, work, binaries, launches, save):
             previous = sample
             save()
             print(now(), " ".join(f"{s[0]}={s[3]}({s[2]})" for s in sample), flush=True)
+        if fault and not fault.used and set(alive) == {"implementation", "tests"}:
+            tasks = {t["id"]: t for t in run["tasks"]}
+            target = tasks["tests"]
+            signal = (target.get("activity") or {}).get("kind")
+            if signal in ("connected", "waiting", "message", "command", "tool") and target["attempt"] == 1:
+                proof = fault.interrupt(run["id"], target, alive["tests"], native_identity, now)
+                neighbor = native_identity(tasks["implementation"]["pid"], binaries["antigravity"])
+                proof.update(activity=signal, peer_continued=bool(neighbor and neighbor == alive["implementation"]),
+                             peer=alive["implementation"])
+                record["interruption"] = proof
+                save()
         if not active(run):
+            if fault:
+                require(fault.used and record["interruption"]["peer_continued"], "fault_not_observed")
+                task = next(t for t in run["tasks"] if t["id"] == "tests")
+                attempts = task["attempts"]
+                record["interruption"]["attempts"] = [
+                    {k: a.get(k) for k in ("agent", "attempt", "status", "error", "exit_code", "finished_at")}
+                    for a in attempts
+                ]
+                save()
+                require(len(attempts) == 2 and attempts[0]["error"] == "interrupted"
+                        and attempts[0]["status"] == "failed" and attempts[0]["exit_code"] == 1
+                        and attempts[1]["status"] == "done" and attempts[1]["exit_code"] == 0,
+                        "interrupted_worker_not_recovered")
             return run
         time.sleep(0.6)
 
@@ -421,7 +446,7 @@ def lead_brief(packet):
     return brief
 
 
-def run_live(work, receipt, save):
+def run_live(work, receipt, save, *, interrupt_test_worker=False):
     project, library = work / "duration", work / "state"
     with_lead = receipt["scenario"] == LEAD_SCENARIO
     if with_lead:
@@ -481,12 +506,17 @@ def run_live(work, receipt, save):
             receipt["handoff"].update(brief_digest=receipt["brief_digest"], recovered_after_service_restart=True,
                                       recipient_started=now())
         save()
+        fault = None
+        if interrupt_test_worker:
+            from acceptance.interrupt_fixture import SoleTestChild
+            fault = SoleTestChild(library / "projects" / key / "collaboration/work", binaries["codex"])
         launched = True
-        run = service.request("handoff", {"project": key, "target": {"id": "antigravity"},
-                                         "partners": [{"id": "codex"}], "language": "en",
-                                         "text": brief, "confirmed": True})
-        receipt["run"] = run["id"]
-        run = observe(service, receipt, work, binaries, launches, save)
+        with fault.track() if fault else nullcontext():
+            run = service.request("handoff", {"project": key, "target": {"id": "antigravity"},
+                                             "partners": [{"id": "codex"}], "language": "en",
+                                             "text": brief, "confirmed": True})
+            receipt["run"] = run["id"]
+            run = observe(service, receipt, work, binaries, launches, save, fault)
         approved, token = inspect(service, project, run, receipt)
         receipt.update(stage="inspection", proposed=approved, approval_digest=token,
                        original_intact=True, inspected_at=now())
@@ -547,7 +577,11 @@ def main():
     parser.add_argument("--codex-lead", action="store_true",
                         help="Run an extra Codex author and link only this new fixture session")
     parser.add_argument("--integrate", metavar="DIGEST", help="Approve already inspected fixture files by digest")
+    parser.add_argument("--interrupt-test-worker", action="store_true",
+                        help="Once only. Terminate the first test worker created in this disposable exercise.")
     args = parser.parse_args()
+    if args.interrupt_test_worker and (args.integrate is not None or args.codex_lead):
+        parser.error("Interruption requires a fresh exercise without a lead or integration.")
     work = args.work
     if os.name != "nt" or not work.is_absolute() or work.drive.upper() != "D:" or ".." in work.parts:
         parser.error("Use a new absolute Windows directory on D:.")
@@ -575,7 +609,7 @@ def main():
             write_receipt(destination, receipt)
 
         if args.integrate is None:
-            run_live(work, receipt, save)
+            run_live(work, receipt, save, interrupt_test_worker=args.interrupt_test_worker)
         else:
             integrate(work, receipt, args.integrate, save)
         receipt["finished"] = now()

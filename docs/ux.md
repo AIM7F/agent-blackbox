@@ -1,5 +1,13 @@
 # Desktop usability and accessibility checks
 
+## Control inventory
+
+Run `node --max-old-space-size=96 acceptance/ui_inventory.cjs --review` after installing dependencies. [The scanner](../acceptance/ui_inventory.cjs) reports static JSX sites in the renderer. Omit `--review` for the line-by-line list or use `--json` for structured findings. It never runs an application or invokes a button handler.
+
+The audited source has 128 interactive native templates. These include 107 button handlers, 13 editable fields with bindings and 8 native disclosures. There are 68 overlapping local component call sites. The disabled recipient option and the conditional cancel action require review. A bound handler alone gives no evidence that an action succeeds. Test permission, busy, keyboard, disabled and repeated states separately in a running application.
+
+中文核对。静态清单在 12 个源文件中识别出 128 处可操作控件，其中有 107 个按钮。另有 68 个组件调用，与前者重叠。失效收件人占位项与按任务状态出现的取消操作均已核对代码。仍需实际操作验证所有状态，包括键盘和异常路径。
+
 For a first-time user study, use the [five-minute trial](first-use-trial.md). It provides a disposable task and an observation sheet. Automated timings below exclude human choice and installation.
 
 ## Reproduce the desktop path
