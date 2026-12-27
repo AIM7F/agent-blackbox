@@ -78,6 +78,14 @@ import sys
 import threading
 import time
 
+# Keep only a bounded failure category from the disposable controller.
+# Never put captured process arguments, paths or child streams in a report.
+def failure(kind, error, traceback):
+    safe = {OSError: "OS", TimeoutError: "timeout", ValueError: "value", RuntimeError: "runtime",
+            ImportError: "import", ModuleNotFoundError: "module"}
+    Path("failure").write_text(safe.get(kind, "other"), encoding="ascii")
+
+sys.excepthook = failure
 sys.path.insert(0, os.environ["FIXTURE_SOURCE"])
 from blackbox.jobs_process import execute
 
@@ -105,7 +113,7 @@ if mode == "cancelled":
     def cancel():
         deadline = time.monotonic() + 10 * SCALE
         while not Path("finish").exists() and time.monotonic() < deadline:
-            time.sleep(0.01)
+            time.sleep(0.01 * SCALE)
         event.set()
     threading.Thread(target=cancel, daemon=True).start()
 if mode == "pre_cancelled":
@@ -191,6 +199,10 @@ def _check(folder: Path, mode: str) -> None:
                             or witness.stat().st_size <= pulse):
                         raise RuntimeError
                 finally:
+                    if (folder / "failure").is_file():
+                        code = (folder / "failure").read_text(encoding="ascii")
+                        if code in {"OS", "timeout", "value", "runtime", "import", "module", "other"}:
+                            DIAG["controller_failure"] = code
                     DIAG.update(controller=controller.poll(), peer=peer.poll(),
                                 signals=[bool(size) for size in _beats(tasks)])
                     (folder / "stop").touch()
