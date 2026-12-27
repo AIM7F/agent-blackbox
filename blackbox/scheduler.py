@@ -416,7 +416,13 @@ class Scheduler:
                     run["recovery"] = "recheck"
                 self._save(run)
                 continue
-            if not any(t["status"] in _ACTIVE for t in run["tasks"]) and not _needs_resume(run):
+            # Older failed takeovers could leave an active queue with a
+            # drained dependency. Reopen it paused instead of reporting a
+            # permanently busy queue with no worker capable of finishing it.
+            stranded = run["_mode"] == "active" and any(
+                t["status"] in ("paused", "stopped") for t in run["tasks"]
+            )
+            if not stranded and not any(t["status"] in _ACTIVE for t in run["tasks"]) and not _needs_resume(run):
                 if self._quarantine_switches(run):
                     self._save(run)
                 continue
@@ -555,7 +561,9 @@ class Scheduler:
             raise ValueError("Antigravity supports only its default environment.")
         if profile is not None:
             profile = local_folder(str(profile))
-            if overlaps(self.root, profile) or overlaps(self.data, profile):
+            # Gemini selects a home, with its private configuration under
+            # .gemini. Check that effective folder below, including redirects.
+            if name != "gemini" and (overlaps(self.root, profile) or overlaps(self.data, profile)):
                 raise ValueError("Keep agent account directories outside project and queue folders.")
         # Bind the selector and directory identity, never inspect credential contents.
         effective = adapters.profile_home(name, profile).resolve()
@@ -707,6 +715,14 @@ class Scheduler:
             self._drive(run["id"])
             return self.get(run["id"])
 
+    def _next_attempt(self, run_id: str, task: dict) -> int:
+        # A failed manual staging operation can leave a partial directory
+        # before its attempt is committed. Never reuse or overwrite it.
+        attempt = task["attempt"] + 1
+        while os.path.lexists(self._work.path(run_id, task["id"], attempt)):
+            attempt += 1
+        return attempt
+
     def _drive(self, run_id: str) -> None:
         """A request or completion authorizes dependencies of this run only."""
         if (self._closed or len(self._active) >= self._capacity or self._pending_modes
@@ -723,7 +739,7 @@ class Scheduler:
             key = (run_id, task["id"])
             if key in self._active or not _eligible(run, task):
                 continue
-            task["attempt"] += 1
+            task["attempt"] = self._next_attempt(run_id, task)
             folder = self._work.path(run_id, task["id"], task["attempt"])
             task.update(status="running", detail="Preparing a separate working copy.", started_at=utc(),
                         finished_at=None, workspace=str(folder), pid=None, output="", evidence=[], error=None,
@@ -1145,9 +1161,7 @@ class Scheduler:
             if folder.is_dir() and local_folder(str(folder)).is_relative_to(self.data):
                 task["workspace"] = str(folder)
                 return
-        attempt = task["attempt"] + 1
-        while self._work.path(run["id"], task["id"], attempt).exists():
-            attempt += 1
+        attempt = self._next_attempt(run["id"], task)
         folder = self._work.materialize(run, {**task, "attempt": attempt}, task.get("_seed", {}), threading.Event())
         task.update(workspace=str(folder), attempt=attempt, _materialized=attempt)
 
@@ -1298,31 +1312,39 @@ class Scheduler:
                 if self._unsaved(run_id):
                     raise ValueError("pending_save")
                 task = _task(run, task_id)
+                # The pause was persisted before draining this role. Leave it
+                # intact on any preparation error. A sibling can still finish
+                # and publish its work, but only an explicit resume may launch
+                # a replacement for the interrupted dependency.
+                if action == "complete":
+                    changes = self._work.collect(run, task)
+                    self._invalidate_review(run, task)
+                    task.update(self._result(task_id, changes))
+                    task.update(finished_at=utc(), pid=None, exit_code=None, evidence=[], output="Manual edits.")
+                    self._archive(task)
+                elif action == "takeover":
+                    self._prepare_manual(run, task)
+                    self._invalidate_review(run, task)
+                    task.update(status="manual", detail="Edit only this task's isolated folder, then save your work.",
+                                files=[], _changes={}, error=None)
+                else:
+                    self._retain_partial(run, task)
+                    self._invalidate_review(run, task)
+                    if choice is not None:
+                        self._assign(task, run["_agents"], choice)
+                        task.pop("_must_reassign", None)
+                    task.update(status="queued", detail="Queued for another attempt.", files=[], _changes={},
+                                _retries=0, error=None)
                 run["_mode"] = mode if mode != "stopped" else "paused"
-                try:
-                    if action == "complete":
-                        changes = self._work.collect(run, task)
-                        self._invalidate_review(run, task)
-                        task.update(self._result(task_id, changes))
-                        task.update(finished_at=utc(), pid=None, exit_code=None, evidence=[], output="Manual edits.")
-                        self._archive(task)
-                    elif action == "takeover":
-                        self._prepare_manual(run, task)
-                        self._invalidate_review(run, task)
-                        task.update(status="manual", detail="Edit only this task's isolated folder, then save your work.",
-                                    files=[], _changes={}, error=None)
-                    else:
-                        self._retain_partial(run, task)
-                        self._invalidate_review(run, task)
-                        if choice is not None:
-                            self._assign(task, run["_agents"], choice)
-                            task.pop("_must_reassign", None)
-                        task.update(status="queued", detail="Queued for another attempt.", files=[], _changes={},
-                                    _retries=0, error=None)
-                finally:
-                    self._save(run)
-                    self._drive(run_id)
+                self._save(run)
+                self._drive(run_id)
                 return self.get(run_id)
+
+    def invalidate_previews(self) -> None:
+        """Drop outstanding user confirmations when project protection changes."""
+        with self._lock:
+            self._previews.clear()
+            self._history_preview = None
 
     def preview(self, run_id: str) -> list[dict]:
         with self._lock:

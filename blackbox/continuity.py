@@ -16,7 +16,7 @@ from .continuity_contract import (
     MAX_PATHS, MAX_RENDER_CHARS, MAX_RUNS, MAX_TASKS, RUN_STATES, SOURCE_PATTERN, TASK_STATES,
     TEST_RESULTS, VERDICTS, VERSION, validate_shape,
 )
-from .continuity_render import render
+from .continuity_render import _quote, render
 from .privacy import contains_secret
 from .vault_paths import Excluded, path_key, validate_path
 
@@ -51,6 +51,9 @@ _MASKED_FIELD = re.compile(
     r"""(?<![^\s'"])(?:[\w.-]{1,96}[ \t]*[:=][ \t]*|--?[\w.-]{1,96}[ \t]+)"""
     r"""\[REDACTED\](?="(?: · e-[0-9a-f]{16})?(?:\r?\n\S[^\r\n]{0,63} · |\Z))"""
 )
+_BRIEF_TITLES = {"Agent Blackbox · " + label + " · " + VERSION
+                 for label in ("工程交接与恢复摘要", "Project continuity brief")}
+_ORIGIN = re.compile(r" · e-[0-9a-f]{16}\Z")
 _MAX_EVENT_CHARS = 6_400
 _ENCODING = re.compile(r"%(?:[0-9A-Fa-f]{2})|&(?:#[0-9]{1,8}|#[xX][a-fA-F0-9]{1,8}|[A-Za-z]{2,24});")
 
@@ -87,6 +90,38 @@ def _ref(prefix: str, *keys: object) -> str:
     return prefix + "-" + hashlib.sha256(text.encode("ascii")).hexdigest()[:16]
 
 
+def _import_quotes(text: str) -> str:
+    """Unpack one verified layer of JSON quoting in an imported display brief."""
+    if len(text) > MAX_RENDER_CHARS or text.partition("\n")[0] not in _BRIEF_TITLES:
+        return _REDACTED
+    # A literal backslash, drive prefix or real location must never acquire
+    # an exemption just because another part of the note contains a quote.
+    if (r"\\" in text or re.search(r"(?i)(?<!\w)[a-z]:[\\/]", text)
+            or _LOCAL_OR_REMOTE.search(text.replace(r'\"', '"'))):
+        return _REDACTED
+    lines = []
+    for line in text.split("\n"):
+        if r'\"' not in line:
+            lines.append(line)
+            continue
+        label, separator, body = line.partition(' · "')
+        if not separator or not label or '"' in label or "\\" in label:
+            return _REDACTED
+        tail = _ORIGIN.search(body)
+        origin = tail[0] if tail else ""
+        encoded = '"' + body.removesuffix(origin)
+        try:
+            field = json.loads(encoded)
+        except ValueError:
+            return _REDACTED
+        # Refuse non-canonical escapes, nested escape layers and anything
+        # unsafe when considered independently of its surrounding record.
+        if ("\\" in field or _quote(field, 1200) != encoded or _filtered(field) != field):
+            return _REDACTED
+        lines.append(label + " · " + field + origin)
+    return "\n".join(lines)
+
+
 def _filtered(text: str, *, imported: bool = False) -> str:
     # Filter before clipping so a truncated token can never evade detection.
     if len(text) > 32_768 or contains_secret(text):
@@ -96,6 +131,10 @@ def _filtered(text: str, *, imported: bool = False) -> str:
     # Remove only the already filtered field, then run all ordinary checks.
     if imported and text.startswith("Agent Blackbox · "):
         text = _MASKED_FIELD.sub(_REDACTED, text)
+        if r'\"' in text:
+            text = _import_quotes(text)
+            if contains_secret(text):
+                return _REDACTED
     visible = "".join(
         " " if ch.isspace() else ch for ch in text
         if ch.isspace() or unicodedata.category(ch) not in {"Cf", "Cc", "Cs"}

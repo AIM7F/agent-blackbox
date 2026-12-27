@@ -312,7 +312,10 @@ class Service:
             self.db.interrupted = False
             return None
         if method == "protect":
-            return self._public(self.projects.protect(**params))
+            key = self.projects.protect(**params)
+            # Selecting a previously paused folder can reactivate it here.
+            self._invalidate_previews(key)
+            return self._public(key)
         if method == "add_profile":
             return self.projects.add_profile(**params)
         if method == "remove_profile":
@@ -451,8 +454,22 @@ class Service:
                 raise
             raise ValueError("applied_sync_pending") from None
 
+    def _invalidate_previews(self, key):
+        """Expire pending confirmations for this project without opening a dormant queue."""
+        for comparison in tuple(self.comparisons):
+            if comparison[0] == key:
+                self.comparisons.pop(comparison, None)
+        if self.rescue and self.rescue[0] == key:
+            self.rescue = None
+        if scheduler := self.schedulers.get(key):
+            scheduler.invalidate_previews()
+
     def _project_action(self, row, method, params):
         key = row["id"]
+        # Archive must be reversed explicitly, even for stale controls from
+        # a project that was still active when the screen was opened.
+        if row["archived"] and method in {"pause", "resume", "restore"}:
+            raise ValueError("project_archived")
         if row["agent"] == "antigravity" and method in {"session_directory", "link_session", "resume_session"}:
             raise ValueError("unsupported_session")
         if method in {"pause", "archive"}:
@@ -471,7 +488,10 @@ class Service:
             if busy:
                 raise ValueError("active_run")
             self.projects.deactivate(key, archive=method == "archive")
+            self._invalidate_previews(key)
             return self._public(key)
+        if method in {"resume", "unarchive"}:
+            self._invalidate_previews(key)
         if method == "unarchive" and row["archived"]:
             try:
                 self.projects.root(row)
@@ -579,6 +599,12 @@ class Service:
         if method == "control":
             return self._control(row, params)
         if method in {"proposals", "proposal_preview", "integrate"}:
+            # Even a proposal diff captures a pre-merge snapshot. Inactive
+            # projects may still display saved tasks and review evidence.
+            if row["archived"]:
+                raise ValueError("project_archived")
+            if not row["active"]:
+                raise ValueError("paused")
             self.projects.root(row)
         if method == "proposals":
             return self._scheduler(row).preview(params["run"])

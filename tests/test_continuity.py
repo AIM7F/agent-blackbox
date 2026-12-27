@@ -527,6 +527,54 @@ class ContinuityTests(unittest.TestCase):
 
 
 class ImportSafetyTests(unittest.TestCase):
+    def test_import_preserves_ordinary_quoted_examples_in_both_formats(self):
+        for language in ("zh", "en"):
+            for index, message in enumerate((
+                'Display "plain text" while editing.',
+                '{"name": "DISPLAY_THEME", "value": "Readable"}',
+                'const theme = process.env["THEME"] || "Readable";',
+                'mode = get_mode() or "Readable"',
+            )):
+                with self.subTest(language=language, case=index):
+                    source = build_packet({"goal": message}, [{"kind": "request", "text": message}], [], [])
+                    brief = render_packet(source, language)
+                    note = {"kind": "note", "source": "import", "text": brief}
+                    packet = build_packet({}, [note], [], [])
+                    restored = load_packet(dump_packet(packet))
+                    event, = restored["events"]
+                    self.assertIsNone(restored["project"]["goal"])
+                    self.assertEqual((event["kind"], event["source"]), ("note", "import"))
+                    self.assertIn(message, event["text"])
+                    self.assertIn(source["events"][0]["ref"], event["text"])
+                    self.assertIn(json.dumps(message, ensure_ascii=False)[1:-1], render_packet(restored, language))
+
+    def test_import_rechecks_untrusted_quoted_fields_and_surrounding_text(self):
+        base = render_packet(build_packet({"goal": 'Use "plain" text.'}, [], [], []), "en")
+        marker = SYNTHETIC_MARKER
+        ordinary = json.dumps('Display "plain" text.')
+        quoted = [
+            json.dumps('Show "' + item + '"') for item in (
+                "D:\\private\\" + marker, "/" + "home/" + marker, "https://example.invalid/" + marker,
+                "https%253A%252F%252Fexample.invalid%252F" + marker,
+                "mailto:" + marker + "@example.invalid", "Bearer " + marker,
+                "token" + "=" + marker, "https:" + '" + "//' + marker,
+                "token" + "=part;" + marker,
+            )
+        ]
+        quoted += [json.dumps(quoted[0]), json.dumps(quoted[2]), json.dumps(quoted[5]),
+                   ordinary + marker, ordinary[:-1] + marker,
+                   ordinary[:-1] + r'\u002fhome\u002f' + marker + '"']
+        rows = ["Note · " + item for item in quoted]
+        rows += ["D:\\private\\" + marker + " · " + ordinary,
+                 "Note · " + ordinary + "\nGoal · Bearer " + marker,
+                 "Note · " + ordinary + "\nGoal · token" + "=\n" + marker]
+        for index, row in enumerate(rows):
+            with self.subTest(case=index):
+                note = {"kind": "note", "source": "import", "text": base + "\n" + row}
+                packet = build_packet({}, [note], [], [])
+                self.assertFalse(marker in dump_packet(packet))
+                self.assertFalse(marker in render_packet(packet))
+
     def test_antigravity_offline_transfer_respects_launch_and_session_limits(self):
         with local_registry() as (app, base):
             self.assertTrue({"claude", "antigravity"}.issubset(app.request("state", {})["blocked_agents"]))

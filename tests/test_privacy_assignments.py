@@ -39,6 +39,46 @@ class AssignmentPrivacyTests(unittest.TestCase):
                          "password" + " = process.env.PASSWORD"):
             self.assertEqual(redact(ordinary), ordinary)
 
+    def test_reference_syntax_can_be_saved_without_reading_any_environment(self):
+        for snippet in (
+            "const token = process.env.GITHUB_TOKEN;",
+            'client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])',
+            'client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))',
+            "ctx = dict(api_key=os.environ['OPENAI_API_KEY'], other=42)",
+            "cfg = [dict(password=os.getenv('EXAMPLE'))]",
+            "headers = {token: process.env.FIRST_TOKEN};",
+        ):
+            with self.subTest(snippet=snippet):
+                self.assertEqual(redact(snippet), snippet)
+                self.assertFalse(contains_secret(snippet))
+
+    def test_only_the_whole_reference_can_bypass_redaction(self):
+        marker = "SyntheticOnly"
+        for raw in (
+            'os.environ["EXAMPLE"]' + ")+ " + marker,
+            'os.environ["EXAMPLE"]' + ";" + marker,
+            'os.environ.get("EXAMPLE", "' + marker + '")',
+            "os.getenv('EXAMPLE','" + marker + "')",
+            'os.environ["EXAMPLE"] or "' + marker + '"',
+            'process.env.EXAMPLE + "' + marker + '"',
+            'process.env.EXAMPLE?? "' + marker + '"',
+            "process.env.EXAMPLE \n || '" + marker + "'",
+            "process.env.EXAMPLE," + marker,
+            "process.env.EXAMPLE;" + marker,
+        ):
+            with self.subTest(raw=raw):
+                before = "token" + " = " + raw
+                self.assertTrue(contains_secret(before))
+                self.assertNotIn(marker, redact(before))
+                self.assertEqual(redact(redact(before)), redact(before))
+        for text in (
+            "token" + '="process.env.EXAMPLE;"',
+            "https://example.invalid/?token" + "=process.env.EXAMPLE;",
+            "tool --password process.env.EXAMPLE",
+        ):
+            self.assertTrue(contains_secret(text))
+            self.assertNotIn("EXAMPLE", redact(text))
+
     def test_json_neighbors_and_rendered_quotes_survive_refiltering(self):
         raw = json.dumps({"password": "&SyntheticOnly", "visible": "ok", "token": "x;SyntheticOnly"},
                          separators=(",", ":"))

@@ -58,13 +58,17 @@ function AddProfile({ onClose }: { onClose: () => void }) {
   const configurable = state.agents.filter(item => item.id !== 'antigravity')
   const [agent, setAgent] = useState<AgentId>(configurable[0]?.id ?? 'codex')
   const [label, setLabel] = useState('')
-  const [path, setPath] = useState('')
+  const [path, setPath] = useState<string | null>('')
   const browse = () => op.run(async () => {
     const choice = await api.chooseFolder('profile')
     if (choice) setPath(choice)
   })
   const add = () => op.run(async () => {
-    await api.addProfile(agent, label.trim(), path)
+    if (!path) return
+    await api.addProfile(agent, label.trim(), path).catch(error => {
+      setPath(null)
+      throw error
+    })
     await refresh()
     notify(t('已添加独立环境。', 'Separate environment added.'))
     onClose()
@@ -91,7 +95,9 @@ function AddProfile({ onClose }: { onClose: () => void }) {
         ? t('选择此账号的 Codex 配置目录，通常是 .codex。', 'Select this account’s Codex configuration folder, usually .codex.')
         : t('选择此账号的 Claude Code 配置目录，通常是 .claude。', 'Select this account’s Claude Code configuration folder, usually .claude.')}</p>
     <div className="row wrap">
-      <button className="button" onClick={browse} disabled={op.busy}><FolderOpen size={16} />{t('选择配置目录', 'Choose configuration folder')}</button>
+      <button className="button" onClick={browse} disabled={op.busy} data-testid={path === null ? 'profile-reselect' : undefined}>
+        <FolderOpen size={16} />{path === null ? t('重新选择配置目录', 'Choose configuration folder again') : t('选择配置目录', 'Choose configuration folder')}
+      </button>
       {path && <span className="hint break">{path}</span>}
     </div>
     {op.error && <Alert tone="bad">{op.error}</Alert>}

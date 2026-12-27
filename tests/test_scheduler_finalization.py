@@ -162,6 +162,43 @@ class FinalizationTests(unittest.TestCase):
         self.assertEqual(self.q.get(self.run_id), before)
         self.assertEqual(self.dispatched, ["implementation", "tests", "implementation", "review"])
 
+    def test_legacy_drained_dependency_is_paused_on_restart(self):
+        self.complete("tests")
+        self.q.control(self.run_id, "pause")
+        row = self.q._load(self.run_id)
+        row.update(_mode="active", status="queued")
+        self.replace_stored(row)
+        self.q.shutdown()
+        self.open()
+        self.assertIsNone(self.q.busy_id())
+        self.assertEqual(self.q.get(self.run_id)["status"], "paused")
+        self.assertEqual(self.dispatched, ["implementation", "tests"])
+        self.q.control(self.run_id, "resume")
+        self.assertEqual(self.dispatched, ["implementation", "tests", "implementation"])
+
+    def test_interrupted_manual_copy_cannot_be_adopted_by_the_next_worker(self):
+        self.complete("tests")
+        partial = self.q._work.path(self.run_id, "implementation", 2)
+
+        def incomplete(*args):
+            partial.mkdir(parents=True)
+            (partial / "app.py").write_bytes(b"unfinished\n")
+            raise OSError("incomplete staging")
+
+        with patch.object(self.q._work, "materialize", side_effect=incomplete):
+            with self.assertRaisesRegex(OSError, "incomplete staging"):
+                self.q.control(self.run_id, "takeover", "implementation")
+        self.assertIsNone(self.q.busy_id())
+        self.q.shutdown()
+        self.open()
+        next_run = self.q.control(self.run_id, "resume")
+        author, tester, _ = next_run["tasks"]
+        self.assertEqual(author["attempt"], 3)
+        self.assertNotEqual(Path(author["workspace"]), partial)
+        self.assertEqual((partial / "app.py").read_bytes(), b"unfinished\n")
+        self.assertEqual(tester["status"], "done")
+        self.assertEqual(self.dispatched, ["implementation", "tests", "implementation"])
+
     def test_failed_saves_keep_ownership_preserve_siblings_and_do_not_dispatch_on_poll(self):
         with patch.object(self.q, "_save", side_effect=sqlite3.OperationalError()):
             first = self.complete()

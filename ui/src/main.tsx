@@ -32,7 +32,10 @@ function NewProject({ path, onPath, onClose, onProtected }: {
   const chosen = state.profiles.find(p => profileKey(p) === agentKey) ?? recommended
   const found = state.agents.some(a => a.available) || state.profiles.some(p => p.profile)
   const start = () => op.run(async () => {
+    if (!path) return
+    // The desktop consumes the selection before the service tries to save.
     const project = await api.protect({ root: path, agent: chosen.id, profile: chosen.profile, profile_label: chosen.label })
+      .catch(error => { onPath(''); throw error })
     await refresh()
     onClose()
     onProtected(project.id, project.latest?.files === 0 ? t('已开始监控，暂时没有可恢复的文件。', 'Watching for changes. No recoverable files yet.')
@@ -44,18 +47,23 @@ function NewProject({ path, onPath, onClose, onProtected }: {
   })
   return <Modal title={t('保护新工程', 'Protect a project')} onClose={onClose} busy={op.busy} footer={<>
     <button className="button" onClick={onClose} disabled={op.busy}>{t('取消', 'Cancel')}</button>
-    <button className="button primary" onClick={start} disabled={op.busy} data-testid="protect-start">
+    <button className="button primary" onClick={start} disabled={op.busy || !path} data-testid="protect-start">
       {op.busy ? <Spinner /> : <ShieldCheck size={17} />}{t('开始保护', 'Start protection')}
     </button>
   </>}>
-    <div className="picked-path">
+    {path ? <div className="picked-path">
       <FolderOpen size={23} />
       <div className="grow break">
         <strong>{path.split(/[\\/]/).filter(Boolean).pop() || path}</strong>
         <div className="hint">{path}</div>
       </div>
       <button className="text-button compact" disabled={op.busy} onClick={changePath}>{t('更换', 'Change')}</button>
-    </div>
+    </div> : <div className="row wrap">
+      <button type="button" className="button" disabled={op.busy} onClick={changePath} data-testid="project-reselect">
+        <FolderOpen size={16} />{t('重新选择工程文件夹', 'Choose project folder again')}
+      </button>
+      <p className="hint">{t('选好后，核对目录再点“开始保护”。', 'Check the folder, then select Start protection.')}</p>
+    </div>}
     <div className="setup-points">
       <p><Check size={16} />{t('自动记录文件变化，并在本机保存可恢复的版本。', 'Save recoverable versions locally as your files change.')}</p>
       <p><Check size={16} />{t('自动跳过常见凭据、依赖目录和超出限制的文件。', 'Skip common credentials, dependency folders and oversized files.')}</p>
@@ -168,7 +176,8 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
   const [selectedId, setSelectedId] = useState('')
   const [location, setLocation] = useState<Location>({ page: 'overview' })
   const [toast, setToast] = useState<Notice>()
-  const [folder, setFolder] = useState('')
+  // null closes the dialog. An empty selection keeps the other choices intact.
+  const [folder, setFolder] = useState<string | null>(null)
   const op = useOperation()
   const projects = state.projects.filter(p => !p.archived)
   const project = projects.find(p => p.id === selectedId) ?? projects[0]
@@ -272,9 +281,9 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
         <CircleCheck size={18} /><span>{toast.message}</span>
         <button aria-label={t('关闭提示', 'Dismiss message')} onClick={() => setToast(undefined)}><X size={16} /></button>
       </div>}
-      {folder && <NewProject path={folder} onPath={setFolder}
+      {folder !== null && <NewProject path={folder} onPath={setFolder}
         onProtected={(id, message) => { selectProject(id); setToast({ owner: id, message }) }}
-        onClose={() => { void api.forgetSelection('project'); setFolder('') }} />}
+        onClose={() => { void api.forgetSelection('project'); setFolder(null) }} />}
     </div>
   </AppContext.Provider>
 }

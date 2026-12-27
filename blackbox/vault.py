@@ -40,7 +40,7 @@ _HASH = re.compile(r"[a-f0-9]{64}")
 _PREVIEW_CHARS = 128 * 1024
 # Change this namespace whenever admission rules change. Old cache entries must
 # not let an unchanged file skip a new privacy check. Omitted names stay hashed.
-_CACHE_POLICY = b"source-policy-5\0"
+_CACHE_POLICY = b"source-policy-6\0"
 _SPACE_FLOOR = 512 * 1024 * 1024
 _SPACE_MARGIN = 4 * 1024 * 1024
 _ROOTS: WeakValueDictionary = WeakValueDictionary()
