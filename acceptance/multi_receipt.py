@@ -1,4 +1,4 @@
-"""Check a v1 two-project receipt against a trusted 0.1.0 package receipt.
+"""Check a v1 two-project receipt against a trusted, version-pinned package receipt.
 
 This compares the reported executable, portable tree and observations only.
 It cannot authenticate either receipt or independently observe running processes.
@@ -57,9 +57,11 @@ def _positive(value):
     return type(value) is int and 0 < value < 2**53
 
 
-def inspect_multi(report: dict, package: dict) -> None:
+def inspect_multi(report: dict, package: dict, *, version="0.1.0") -> None:
     """Reject incomplete, contradictory or mismatched evidence with fixed error codes."""
-    _fields(package, _PACKAGE, *_DIGESTS, *_COUNTS)
+    if version not in ("0.1.0", "0.1.1"):
+        raise ValueError("unsupported_version")
+    _fields(package, dict(_PACKAGE, version=version), *_DIGESTS, *_COUNTS)
     if not all(_positive(package[k]) for k in _COUNTS) or not all(
         type(package[k]) is str and re.fullmatch("[0-9a-f]{64}", package[k]) for k in _DIGESTS
     ):

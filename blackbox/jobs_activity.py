@@ -16,7 +16,14 @@ _ISSUES = (
     ("access", r"sign.?in|not.logged.in|log.?in|authenticat|reauth|unauthorized|forbidden|\b40[13]\b"),
     ("configuration", r"unknown (argument|option)|invalid (argument|option)|unrecognized|invalid config|not supported"),
     ("permissions", r"access is denied|access denied|permission denied|requires approval|sandbox (?:error|failed)"),
-    ("offline", r"timed? ?out|connection|unreachable|unavailable|reset by peer|temporar|\b50[0234]\b|reconnecting"),
+    # Neutral progress text ("connection established", "temporary file")
+    # must not by itself authorize automatic reassignment to another provider.
+    ("offline", r"\b(?:econn(?:reset|refused|aborted)|enetunreach|ehostunreach|etimedout)\b"
+                r"|\bconnection\s+(?:error|reset|lost|dropped|failed|failure|aborted|refused|closed|timed? ?out)\b"
+                r"|\b(?:failed|unable|cannot|could not) to connect\b|\breset by peer\b|\breconnecting\b"
+                r"|\b(?:network|host|server|service|api|endpoint|transport|proxy|dns|upstream)\b"
+                r"[^\r\n]{0,48}\b(?:unreachable|unavailable|offline|error|timeout|timed out)\b"
+                r"|\b(?:request|connect|read|write)\s+timed? ?out\b|\b(?:http(?:/\d(?:\.\d)?)?|status)\s*[:=]?\s*50[0234]\b"),
 )
 _PATTERNS = [(key, re.compile(pattern, re.I)) for key, pattern in _ISSUES]
 _MAX_LINE = 128 * 1024

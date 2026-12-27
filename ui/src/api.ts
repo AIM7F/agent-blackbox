@@ -37,6 +37,9 @@ export type Run = {
   id: string; goal: string; status: string; at: string; updated: string; detail: string
   pending_save?: boolean
   needs_history_review?: boolean
+  plan?: { handoff?: boolean; requirements?: {
+    id: string; objective: string; source: 'request' | 'handoff_reference'; owners: string[]; checked_by: string
+  }[] }
   tasks: Task[]; conflicts: string[]; changes: number
   authorized?: {id: AgentId; label: string}[]
   integrated_files?: string[]
@@ -57,6 +60,7 @@ export type ProjectEdit = Partial<Pick<Project, 'goal'|'notes'|'constraints'|'ar
 export type Settings = Partial<Pick<State, 'language'|'tray'|'autostart'|'blocked_agents'>>
 export type TaskAction = 'pause'|'resume'|'stop'|'retry'|'reassign'|'takeover'|'complete'
 type Result = {restored: number; backup: Snapshot; snapshot: Snapshot}
+type TimelineRows<T> = T[] | { pending: true }
 type Params = Record<string, unknown>
 
 declare global {
@@ -83,7 +87,8 @@ export const api = {
   edit: (project: string, fields: ProjectEdit) => call<Project>('edit',{project,fields}),
   archive: (project: string) => call<void>('archive',{project,confirmed:true}),
   unarchive: (project: string) => call<Project>('unarchive',{project}),
-  history: (project: string, limit = 200, offset = 0) => call<Snapshot[]>('history',{project,limit,offset,saved:true}),
+  history: (project: string, limit = 200, offset = 0) =>
+    call<TimelineRows<Snapshot>>('history',{project,limit,offset,saved:true,defer_if_busy:true}),
   files: (project: string, snapshot: string) => call<string[]>('files',{project,snapshot,saved:true}),
   rescuePreview: (project: string, snapshot: string) => call<RescuePreview|null>('rescue_preview',{project,snapshot}),
   rescueSave: (project: string, snapshot: string, proof: string) =>
@@ -93,7 +98,8 @@ export const api = {
   preview: (project: string, snapshot: string, path: string, saved = false) =>
     call<Preview>('preview',{project,snapshot,path,...(saved ? {saved:true} : {})}),
   restore: (project: string, snapshot: string, changes: Change[]) => call<Result>('restore',{project,snapshot,...selection(changes)}),
-  events: (project: string, limit = 200, offset = 0) => call<RecordedEvent[]>('events',{project,limit,offset}),
+  events: (project: string, limit = 200, offset = 0) =>
+    call<TimelineRows<RecordedEvent>>('events',{project,limit,offset,defer_if_busy:true}),
   note: (project: string, text: string, kind:'decision'|'note'|'request'='note') =>
     call<RecordedEvent>('add_note',{project,text,kind}),
   linkSession: (project: string, log: string) => call<Project>('link_session',{project,log,confirmed:true}),

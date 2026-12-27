@@ -41,7 +41,8 @@ LEGACY_MODULES = {
 PREVIOUS_MODULES = LEGACY_MODULES | {"test_mixed_lead", "test_session_binding"}
 REVIEW_MODULES = PREVIOUS_MODULES | {"test_jobs_evidence", "test_scheduler_finalization"}
 DELIVERY_MODULES = REVIEW_MODULES | {"test_handoff_scope", "test_project_boundaries"}
-UNIT_MODULES = DELIVERY_MODULES | {"test_privacy_assignments"}
+AUDIT_MODULES = DELIVERY_MODULES | {"test_privacy_assignments"}
+UNIT_MODULES = AUDIT_MODULES | {"test_history_contention"}
 GIT_CASE = "tests.test_vault.ProjectTest.test_git_evidence_staged_worktree_no_config_execution"
 GIT_MANIFEST = "0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd"
 GIT_CALLS = {"init": 1, "add": 2, "commit": 1, "rev-parse": 1, "config": 2, "status": 5}
@@ -324,7 +325,7 @@ def unit_breakdown(unit):
     modules = unit.get("modules") or {}
     values = ("planned", "tests_run", "successful", "failure_count", "error_count", "skip_count")
     if (not all(number(unit.get(k)) for k in values)
-            or modules.keys() not in (UNIT_MODULES, DELIVERY_MODULES, REVIEW_MODULES, PREVIOUS_MODULES, LEGACY_MODULES)
+            or modules.keys() not in (UNIT_MODULES, AUDIT_MODULES, DELIVERY_MODULES, REVIEW_MODULES, PREVIOUS_MODULES, LEGACY_MODULES)
             or not all(number(n, 1) for n in modules.values())
             or not unit["planned"] == unit["tests_run"] == sum(modules.values())
             or unit["tests_run"] != sum(unit[k] for k in values[2:])

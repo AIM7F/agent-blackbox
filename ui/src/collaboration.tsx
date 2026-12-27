@@ -48,7 +48,7 @@ function useRunLabels() {
     approval_required: t('这一步需要现场确认，代理已拒绝执行。副本已保留，可改派或人工接管。', 'The CLI declined a step that needs interactive approval. The copy is safe to inspect, reassign or take over.'),
     quota: t('当前代理额度不足或受到服务限制。请等待额度恢复。', 'The provider reports a quota or service limit. Wait for it to reset.'),
     access: t('请检查代理的登录状态与权限。', 'Check the agent’s sign-in and permissions.'),
-    offline: t('无法连接代理服务。请检查网络，再重试。', 'Could not reach the provider. Check connectivity before retrying.'),
+    offline: t('代理报告了连接问题。请检查连接和任务记录后重试。', 'The agent reported a connection problem. Check the connection and task history before retrying.'),
     route_unavailable: t('未能确认指定连接。没有切换线路或改派代理。请在连接恢复后重试。', 'Required connection unverified. No alternate route or agent was used. Retry once the connection is restored.'),
     configuration: t('代理配置不可用。请检查所选环境。', 'The selected agent environment is unavailable. Check its configuration.'),
     permissions: t('无法访问独立副本。请检查该目录的读取权限。', 'The workspace could not be read. Check its folder permissions.'),
@@ -59,7 +59,8 @@ function useRunLabels() {
     timeout: t('任务超时，已停止本次尝试。可重试或改派。', 'The task timed out. Retry or reassign it.'),
     output_limit: t('输出超过安全限制。请缩小任务范围后重试。', 'Output exceeded the safety limit. Narrow the request before retrying.'),
     workspace: t('无法准备独立副本。请检查剩余空间和工程目录。', 'Could not prepare the workspace. Check available space and the project folder.'),
-    worker: t('代理意外退出，已保留任务副本。', 'The worker exited unexpectedly. Its workspace was retained.'),
+    workspace_timeout: t('准备工作目录超时，代理尚未启动。请稍后重试这项任务，已完成的工作会保留。', 'Workspace setup timed out before launch. Retry this task later. Completed work is saved.'),
+    worker: t('任务没有完成。请查看已保留的工作，再重试这项任务。', 'The task did not finish. Check the saved work before retrying this task.'),
     interrupted: t('进程意外结束，可从保留的工作继续。', 'The process ended early. Continue from the saved work.'),
     failed: t('代理没有完成任务。请检查输出或重新分配。', 'The agent could not finish. Check its output or reassign the task.'),
   }
@@ -70,7 +71,7 @@ function useRunLabels() {
     ['approval_required', t('需要人工确认', 'Approval needed')],
     ['quota', t('额度或服务受限', 'Provider limit reached')],
     ['access', t('请检查登录和权限', 'Check sign-in and permissions')],
-    ['offline', t('代理服务无法连接', 'Service unreachable')],
+    ['offline', t('检测到连接问题', 'Connection issue reported')],
     ['route_unavailable', t('指定连接未通过核验', 'Required connection unverified')],
     ['configuration', t('所选环境不可用', 'Environment unavailable')],
     ['permissions', t('任务目录无法读取', 'Workspace unreadable')],
@@ -81,7 +82,8 @@ function useRunLabels() {
     ['timeout', t('执行超时', 'Task timed out')],
     ['output_limit', t('输出超出限制', 'Output limit reached')],
     ['workspace', t('无法准备独立副本', 'Workspace unavailable')],
-    ['worker', t('代理意外退出', 'Worker exited unexpectedly')],
+    ['workspace_timeout', t('准备目录超时', 'Workspace setup timed out')],
+    ['worker', t('任务未完成', 'Task incomplete')],
     ['interrupted', t('执行中断', 'Task interrupted')],
   ])
   return {
@@ -286,6 +288,76 @@ function Receipts({ task }: { task: Task }) {
   </details>
 }
 
+function taskProfile(task: Task) {
+  const name = agentName(task.agent)
+  return task.label && task.label !== 'Default' && task.label !== task.agent && task.label !== name
+    ? name + ' · ' + task.label : name
+}
+
+function RequirementChecklist({ run }: { run: Run }) {
+  const { t } = useLanguage()
+  const { role } = useRunLabels()
+  const [expanded, setExpanded] = useState(false)
+  const rows = run.plan?.requirements
+  if (!Array.isArray(rows) || !rows.length || rows.length > 24) return null
+  const handoff = run.plan?.handoff === true
+  // Terminal runs do not carry the service's pending-history check. Never
+  // redisplay an old handoff there, or a request absent from the visible goal.
+  if (handoff && (run.status === 'integrated' || run.status === 'committing')) return null
+  // All current requirements share these roles. A newer or malformed plan
+  // must not acquire an invented owner or a different source in this view.
+  if (!rows.every((r, index) => r && r.id === 'R' + (index + 1)
+    && typeof r.objective === 'string' && r.objective.trim() && Array.from(r.objective).length <= 600
+    && (handoff ? r.source === 'handoff_reference' : r.source === 'request' && run.goal.includes(r.objective))
+    && Array.isArray(r.owners) && r.owners.length === 2 && r.owners[0] === 'implementation'
+    && r.owners[1] === 'tests' && r.checked_by === 'review')) return null
+
+  const [developer, tester, reviewer] = [...rows[0].owners, rows[0].checked_by]
+    .map(id => run.tasks.find(task => task.id === id))
+  if (!developer || !tester || !reviewer) return null
+  const receipt = run.review?.test_receipt
+  const linked = reviewer.status === 'done' && tester.status === 'done' && run.review?.tests === 'passed'
+    && receipt && ['unittest', 'pytest'].includes(receipt.runner) && ['listed', 'absolute'].includes(receipt.binding)
+    && Number.isSafeInteger(receipt.executed) && Array.isArray(receipt.matched_files)
+    && receipt.matched_files.length > 0 && receipt.executed >= receipt.matched_files.length
+    && receipt.matched_files.every(path => tester.files.includes(path))
+  return <details data-testid="run-requirements" onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>{t('需求核对清单', 'Requirements checklist')} · {rows.length}</summary>
+    {expanded && <div className="stack tight small-text break">
+      <strong>{handoff ? t('交接线索 · 尚未核实', 'Unverified handoff notes')
+        : t('原始需求摘录', 'From the original request')}</strong>
+      <div role="list" className="stack tight">
+        {rows.map(row => <div role="listitem" className="row wrap" key={row.id}>
+          <strong>{row.id}</strong>
+          <bdi className="grow">{row.objective}</bdi>
+          <Badge tone="plain">{t('单项核验未知', 'Item verification unknown')}</Badge>
+        </div>)}
+      </div>
+      <div data-testid="run-requirement-evidence">
+        <strong>{t('共同分工与证据', 'Shared assignments and evidence')}</strong>
+        <p className="hint">{t('文件和测试记录适用于整次协作。请逐条核对需求是否满足。',
+          'File and test records cover the whole run. Check each requirement separately.')}</p>
+        {[developer, tester, reviewer].map(task => <div key={task.id}>
+          <p>{role(task.id)} · {task.needs_assignment ? t('待指派', 'Unassigned')
+            : task.status === 'manual' ? t('人工接管', 'Manual takeover') : taskProfile(task)}</p>
+          {task.id !== 'review' && <p className="hint">
+            {task.status === 'done' && task.files.length
+              ? <>{t('变更文件', 'Changed files')} · <bdi>{task.files.slice(0, 2).join(' · ')}</bdi>
+                {task.files.length > 2 && t(' 等 ' + task.files.length + ' 个', ' and ' + (task.files.length - 2) + ' more')}</>
+              : t('文件变更未知', 'File changes unknown')}
+          </p>}
+        </div>)}
+        <p className="hint">{linked && receipt
+          ? <>{t('已核对执行记录', 'Recorded test execution')} · {receipt.runner} · {receipt.executed}
+            {' · '}<bdi>{receipt.matched_files.slice(0, 2).join(' · ')}</bdi>{receipt.matched_files.length > 2 && ' …'}</>
+          : reviewer.status === 'done' && run.review?.tests === 'failed'
+            ? t('审查时测试失败', 'Tests failed during review')
+            : t('测试与文件的对应关系未知', 'Test-to-file evidence unknown')}</p>
+      </div>
+    </div>}
+  </details>
+}
+
 function TaskItem({ task, editable, busy, canReassign, request }: {
   task: Task; editable: boolean; busy: boolean; canReassign: boolean; request: (command: TaskCommand) => void
 }) {
@@ -294,8 +366,7 @@ function TaskItem({ task, editable, busy, canReassign, request }: {
   const Icon = task.id === 'review' ? ScanSearch : task.id === 'tests' ? FlaskConical : Code2
   const manual = task.status === 'manual'
   const problem = task.status === 'failed' || task.status === 'blocked'
-  const profile = task.label && task.label !== 'Default' && task.label !== task.agent && task.label !== agentName(task.agent)
-    ? agentName(task.agent) + ' · ' + task.label : agentName(task.agent)
+  const profile = taskProfile(task)
   return <details className="task-item">
     <summary>
       <span className="task-mark"><Icon size={18} /></span>
@@ -375,6 +446,9 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
       ? t('先前的审查记录不完整，合并前请重新独立审查。', run.review.reason)
       : run.review?.reason
   const reviewer = run.tasks.find(task => task.id === 'review')
+  const reviewSetupCancelled = run.review?.tests === 'unverified' && reviewer?.evidence?.some(e =>
+    e.kind === 'error' && e.exit_code === -1 && !e.truncated &&
+    /\bsetup\b[^\r\n]{0,100}\b1223\b/i.test(e.text ?? ''))
   const reviewAgain = mayReview && !paused && !ready && !active && reviewer && !reviewer.needs_assignment && ['done','failed'].includes(reviewer.status)
   const retryingReview = command?.action === 'retry' && command.task?.id === 'review'
   const reviewAction = t('重新审查', 'Review again')
@@ -489,11 +563,15 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
         </button>}
       </div>)}
     </div>
+    {!pending && !run.needs_history_review && <RequirementChecklist run={run} />}
     {!pending && run.review && run.review.verdict !== 'pending' && <Alert tone={ready || run.status === 'integrated' ? 'good' : 'warn'}>
       <strong>{run.review.verdict === 'approve' ? t('审查通过', 'Review approved')
         : run.review.verdict === 'changes_requested' ? t('审查要求修改', 'Changes requested') : t('审查待核实', 'Review unverified')}</strong>
       {' · '}{run.review.tests === 'passed' ? t('已观察到测试通过', 'Passing test evidence observed')
         : run.review.tests === 'failed' ? t('测试失败', 'Tests failed') : t('没有观察到测试通过的证据', 'No verified test pass')}
+      {reviewSetupCancelled && <p data-testid="review-setup-cancelled">{t(
+        'Windows 报告审查命令的启动准备被取消。工作副本已保留。确认本机允许执行测试后，可只重试审查。',
+        'Windows reported that setup for a review command was canceled. Your copies are saved. Once tests can run on this PC, retry just the review.')}</p>}
       {run.review.tests === 'unverified' && <p>{t('需要可识别的测试命令、正常退出和实际通过的用例。代理自述不会作为验证依据。',
         'Verification requires a recognized test command, a successful exit and observed passing cases. Agent claims alone do not qualify.')}</p>}
       {(reviewReason || verifiedCount != null || run.review.reviewed_files.length > 0) && <details className="review-reason">

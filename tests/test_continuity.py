@@ -617,6 +617,50 @@ class ImportSafetyTests(unittest.TestCase):
                 self.assertIn("Keep the other notes.", brief)
                 self.assertEqual(brief, app.request("validate_export", {"format": "md", "text": brief}))
 
+    def test_masked_field_in_an_import_does_not_hide_other_records(self):
+        from blackbox.privacy import contains_secret, redact
+
+        for language in ("zh", "en"):
+            for label in ("Authorization: ", "Proxy-Authorization: ", "Cookie: ", "Set-Cookie: ",
+                          "DB_PASSWORD=", "API_KEY=", "tool --password "):
+                with self.subTest(language=language, label=label):
+                    goal = redact("Keep the edit. " + label + SYNTHETIC_MARKER)
+                    requests = [{"kind": "request", "text": goal}, {"kind": "note", "text": "Review the tests."}]
+                    original = build_packet({"goal": goal}, requests, [], [])
+                    brief = render_packet(original, language)
+                    self.assertFalse(contains_secret(brief))
+                    forwarded = build_packet({}, [{"source": "import", "kind": "note", "text": brief}], [], [])
+                    self.assertIsNone(forwarded["project"]["goal"])
+                    self.assertEqual(forwarded["coverage"]["redacted_values"], 1)
+                    event, = forwarded["events"]
+                    self.assertEqual((event["source"], event["kind"]), ("import", "note"))
+                    for text in (event["text"], dump_packet(forwarded), render_packet(forwarded, language)):
+                        self.assertNotIn(SYNTHETIC_MARKER, text)
+                        self.assertIn("Keep the edit.", text)
+                        self.assertIn("Review the tests.", text)
+                        self.assertIn("[private]", text)
+                        self.assertFalse(contains_secret(text))
+
+    def test_masked_header_cleanup_cannot_hide_an_unsafe_continuation(self):
+        prefix = 'Agent Blackbox · Project continuity brief · 1.0\nGoal · "Authorization: '
+        next_line = '"\nRequest · "Review this."'
+        for tail in (SYNTHETIC_MARKER + next_line,
+                     "[REDACTED] " + SYNTHETIC_MARKER + next_line,
+                     '[REDACTED]"\n  ' + SYNTHETIC_MARKER,
+                     '[REDACTED]"\nRequest · "Bearer ' + SYNTHETIC_MARKER + '"',
+                     '[REDACTED]"\nRequest · "token' + '=%26' + SYNTHETIC_MARKER + '"'):
+            note = {"kind": "note", "source": "import", "text": prefix + tail}
+            packet = build_packet({}, [note], [], [])
+            self.assertEqual(packet["events"][0]["text"], "[private]")
+            self.assertNotIn(SYNTHETIC_MARKER, dump_packet(packet))
+        # The special case cannot be selected by pasted text or a wire packet.
+        raw = prefix + "[REDACTED]" + next_line
+        packet = build_packet({}, [{"kind": "note", "source": "manual", "text": raw}], [], [])
+        self.assertEqual(packet["events"][0]["text"], "[private]")
+        packet["events"][0].update(source="import", text=raw)
+        with self.assertRaises(ValueError):
+            load_packet(json.dumps(packet))
+
     def test_import_origin_cannot_become_goal_or_tool_evidence(self):
         for source in ("import", "import:1"):
             for kind in ("request", "test", "command", "result"):
