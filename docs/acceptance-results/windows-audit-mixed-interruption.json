@@ -1,0 +1,66 @@
+{
+  "schema": "agent-blackbox.mixed-interruption-incomplete.v1",
+  "result": "INCOMPLETE",
+  "initial_result": "FAIL",
+  "review_retry_result": "FAIL",
+  "initial_sha256": "a320e8bf5c4c563d428977cba78ac4140c5ff53abe5c2ba82cf88b9adbd3fbb9",
+  "retry_sha256": "b304f25d78a847f821d934288a52b5321560a44c1e3feaeec98317a29923d3b7",
+  "started": "2026-12-27T07:54:00.839+00:00",
+  "initial_end": "2026-12-27T08:00:27.912+00:00",
+  "retry_started": "2026-12-27T08:10:54.074+00:00",
+  "retry_end": "2026-12-27T08:13:37.622+00:00",
+  "test_worker": {
+    "provider": "codex",
+    "confirmed_at": "2026-12-27T07:54:05.805+00:00",
+    "handle_scoped": true,
+    "attempts": [
+      {
+        "agent": "codex",
+        "attempt": 1,
+        "status": "failed",
+        "error": "offline",
+        "exit_code": 1,
+        "finished_at": "2026-12-27T07:54:05.809Z"
+      },
+      {
+        "agent": "codex",
+        "attempt": 2,
+        "status": "done",
+        "error": null,
+        "exit_code": 0,
+        "finished_at": "2026-12-27T08:00:08.878Z"
+      }
+    ],
+    "peer_remained_running": true,
+    "peer_provider": "antigravity",
+    "observed_peer_overlap_twice": true
+  },
+  "original_review": {
+    "launch_observed": false,
+    "error": "worker"
+  },
+  "second_review": {
+    "provider": "codex",
+    "process_exit": 0,
+    "tool_setup_errors_1223": 2,
+    "verdict": "unverified",
+    "tests": "unverified"
+  },
+  "integration": false,
+  "original_contains_only_spec": true,
+  "proposal_at_retry": {
+    "duration_tool.py": "035bfee858458db6b1e25e7260b5350c1786aa4442222f8443e7c0d57280d987",
+    "tests/test_duration_tool.py": "a6f144285576b215f0350710554c63056c802bae4876aafb1db3024d090934c0"
+  },
+  "separate_disposable_copy": {
+    "rerun_tests": 5,
+    "cli_exact_output": true,
+    "independent_cases": 24,
+    "unchanged": true
+  },
+  "limitations": [
+    "The interrupted worker was labelled offline. This is not evidence of network loss.",
+    "The initial review has no observed launch. Error 1223 does not identify who or what cancelled the tool setup on retry.",
+    "The independent local rerun used the reviewed proposal hashes. It cannot authorize integration or turn this into an end-to-end pass."
+  ]
+}

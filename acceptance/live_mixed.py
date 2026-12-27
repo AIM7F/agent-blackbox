@@ -141,11 +141,12 @@ def fixture(project: Path, approved: dict | None = None, *, lead: dict | None = 
             require(digest(read_regular(project / name, 100_000)[0]) == value, "published_hash_changed")
 
 
-def open_existing(work: Path, token: str, *, codex_lead=False):
+def open_existing(work: Path, token: str, *, codex_lead=False, recovered=False):
     """Bind a second invocation to the earlier successful preflight before opening Service."""
     local_folder(str(work))
     state = local_folder(str(work / "state"))
-    evidence = json.loads(read_regular(work / "evidence.json", 2 * 1024 * 1024)[0])
+    inspection = "review-again.json" if recovered else "evidence.json"
+    evidence = json.loads(read_regular(work / inspection, 2 * 1024 * 1024)[0])
     scenario = LEAD_SCENARIO if codex_lead else SCENARIO
     require(evidence.get("scenario") == scenario and ("handoff" in evidence) == codex_lead
             and evidence.get("stage") == "inspection"
