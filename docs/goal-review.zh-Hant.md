@@ -1,0 +1,70 @@
+# Agent Blackbox 原始目標驗收對照
+
+**可以在 Windows 上試用工程保護、檔案救援與受控協作。完整驗收仍有缺口。** 最有力的證據是桌面程式救回誤刪檔案、離線中斷後繼續保存，以及兩種真實編程工具分工、審查與合併。尚待證明的重點是混合團隊遇到中斷時能否接續、不同帳號的隔離，以及新手能否獨立完成安裝和首次保護。
+
+本表以 [Windows 交付紀錄](acceptance-results.md) 的 **57c8240** 為準。[安裝器](acceptance-results/windows-delivery-package.json) SHA-256 開頭為 0907a444，程式檔案樹開頭為 8b4fe96b。後續修訂須另行驗收。本表只整理現有資料，不增加測試次數。
+
+- **本版實測**代表有對應的本版執行紀錄。**前版實測**只支持當次版本。
+- **合成**代表使用人工建立的紀錄或模擬回應。**未驗**代表現有證據不足。**未實作**代表本版沒有這項能力。
+- **部分符合**代表有可用路徑，但仍有限制。下文引用的功能文件說明設計與操作，不能單憑文件判定通過。
+
+## 普通使用者能做什麼
+
+| 原始要求 | 目前可用範圍與限制 |
+| --- | --- |
+| 獨立圖形介面、雙語、簡單首頁 | [使用手冊](guide.zh-CN.md)列出工程總覽、時間線、恢復與交接、設定。首頁可查工程、代理、保護狀態和保存時間。**本版實測**中文基本流程。英文全流程及每個按鈕仍待實機驗證。 |
+| 安裝後偵測代理、選工程或會話、一鍵開始 | [接入說明](agent-support.md)列出本機工具偵測與授權範圍。可先選資料夾開始保護，再選擇要關聯的紀錄。偵測到執行檔無法證明已登入。**未實作**通用桌面程式、瀏覽器和雲端對話擷取。 |
+| 自動保存需求、對話、命令、測試、決策與進度 | [紀錄協議](protocol.zh-CN.md)區分使用者要求、代理陳述、工具證據及未知項目。資料取自獲授權紀錄、協作任務、備註和快照。外部終端未留下的命令、背景程序狀態及未記錄的決策無法補回。 |
+| 工程時間機、目錄和 Git 變化 | [檔案歷史](vault.zh-CN.md)支援瀏覽、比較、選擇性恢復、確認及寫入前備份。原路徑失效可另存新副本。單檔上限 4 MiB，未存檔編輯、媒體及排除項需另備份。[連寫 60 次](acceptance-results/windows-delivery-rapid.json)每次都有掃描，兩次掃描之間仍可能合併多次編輯。 |
+| 終端關閉、崩潰、對話遺失、上下文耗盡或換模型 | [恢復與交接](guide.zh-CN.md)可先看已保存的目標、進度及下一步。符合條件才提供原生恢復入口，缺少原會話時只能提供接續材料。**未驗**真實帳號的原生恢復和每種中斷情境。 |
+| 一鍵跨模型交接、可追溯、無額外付費 API | [開放格式 1.0](protocol.zh-CN.md)保留目標、架構、變更、事件來源、測試、決策與待辦，可輸出文字或 JSON。摘要最多選取 32 條事件，標明省略。啟動代理前需授權，可能消耗既有帳號額度。匯入僅增加一條待核實紀錄。 |
+| 多工程、多帳號、托盤和背景保護 | [本版雙工程](acceptance-results/windows-delivery-multi.json)驗證暫停、歸檔與匯入互不干擾。[架構](architecture.zh-CN.md)提供托盤、完整退出及安裝版選用登入啟動。帳號依獨立設定目錄分隔，無法可靠識別同目錄切換的帳號。 |
+
+**代理接入有不同的驗證程度。** [接入對照](agent-support.md)涵蓋 Codex CLI、Claude Code、Gemini CLI 及實驗性的 Antigravity CLI。交付版實際執行了 Codex 和 Antigravity。Claude Code 與 Gemini CLI 的歷史格式只有合成驗證。Antigravity 只用預設環境，尚未實作舊對話匯入和原生恢復。Claude Code 與 Antigravity 的啟動權限預設關閉。
+
+## 多代理協作逐項對照
+
+| 目標 | 證據與未達範圍 |
+| --- | --- |
+| 自動分解、指派、依賴和驗收標準 | **部分符合。** [排程規則](scheduler.md)將需求整理為開發、測試及審查。開發與測試並行，兩者完成後才審查。可交換角色。[排程器](../blackbox/scheduler.py)採固定依賴圖，未實作任意層級的子任務規劃及動態擴充團隊。 |
+| 同模型、跨模型、主代理與工作代理 | [本版觀察](acceptance-results/windows-delivery-inspection.json)記錄 Antigravity 開發、Codex 寫測試及另一個 Codex 程序審查。[前版先行代理](acceptance-results/windows-mixed-lead-verification.json)曾由 Codex 開始後交給混合團隊。常駐主代理自主調度及 Claude、Gemini 真實組隊未驗。 |
+| 任務監看、重試、改派、暫停、繼續、停止與人工接管 | [協作手冊](guide.zh-CN.md)列出控制方式。中斷或異常退出最多自動重試一次，改派受授權範圍限制。交接開發方不會自動換成測試方。額度受限不會自動切換帳號。完整故障矩陣未驗。 |
+| 工作隔離、所有權、衝突及受控整合 | [本版合併](acceptance-results/windows-delivery-integrated.json)核對兩份檔案、審批摘要和備份。工作副本分開，衝突或證據不足時需重新審查。沒有在這輪真實協作中製造同檔衝突。副本仍繼承本機權限，不能隔離惡意程式。 |
+| 共用工程記憶、獨立品質審查 | [協作設計](scheduler.md)共用本次需求、介面約定、受保護檔案和另行核准的摘要。審查要有檔案與測試證據。部分合併改變受測組合，需再測。測試檔案與輸出的逐模組比對主要支援 Python。 |
+| 極簡啟動、狀態保存與安全接續 | 輸入需求、核對成員、啟動。分享歷史與寫回原工程需另行確認。[本版紀錄](acceptance-results.md)證明重開後可核對提案再合併。**未驗**混合代理工作途中整機重啟後恢復整條佇列。 |
+
+**獨立協作驗收仍待補一項關鍵實測。** [本版復核](acceptance-results/windows-delivery-merge.json)觀察到三個獨立程序、兩個並行作者、各自的檔案和成功整合。編譯、10 項生成測試、24 個補充輸入及命令列輸出通過。該次練習由執行驗收的 Codex 檢查後確認合併。[前版同服務商中斷](acceptance-results/windows-live-verification.json)證明另一工作者可繼續。要完整通過，需在同一候選版混合團隊中中斷一個工作者，核對其餘任務繼續、新程序接手、無覆寫，再重新編譯、測試與執行。
+
+## 原始 12 項強制驗收
+
+| 項次與情境 | 判定及可查紀錄 |
+| --- | --- |
+| 1 真實 AI 工程 | **本版實測。** [時長轉換練習](acceptance-results/windows-delivery-inspection.json)有真實 CLI、工作狀態、檔案及測試紀錄。範圍限練習工程。 |
+| 2 強制結束代理 | **前版實測。** [Codex 測試工作者](acceptance-results/windows-live-verification.json)中斷後由新程序接手。本版未重做。 |
+| 3 強制結束 Blackbox | **本版實測。** [離線重開摘要](acceptance-results/windows-delivery-application-restart.json)記錄兩版起始、第三版後中斷、重開再存第四版。公開摘要未附安裝包雜湊，不能單靠此檔重新綁定安裝包。 |
+| 4 電腦重啟與異常退出 | **部分符合。** 已驗應用中斷。Windows 重新開機、登入自啟與突然掉電[未驗](vm-acceptance.md)。 |
+| 5 將未完成工作交給另一真實代理 | **前版實測。** [先行任務](acceptance-results/windows-mixed-lead-verification.json)由 Codex 寫入模組，重開服務後 Antigravity 接手。 |
+| 6 接收者能繼續 | **前版實測。** [接續過程](acceptance-results.md)核對接收程式使用原模組及新增決定。原始對話與登入狀態未遷移。 |
+| 7 錯誤修改與回滾 | **本版實測。** [桌面救援](acceptance-results/windows-delivery-first-use.json)只找回被刪菜單，保留已改營業時間，備份並核對四版。 |
+| 8 多工程與多帳號 | **部分符合。** [雙工程](acceptance-results/windows-delivery-multi.json)實測零代理任務。[設定目錄隔離](acceptance-results/windows-delivery-packed.json)使用合成資料，尚無兩個真實帳號的交叉驗證。 |
+| 9 斷網使用核心功能 | **本版實測。** [禁網沙箱](acceptance-results/windows-delivery-guest.json)從開機即離線，14 項服務檢查和 316 項單測通過，零略過。環境為 LocalSystem、工作階段 0、自選安裝路徑。 |
+| 10 長時資源和穩定性 | **本版實測。** [托盤兩小時](acceptance-results/windows-delivery-desktop-120-review.json)記錄 240 次保存，最慢 2.112 秒。Electron 平均 CPU 0.1845%，工作集峰值 403,872 KiB。數字不含代理與 Python 服務，詳見[效能範圍](performance.md)。 |
+| 11 全部按鈕 | **部分符合。** [互動覆蓋表](interaction-coverage.md)列出真實桌面及模擬後端的不同範圍。原生選檔、全部錯誤與取消分支尚未逐一實測。 |
+| 12 機密外洩檢查 | **合成測試。** [內置服務](acceptance-results/windows-delivery-packed.json)檢查 13 個資料庫、4,481 行及 109 個解壓資料塊。未檢出所植入的敏感標記。未證明所有紀錄或匯出均無機密，資料庫沒有另行加密。 |
+
+## 使用門檻與下一輪驗收
+
+[本版中文便攜介面](acceptance-results/windows-delivery-first-use.json)由自動化完成三個主要動作，歡迎頁到首次保存為 716 毫秒。測試提供選檔路徑，計時不含安裝、閱讀及真人操作。保護檔案無需命令、登入或付費 API。**真人五分鐘目標未驗。**
+
+下一輪應依[新手試用表](first-use-trial.md)，另從安裝起算，在一般 Windows 帳號上讓首次使用者不看文件完成首次保存。記錄主要點擊數、是否需要提示、是否能辨識未保存項目、讀懂錯誤、只恢復指定檔案及分辨本地匯出與授權分享。另依[虛擬機流程](vm-acceptance.md)驗證登入啟動與重啟，不對日常工作環境注入故障。
+
+## 開源及最終交付
+
+| 交付項目 | 目前狀態 |
+| --- | --- |
+| 1 Windows 軟體、2 獨立建置原始碼 | [安裝與移除](install.zh-CN.md)涵蓋安裝及便攜版。[獨立重建](acceptance-results/windows-delivery-rebuild.json)的程式檔案樹、桌面執行檔及便攜 ZIP 一致，安裝器雜湊不同。[架構](architecture.zh-CN.md)使用 Electron、React、TypeScript、Python 與 SQLite。macOS、Linux 未驗。 |
+| 3 保護恢復與交接、4 獨立驗收、5 結果限制 | [獨立驗收流程](acceptance.md)、[實測結果](acceptance-results.md)及[隱私限制](privacy.md)均有記錄。測試程式能核對現存證據，不能認證原始紀錄的來源。 |
+| 6 開源倉庫 | 已有[中文](../README.md)和[英文](../README.en.md)說明、[調研](research.md)、[協議](protocol.zh-CN.md)、[安全政策](../SECURITY.md)、[變更紀錄](../CHANGELOG.md)、[貢獻指南](../CONTRIBUTING.md)、[持續整合](../.github/workflows/ci.yml)與[發布設定](../.github/workflows/release.yml)。工作流程檔案不證明遠端執行成功。 |
+| 7 簡明指南 | [圖解入門](start.html)、[操作手冊](guide.zh-CN.md)及[急救卡](first-aid.md)可在本機查閱。 |
+
+**尚未公開發行。** [本版說明](release-notes-0.1.0.md)列明安裝包未簽章。原始碼暫採 [Apache-2.0](../LICENSE)。公開前仍須檢查敏感資料與提交歷史，由擁有者確認名稱、授權及公開範圍。二進位分發另需完成[相依元件清單](dependencies.md)與[授權覆核](distribution-review.md)所列的原始碼提供方式、執行庫和安裝器元件問題。
