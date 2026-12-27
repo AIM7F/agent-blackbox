@@ -431,6 +431,117 @@ def _check_entry(path: Path, item: os.stat_result) -> None:
         raise ValueError("File edited after preview. Review the changes again.")
 
 
+def windows_proof(info: os.stat_result) -> list[int]:
+    """Compare an NT file across open, close and a change of extension.
+
+    Windows fstat and lstat may disagree on ctime. CPython also derives
+    execute bits from a .cmd/.bat/.com name. Keep the actual read-only bits.
+    """
+    check_regular(info)
+    if not info.st_ino or info.st_nlink != 1 or not info.st_birthtime_ns:
+        raise ValueError("pending_recovery")
+    return [*identity(info), info.st_birthtime_ns, info.st_mtime_ns, info.st_size, info.st_mode & ~0o111]
+
+
+def _discard_windows(path: Path, witness, expected):
+    """Check and retire one open file. Never unlink a subsequently reused name."""
+    import ctypes
+    from ctypes import wintypes as w
+    import msvcrt
+
+    kernel = ctypes.WinDLL("kernel32.dll", use_last_error=True, winmode=0x800)
+    create = kernel.CreateFileW
+    create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
+    create.restype = w.HANDLE
+    kernel.CloseHandle.argtypes = [w.HANDLE]
+    dispose = kernel.SetFileInformationByHandle
+    dispose.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
+    # GENERIC_READ | DELETE, exclusive, OPEN_EXISTING, OPEN_REPARSE_POINT.
+    handle = create(str(path), 0x80010000, 0, None, 3, 0x00200000, None)
+    if handle == w.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+    except BaseException:
+        kernel.CloseHandle(handle)
+        raise
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if (windows_proof(info) != witness or info.st_size > MAX_FILE_BYTES
+                or digest(stream.read(info.st_size + 1)) != expected
+                or windows_proof(os.fstat(fd)) != witness):
+            raise ValueError("pending_recovery")
+        remove = w.BOOL(True)
+        if not dispose(handle, 4, ctypes.byref(remove), ctypes.sizeof(remove)):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _reserve_windows(temp: Path, content: bytes, parent, observe):
+    """Keep the unpublished sibling disposable until its identity has committed.
+
+    No open-on-delete handle ever reaches the target name. Even if a volume
+    accepts the disposition request but still deletes on close, we must open
+    the closed sibling again and prove its identity and bytes before use.
+    """
+    import ctypes
+    from ctypes import wintypes as w
+    import msvcrt
+
+    kernel = ctypes.WinDLL("kernel32.dll", use_last_error=True, winmode=0x800)
+    create = kernel.CreateFileW
+    create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
+    create.restype = w.HANDLE
+    kernel.CloseHandle.argtypes = [w.HANDLE]
+    kernel.GetSystemTimePreciseAsFileTime.argtypes = [ctypes.POINTER(w.FILETIME)]
+    kernel.GetSystemTimePreciseAsFileTime.restype = None
+    kernel.SetFileTime.argtypes = [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 3
+    dispose = kernel.SetFileInformationByHandle
+    dispose.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
+    # READ | WRITE | DELETE, deny other opens, CREATE_NEW, DELETE_ON_CLOSE.
+    handle = create(str(temp), 0xC0010000, 0, None, 1, 0x04000080, None)
+    if handle == w.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY | os.O_NOINHERIT)
+    except BaseException:
+        kernel.CloseHandle(handle)
+        raise
+    with os.fdopen(fd, "w+b") as stream:
+        stream.write(content)
+        stream.flush()
+        # Set the final write timestamp explicitly. NTFS can otherwise defer
+        # the update until this handle closes, after the receipt is durable.
+        now = w.FILETIME()
+        kernel.GetSystemTimePreciseAsFileTime(ctypes.byref(now))
+        if not kernel.SetFileTime(handle, None, None, ctypes.byref(now)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        os.fsync(fd)
+        stream.seek(0)
+        if stream.read(len(content) + 1) != content:
+            raise ValueError("Staged bytes failed verification.")
+        staged = os.fstat(fd)
+        witness = windows_proof(staged)
+        observe("reserved", parent, None, staged)
+        # FileDispositionInfoEx, FILE_DISPOSITION_FLAG_ON_CLOSE without DELETE.
+        disposition = w.DWORD(8)
+        if not dispose(handle, 21, ctypes.byref(disposition), ctypes.sizeof(disposition)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    saved, info = read_regular(temp)
+    if saved != content or windows_proof(info) != witness:
+        raise ValueError("pending_recovery")
+    return info
+
+
+def _confirm_windows(observe, parent, current):
+    try:
+        observe("published", parent, current, None)
+    except Exception:
+        # A reported receipt failure is not a silent process interruption.
+        # Keep it quarantined for review even if the payload still matches.
+        observe("unconfirmed", parent, None, None)
+        raise
+
+
 class ProjectFiles:
     """All writes operate on one unchanged, non-reparse project root."""
 
@@ -501,7 +612,7 @@ class ProjectFiles:
             if made and self._observe:
                 self._observe("directory", directory.relative_to(self.root).as_posix(), directory.lstat(), None)
 
-    def cleanup_entry(self, path: Path, expected, *, folder=False) -> None:
+    def cleanup_entry(self, path: Path, expected, *, folder=False, content_key=None, owner=None) -> None:
         """Clean up only a witnessed entry. Never follow a substituted ancestor."""
         def remove(info, directory=None):
             if folder:
@@ -516,7 +627,7 @@ class ProjectFiles:
                 if stamp(info) != expected or info.st_nlink != 1:
                     raise ValueError("pending_recovery")
                 if directory is None:
-                    path.unlink()
+                    _discard_windows(path, windows_proof(info), content_key)
                 else:
                     os.unlink(path.name, dir_fd=directory)
 
@@ -529,6 +640,8 @@ class ProjectFiles:
         else:
             with ExitStack() as stack:
                 self._parents(stack, path, create=False)
+                if owner is not None and list(directory_identity(path.parent)) != owner:
+                    raise ValueError("pending_recovery")
                 remove(path.lstat())
 
     def make_directory(self, relative: str) -> tuple[int, int]:
@@ -549,6 +662,22 @@ class ProjectFiles:
             sync_directory(path.parent)
             return directory_identity(path)
 
+    def undo_removal(self, relative, nonce, parent, witness, expected):
+        """Recover the original NTFS entry without ever replacing a new writer."""
+        target = self.target(relative)
+        parked = target.with_name(TEMP_PREFIX + nonce)
+        with ExitStack() as stack:
+            self._parents(stack, target, create=False)
+            if os.name != "nt" or list(directory_identity(target.parent)) != parent:
+                raise ValueError("pending_recovery")
+            info = _windows_current(parked, expected)
+            if windows_proof(info) != witness:
+                raise ValueError("pending_recovery")
+            _check_entry(parked, info)
+            os.rename(parked, target)  # Fails if the target exists.
+            if windows_proof(target.lstat()) != witness:
+                raise ValueError("pending_recovery")
+
     def write(self, relative: str, content: bytes | None, expected: str | None,
               mode: int, nonce: str) -> None:
         """Publish a verified sibling temp file. Never follow a target link."""
@@ -563,28 +692,42 @@ class ProjectFiles:
         with ExitStack() as stack:
             self._parents(stack, path, create=create)
             parent = directory_identity(path.parent)
+            temp = path.with_name(TEMP_PREFIX + nonce)
             if content is None:
                 current = _windows_current(path, expected)
                 if expected is not None:
                     if observe:
                         observe("prepared", parent, current, None)
                     _check_entry(path, current)
-                    path.unlink()
-                    sync_directory(path.parent)
                     if observe:
-                        observe("published", parent, None, None)
+                        # A missing target alone cannot prove who removed it.
+                        # Retain the original entry until publication commits.
+                        os.rename(path, temp)
+                        if windows_proof(temp.lstat()) != windows_proof(current):
+                            raise ValueError("pending_recovery")
+                        _confirm_windows(observe, parent, None)
+                        # Forward deletes keep the original until the entire
+                        # batch commits. Undoing an addition can retire it now.
+                        if self._undo:
+                            _discard_windows(temp, windows_proof(current), expected)
+                    else:
+                        path.unlink()
                 return
-            temp = path.with_name(TEMP_PREFIX + nonce)
             created = None
             try:
-                with temp.open("xb") as stream:
-                    created = identity(os.fstat(stream.fileno()))
-                    stream.write(content)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                saved, info = read_regular(temp)
-                if saved != content or identity(info) != created:
-                    raise ValueError("Staged bytes failed verification.")
+                if observe:
+                    info = _reserve_windows(temp, content, parent, observe)
+                else:
+                    with temp.open("xb") as stream:
+                        created = identity(os.fstat(stream.fileno()))
+                        stream.write(content)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    saved, info = read_regular(temp)
+                    if saved != content or identity(info) != created:
+                        raise ValueError("Staged bytes failed verification.")
+                # For a journaled writer the recorded proof, not this
+                # finally block, owns cleanup from reservation onwards.
                 current = _windows_current(path, expected)
                 if observe:
                     observe("prepared", parent, current, info)
@@ -602,7 +745,7 @@ class ProjectFiles:
                 created = None  # The temporary name no longer belongs to this call.
                 sync_directory(path.parent)
                 if observe:
-                    observe("published", parent, path.lstat(), None)
+                    _confirm_windows(observe, parent, path.lstat())
             finally:
                 if created is not None:
                     try:

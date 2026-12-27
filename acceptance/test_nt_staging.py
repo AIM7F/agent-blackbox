@@ -1,0 +1,252 @@
+"""Opt-in Windows Sandbox regression checks for the NT file publication path.
+
+    python -I -B -S acceptance/test_nt_staging.py --guest
+
+Each case owns a new temporary project and library. Script-like names test
+Windows' extension-derived mode bits only. No fixture is imported or executed.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+from unittest.mock import patch
+
+
+SOURCE = Path(__file__).resolve().parents[1]
+EXTENSIONS = ("cmd", "bat", "com", "txt", "py")
+NATIVE = ("add", "replace", "delete")
+CASES = NATIVE + ("abort_add", "delete_then_reserve_failure", "disposition_lost", "disposition_unsupported")
+ORIGINAL, UPDATED = b"# synthetic fixture 01\n", b"# synthetic fixture 02\n"
+SENTINEL = "keep.txt"
+PREFIX = ".agent-blackbox-write-"
+
+
+def require(value):
+    if not value:
+        raise ValueError("Unexpected NT staging fixture state.")
+
+
+def hashes(files):
+    return {name: sha256(raw).hexdigest() for name, raw in files.items()}
+
+
+def entry(path):
+    item = path.lstat()
+    require(stat.S_ISREG(item.st_mode) and item.st_ino and item.st_nlink == 1
+            and not (item.st_file_attributes & 0x400) and item.st_size < 1024)
+    # The same NTFS entry can gain or lose an executable bit just by renaming.
+    return item.st_dev, item.st_ino, item.st_birthtime_ns, item.st_mtime_ns, path.read_bytes()
+
+
+def files(root):
+    return {item.name: entry(item) for item in root.iterdir()}
+
+
+def check_store(store, root, original, wanted, seed, operation):
+    actual = files(root)
+    status = store.status()
+    history = store.history()
+    successful = operation in NATIVE
+    reasons = (["merge"] if successful else []) + ["before-merge", "baseline"]
+    prior_bytes = {n: v[-1] for n, v in original.items()}
+    backup_intact = (
+        [item["reason"] for item in history] == reasons
+        and history[-1]["id"] == seed and history[-2]["id"] != seed
+        and store.manifest(history[-2]["id"]) == store.manifest(seed) == hashes(prior_bytes)
+        and all(store.content(sha256(b).hexdigest()) == b for b in prior_bytes.values())
+    )
+    return {
+        "exact_tree": {n: v[-1] for n, v in actual.items()} == wanted,
+        "unmodified_entries": all(actual.get(n) == obj for n, obj in original.items()
+                                  if not successful or n == SENTINEL),
+        "temporary_files": sum(n.startswith(PREFIX) for n in actual),
+        "pending": status["pending_recovery"],
+        "backup_intact": backup_intact,
+        "latest_matches": bool(history) and store.manifest(history[0]["id"]) == hashes(wanted),
+    }
+
+
+@contextmanager
+def disposition_fault(io, root, operation, evidence):
+    """Keep the real delete-on-close file. Intercept only its flag-8 call.
+
+    The override exists on a private WinDLL wrapper during reservation only.
+    Other kernel operations, including handle closure, use the real Windows API.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    load, reserve = ctypes.WinDLL, io._reserve_windows
+    evidence.update(disposition_calls=0, missing_after_close=False)
+
+    def kernel(name, *args, **kwargs):
+        dll = load(name, *args, **kwargs)
+        if str(name).lower() != "kernel32.dll":
+            return dll
+        native = dll.SetFileInformationByHandle
+
+        def intercept(handle, kind, buffer, size):
+            if kind == 21 and size == ctypes.sizeof(wintypes.DWORD):
+                flags = ctypes.cast(buffer, ctypes.POINTER(wintypes.DWORD))[0]
+                if flags == 0x08:
+                    evidence["disposition_calls"] += 1
+                    if operation == "disposition_lost":
+                        return 1  # False success. Leave the actual delete-on-close bit set.
+                    ctypes.set_last_error(50)  # ERROR_NOT_SUPPORTED
+                    return 0
+            native.argtypes = intercept.argtypes
+            return native(handle, kind, buffer, size)
+
+        dll.SetFileInformationByHandle = intercept
+        return dll
+
+    def observe(temp, *args, **kwargs):
+        require(temp.parent == root and temp.name.startswith(PREFIX))
+        with patch.object(ctypes, "WinDLL", kernel):
+            try:
+                return reserve(temp, *args, **kwargs)
+            finally:
+                try:
+                    temp.lstat()
+                except FileNotFoundError:
+                    evidence["missing_after_close"] = True
+
+    with patch.object(io, "_reserve_windows", observe):
+        yield
+
+
+@contextmanager
+def inject(vault, io, subject, original, operation, evidence):
+    if operation == "abort_add":
+        check = vault._Publication.verify
+        evidence.update(verify_calls=0, forced_errors=0, added_before_error=False)
+
+        def fail_once(step, *args, **kwargs):
+            evidence["verify_calls"] += 1
+            result = check(step, *args, **kwargs)
+            if evidence["verify_calls"] == 1:
+                evidence["added_before_error"] = entry(subject)[-1] == UPDATED
+                evidence["forced_errors"] += 1
+                raise OSError("Synthetic post-publication failure.")
+            return result
+
+        with patch.object(vault._Publication, "verify", fail_once):
+            yield
+    elif operation == "delete_then_reserve_failure":
+        evidence.update(reserve_calls=0, original_name_absent=False, original_parked=False)
+
+        def always_fail(*args, **kwargs):
+            evidence["reserve_calls"] += 1
+            if evidence["reserve_calls"] == 1:
+                snapshot = files(subject.parent)
+                evidence["original_name_absent"] = subject.name not in snapshot
+                evidence["original_parked"] = any(
+                    name.startswith(PREFIX) and info == original[subject.name] for name, info in snapshot.items()
+                )
+            raise OSError("Synthetic persistent staging failure.")
+
+        with patch.object(io, "_reserve_windows", always_fail):
+            yield
+    elif operation.startswith("disposition_"):
+        with disposition_fault(io, subject.parent, operation, evidence):
+            yield
+    else:
+        yield
+
+
+def exercise(vault, io, base, row):
+    operation, suffix = row["case"], row["extension"]
+    root, data = base / "project", base / "library"
+    root.mkdir()
+    subject = root / ("a." + suffix)
+    (root / SENTINEL).write_bytes(b"# untouched\n")
+    if operation not in ("add", "abort_add"):
+        subject.write_bytes(ORIGINAL)
+    initial = files(root)
+    before = {name: info[-1] for name, info in initial.items()}
+    store = vault.Vault(root, data)
+    seed = store.capture("baseline", force=True)["id"]
+    require(store.manifest(seed) == hashes(before))
+    changes = {subject.name: None if operation in ("delete", "delete_then_reserve_failure") else UPDATED}
+    if operation == "delete_then_reserve_failure":
+        changes["z.txt"] = UPDATED
+    expected = {name: hashes(before).get(name) for name in changes}
+    wanted = dict(before)
+    if operation == "delete":
+        del wanted[subject.name]
+    elif operation in ("add", "replace"):
+        wanted[subject.name] = UPDATED
+    row.update(stage="apply", probe={}, accepted=False)
+    probe = row["probe"]
+    with inject(vault, io, subject, initial, operation, probe):
+        try:
+            receipt = store.apply_changes(changes, expected)
+        except (OSError, ValueError) as exc:
+            row["operation_error"] = type(exc).__name__
+            row["reported_pending"] = str(exc) == "pending_recovery"
+        else:
+            row.update(accepted=True, applied_files=receipt["restored"])
+        # A later successful retry must not conceal loss during the original failure.
+        row["stage"] = "immediate"
+        row["immediate"] = check_store(store, root, initial, wanted, seed, operation)
+    row["stage"] = "reopen"
+    row["reopen"] = check_store(vault.Vault(root, data), root, initial, wanted, seed, operation)
+    row["stage"] = "verify"
+    if operation in NATIVE:
+        require(row["accepted"] and type(row["applied_files"]) is int and row["applied_files"] == 1)
+    else:
+        require(not row["accepted"] and row["reported_pending"] is False)
+        if operation == "abort_add":
+            require(probe["added_before_error"] and probe["forced_errors"] == 1)
+        elif operation == "delete_then_reserve_failure":
+            require(probe["reserve_calls"] >= 1 and probe["original_name_absent"] and probe["original_parked"])
+        else:
+            require(probe["disposition_calls"] >= 1 and probe["missing_after_close"])
+    for key in ("immediate", "reopen"):
+        result = row[key]
+        require(result["exact_tree"] and result["unmodified_entries"] and result["temporary_files"] == 0
+                and result["pending"] is False and result["backup_intact"] and result["latest_matches"])
+    row.update(stage="complete", result="PASS")
+
+
+def main():
+    if (os.name != "nt" or not sys.flags.isolated or not sys.flags.no_site
+            or not sys.dont_write_bytecode or sys.argv[1:] != ["--guest"]):
+        return 2
+
+    def disallow_launch(event, args):
+        if event in {"subprocess.Popen", "os.system", "os.exec", "os.spawn", "os.startfile"}:
+            raise RuntimeError("No process launches permitted in this fixture.")
+
+    sys.addaudithook(disallow_launch)
+    sys.path.insert(0, str(SOURCE))
+    from blackbox import vault, vault_io
+    require(Path(vault.__file__).resolve() == SOURCE / "blackbox/vault.py")
+    require(Path(vault_io.__file__).resolve() == SOURCE / "blackbox/vault_io.py")
+    rows = []
+    with patch.object(vault, "git_stamp", return_value={}), patch.object(vault, "git_status", return_value={}):
+        for suffix in EXTENSIONS:
+            for operation in CASES:
+                row = dict(extension=suffix, case=operation, stage="setup", result="FAIL")
+                rows.append(row)
+                try:
+                    with tempfile.TemporaryDirectory(prefix="abx-nt-staging-") as temporary:
+                        exercise(vault, vault_io, Path(temporary).resolve(strict=True), row)
+                except Exception as exc:
+                    row.update(result="FAIL", error_type=type(exc).__name__)
+    passed = sum(row["result"] == "PASS" for row in rows)
+    success = len(rows) == passed == 35
+    print(json.dumps({"schema": "agent-blackbox.nt-staging.v1", "platform": "win32",
+                      "result": "PASS" if success else "FAIL", "checked": len(rows), "passed": passed,
+                      "cases": rows}, sort_keys=True))
+    return 0 if success else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

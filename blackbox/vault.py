@@ -26,7 +26,9 @@ import zlib
 
 from .privacy import is_sensitive_path, redact
 from .vault_git import git_stamp, git_status
-from .vault_io import ProjectFiles, directory_identity, folder_proof, new_project, trusted_directory, writer_lock
+from .vault_io import (
+    ProjectFiles, directory_identity, folder_proof, new_project, trusted_directory, windows_proof, writer_lock,
+)
 from .vault_paths import (
     MAX_ENTRIES, MAX_FILE_BYTES, MAX_PROJECT_BYTES, TEMP_PREFIX, Excluded,
     IgnoreRules, _agent_log_path, check_project_root, check_regular, decode_source, digest, identity, is_link, path_key,
@@ -474,7 +476,8 @@ class _Publication:
         value = _metadata(self.db, self.key)
         _, self.record = json.loads(value)
         if (self.encoded() != value or self.record["state"] not in
-                ("planned", "prepared", "collision", "published", "settled")):
+                ("planned", "reserved", "prepared", "collision", "unconfirmed", "published", "settled",
+                 "retired")):
             raise ValueError("pending_recovery")
         for path, proof in self.record["directories"].items():
             if not self.op["path"].startswith(validate_path(path) + "/") or len(proof) != 3 or not proof[1]:
@@ -508,13 +511,26 @@ class _Publication:
             self.record["directories"][parent] = folder_proof(current)
             self._save(state)
             return
-        if event == "prepared" and state == "planned":
+        if event == "reserved" and state == "planned" and os.name == "nt":
+            if not parent[1] or self.op["after"] is None:
+                raise ValueError("pending_recovery")
+            self.record.update(parent=list(parent), reservation=windows_proof(staged))
+        elif event == "prepared" and state in ("planned", "reserved"):
             if (not parent[1] or (current is None) != (self.op["before"] is None)
                     or (staged is None) != (self.op["after"] is None)):
                 raise ValueError("pending_recovery")
+            if os.name == "nt":
+                if staged is None:
+                    self.record["parked"] = windows_proof(current)
+                elif (state != "reserved" or self.record["parent"] != list(parent)
+                      or self.record["reservation"] != windows_proof(staged)):
+                    raise ValueError("pending_recovery")
             self._file_stamp(current)
             self.record.update(parent=list(parent), temporary=self._file_stamp(staged),
                                staged_id=list(identity(staged)) if staged is not None else None)
+        elif event == "unconfirmed" and state in ("prepared", "published"):
+            if list(parent) != self.record["parent"]:
+                raise ValueError("pending_recovery")
         elif state == "prepared" and list(parent) == self.record["parent"]:
             if event == "published":
                 if (list(identity(current)) if current is not None else None) != self.record["staged_id"]:
@@ -540,9 +556,76 @@ class _Publication:
         self._verify(directory_identity(target.parent), info)
 
     def _undo_check(self, event, parent, current, staged):
+        if os.name == "nt" and event in ("reserved", "prepared"):
+            if list(parent) != self.record["parent"]:
+                raise ValueError("pending_recovery")
+            if event == "reserved":
+                self.record["undo_reservation"] = windows_proof(staged)
+                self._save("published")
+                return
+            if staged is not None and windows_proof(staged) != self.record.get("undo_reservation"):
+                raise ValueError("pending_recovery")
         if event == "prepared":
             # Recheck under the writer's pinned parent just before mutation.
             self._verify(parent, current)
+            if os.name == "nt" and staged is None:
+                self.record["undo_parked"] = windows_proof(current)
+                self._save("published")
+
+    def _clean_reservation(self, files, target, *, undo=False):
+        """Only remove a single-link sibling with the committed identity AND bytes."""
+        sibling = target.with_name(TEMP_PREFIX + self.op["nonce"] + ("-undo" if undo else ""))
+        try:
+            sibling.lstat()
+        except FileNotFoundError:
+            return False
+        raw, info = read_regular(sibling)
+        if undo and "undo_parked" in self.record:
+            matched = windows_proof(info) == self.record["undo_parked"]
+            expected = self.op["after"]
+        else:
+            key = "undo_reservation" if undo else "reservation"
+            matched = windows_proof(info) == self.record[key]
+            expected = self.op["before" if undo else "after"]
+        if not matched or digest(raw) != expected:
+            raise ValueError("pending_recovery")
+        files.cleanup_entry(sibling, self._file_stamp(info), content_key=expected, owner=self.record["parent"])
+        return True
+
+    def _confirm_interruption(self, target, actual, removed_staging):
+        # A v2 receipt or a byte-identical competitor is never enough. A v3
+        # Windows rename carries the independently reserved identity to the
+        # target. Check both names, the parent, metadata and exact content.
+        if (os.name != "nt" or removed_staging or "reservation" not in self.record
+                or actual is None or actual != self.op["after"]):
+            raise ValueError("pending_recovery")
+        data, info = read_regular(target)
+        if (digest(data) != actual or self.record["reservation"] != windows_proof(info)
+                or self.record["staged_id"] != list(identity(info))
+                or list(directory_identity(target.parent)) != self.record["parent"]):
+            raise ValueError("pending_recovery")
+        try:
+            target.with_name(TEMP_PREFIX + self.op["nonce"]).lstat()
+        except FileNotFoundError:
+            self.record["final"] = self._file_stamp(info)
+            self._save("published")
+            return
+        raise ValueError("pending_recovery")
+
+    def retire(self, files: ProjectFiles, rules: IgnoreRules):
+        """Post-commit cleanup may touch a verified sibling, never the final target."""
+        target = files.target(rules.check(self.op["path"]))
+        parent = self.record["parent"]
+        if list(directory_identity(target.parent)) != parent:
+            raise ValueError("pending_recovery")
+        sibling = target.with_name(TEMP_PREFIX + self.op["nonce"])
+        try:
+            info = sibling.lstat()
+        except FileNotFoundError:
+            return  # The previous pass already discarded it.
+        if windows_proof(info) != self.record["parked"]:
+            raise ValueError("pending_recovery")
+        files.cleanup_entry(sibling, self._file_stamp(info), content_key=self.op["before"], owner=parent)
 
     def rollback(self, files: ProjectFiles, rules: IgnoreRules):
         state = self.record["state"]
@@ -562,21 +645,45 @@ class _Publication:
         if list(directory_identity(target.parent)) != self.record["parent"]:
             # A replacement folder can make a moved file look like a successful undo.
             raise ValueError("pending_recovery")
-        if state in ("prepared", "collision") and self.record["temporary"] is not None:
+        if state == "unconfirmed":
+            raise ValueError("pending_recovery")
+        removed_staging = False
+        if state in ("reserved", "prepared", "collision") and "reservation" in self.record:
+            removed_staging = self._clean_reservation(files, target)
+            if state == "reserved":
+                # The target was never touched. A concurrent owner may have
+                # created their own file since the preview.
+                self._save("settled")
+                return
+        elif state in ("prepared", "collision") and self.record["temporary"] is not None:
             try:
-                files.cleanup_entry(target.with_name(TEMP_PREFIX + op["nonce"]), self.record["temporary"])
+                files.cleanup_entry(target.with_name(TEMP_PREFIX + op["nonce"]), self.record["temporary"],
+                                    content_key=op["after"], owner=self.record["parent"])
             except FileNotFoundError:
                 pass
         if state == "collision":
             return  # Exclusive publication failed. The winning file belongs to someone else.
+        if "undo_reservation" in self.record or "undo_parked" in self.record:
+            self._clean_reservation(files, target, undo=True)
+        if "parked" in self.record:
+            try:
+                target.with_name(TEMP_PREFIX + op["nonce"]).lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                files.undo_removal(path, op["nonce"], self.record["parent"],
+                                   self.record["parked"], op["before"])
         actual, _ = files.current(path)
         if actual != op["before"]:
-            if state != "published" or actual != op["after"]:
+            if state == "prepared":
+                self._confirm_interruption(target, actual, removed_staging)
+            if self.record["state"] != "published" or actual != op["after"]:
                 raise ValueError("pending_recovery")
             self.verify(files)
             raw = None if op["before"] is None else _content(self.db, op["before"])
             with files.publication(self._undo_check, undo=True):
-                files.write(path, raw, actual, op["mode"], op["nonce"])
+                suffix = "-undo" if os.name == "nt" else ""
+                files.write(path, raw, actual, op["mode"], op["nonce"] + suffix)
             if files.current(path)[0] != op["before"]:
                 raise ValueError("pending_recovery")
         self._save("settled")
@@ -932,7 +1039,7 @@ class Vault:
             # Prefix the policy fingerprint so an older binary also refuses to
             # replay this journal using its former digest-only rollback.
             steps = [_Publication(db, backup["id"], op) for op in operations]
-            log = {"protocol": 2, "backup": backup["id"], "items": operations,
+            log = {"protocol": 3 if os.name == "nt" else 2, "backup": backup["id"], "items": operations,
                    "ignore": _Publication.PREFIX + rules.fingerprint}
             journal = _pack(log)
             available_space(self.data, 2 * len(journal.encode()) + len(steps) * 2048
@@ -981,8 +1088,22 @@ class Vault:
                             expected_after[op["path"]] = op["after"]
                     if {p: item[0] for p, item in verified.items()} != expected_after:
                         raise ValueError("review_drift")
-                db.executemany("DELETE FROM metadata WHERE key=?", ((s.key,) for s in steps))
-                db.execute("DELETE FROM recovery")
+                # Publish the snapshot and change the recovery direction in
+                # ONE durable transaction. Until then every removed Windows
+                # file is still available, even if the next write is refused.
+                retained = [step for step in steps if "parked" in step.record]
+                if retained:
+                    for step in retained:
+                        step.record.update(state="retired", snapshot=after["id"])
+                    db.executemany("UPDATE metadata SET value=? WHERE key=?",
+                                   ((s.encoded(), s.key) for s in retained))
+                    db.executemany("DELETE FROM metadata WHERE key=?",
+                                   ((s.key,) for s in steps if "parked" not in s.record))
+                    final_log = dict(log, committed=after["id"], items=[s.op for s in retained])
+                    db.execute("UPDATE recovery SET journal=? WHERE singleton=1", (_pack(final_log),))
+                else:
+                    db.executemany("DELETE FROM metadata WHERE key=?", ((s.key,) for s in steps))
+                    db.execute("DELETE FROM recovery")
         except BaseException:
             # The backup and undo journal have committed. If rollback cannot
             # finish, never tell the user that a comparison refresh is enough.
@@ -993,6 +1114,8 @@ class Vault:
             if not recovered:
                 raise ValueError("pending_recovery") from None
             raise
+        if retained and not self._recover(db):
+            raise ValueError("pending_recovery")
         return {"backup": backup, "snapshot": after, "restored": len(operations)}
 
     def _recover(self, db: sqlite3.Connection) -> bool:
@@ -1012,7 +1135,7 @@ class Vault:
             items = journal["items"]
             if (journal["ignore"] != prefix + rules.fingerprint
                     or not isinstance(items, list) or not 0 < len(items) <= MAX_ENTRIES
-                    or (not legacy and journal["protocol"] != 2)
+                    or (not legacy and journal["protocol"] not in ((2, 3) if os.name == "nt" else (2,)))
                     or receipts != (0 if legacy else len(items))):
                 return False
             backup = _versions(db, journal["backup"])
@@ -1041,6 +1164,37 @@ class Vault:
                     steps.append(step)
             if len({s.key for s in steps}) != len(steps):
                 return False
+            if "committed" in journal or any(s.record["state"] == "retired" for s in steps):
+                # No code below this branch may undo a committed batch, even
+                # when some cleanup already ran before a second interruption.
+                snapshot = journal["committed"]
+                if (os.name != "nt" or journal["protocol"] != 3 or not steps
+                        or not isinstance(snapshot, str) or snapshot == journal["backup"]):
+                    return False
+                versions = _versions(db, snapshot)
+                for step in steps:
+                    if (step.record["state"] != "retired" or step.record["snapshot"] != snapshot
+                            or not step.record["parked"] or step.op["after"] is not None
+                            or step.op["before"] is None or step.op["path"] in versions):
+                        return False
+                for step in steps:
+                    step.retire(self._files, rules)
+                with db:
+                    db.executemany("DELETE FROM metadata WHERE key=?", ((s.key,) for s in steps))
+                    db.execute("DELETE FROM recovery")
+                return True
+            if os.name == "nt" and not legacy and journal["protocol"] == 2:
+                # A v2 prepared record cannot prove an unacknowledged rename.
+                # Leave ambiguous legacy transactions intact. For an actual
+                # replay, fence off older readers before writing v3 undo data.
+                for step in steps:
+                    if (step.record["state"] == "prepared"
+                            and self._files.current(rules.check(step.op["path"]))[0] != step.op["before"]):
+                        return False
+                if any(s.record["state"] == "published" for s in steps):
+                    with db:
+                        upgraded = _pack(dict(journal, protocol=3))
+                        db.execute("UPDATE recovery SET journal=? WHERE singleton=1", (upgraded,))
         except errors:
             return False
 

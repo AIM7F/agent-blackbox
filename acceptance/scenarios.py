@@ -145,7 +145,8 @@ def _churn_pending(base: Path, image: dict[str, bytes] | None) -> dict:
                     db.execute("PRAGMA trusted_schema=OFF")
                     db.execute("PRAGMA query_only=ON")
                     journals, = db.execute("SELECT count(*) FROM recovery").fetchone()
-                    totals = dict(planned=0, prepared=0, published=0, collision=0, settled=0, unknown=0)
+                    totals = dict(planned=0, reserved=0, prepared=0, published=0, collision=0,
+                                  settled=0, retired=0, unconfirmed=0, unknown=0)
                     for value, in db.execute("SELECT value FROM metadata WHERE key GLOB 'publication-*'"):
                         payload = json.loads(value)
                         state = payload[1]["state"]
