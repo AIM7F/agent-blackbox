@@ -1,5 +1,41 @@
 # Agent Blackbox 原始目標驗收對照
 
+## 截至 2026-12-27 的進度
+
+**工程保護可以日常試用，完整多代理調度還在開發。** 你要求的兩個最終成果中，第一個「故障時還能接著工作」已在個別真實場景中成立。第二個「新手不讀教學也能用」目前有三步首次保存的自動化證據，尚無真人獨立測試。
+
+以原文 12 項強制驗收各計一項。**4 項在修正版實測，4 項僅有先前版本的實測，4 項部分驗證。** 合計 8/12（約 67%）有相應實測結果。這是按情境計算的證據覆蓋率。各功能的開發成本和風險不同，不能把這個比例當成總工時或產品完成度。只計修正版則為 4/12。另有 [331 項沙箱測試](acceptance-results/windows-audit-guest.json)，不加入分母或分子。
+
+| 原始強制驗收 | 最近的證據 | 沒有完成的部分 |
+| --- | --- | --- |
+| 1 真實 AI 編程工程 | 前版 [反重力與 Codex](acceptance-results/windows-delivery-inspection.json)真實並行寫檔 | 修正版未再呼叫模型 |
+| 2 強制結束編程代理 | 前版 [Codex 單一工作者中斷後接續](acceptance-results/windows-live-verification.json) | 混合團隊中斷、其他成員繼續、新工作者接手及合併需在同一版驗證 |
+| 3 強制結束 Blackbox | 修正版 [第三版後中斷、重開讀回再存第四版](acceptance-results/windows-audit-application-restart.json) | 只在禁網沙箱結束測試程式 |
+| 4 電腦重啟及異常退出 | 部分。程式異常重開已驗 | Windows 真正重啟、登入自啟及整條佇列接續未驗 |
+| 5 未完成工作交接 | 前版 [Codex 交給反重力](acceptance-results/windows-mixed-lead-verification.json) | 修正版未再呼叫模型 |
+| 6 接收方實際接續 | 前版 [延用原有模組及決策](acceptance-results.md) | 沒有遷移原生帳號或完整聊天 |
+| 7 錯誤修改及回滾 | 修正版 [復原菜單、保留營業時間](acceptance-results/windows-audit-first-use.json)，也通過[跨版還原](acceptance-results/windows-audit-upgrade.json) | 同名檔案與目錄衝突時仍須用另存副本 |
+| 8 多工程和多帳號 | 部分。[兩工程各自保存](acceptance-results/windows-audit-multi.json)，不同設定目錄用合成資料測試 | 真實多帳號隔離未驗，不能辨識同一設定目錄內的無提示切號 |
+| 9 斷網核心功能 | 修正版 [禁網沙箱的 14 項服務檢查](acceptance-results/windows-audit-guest.json) | 系統帳戶、指定路徑，未實測新手安裝 |
+| 10 長時開銷及穩定性 | 修正版 [托盤兩小時 240/240](acceptance-results/windows-audit-desktop-120-review.json)，峰值工作集 441.54 MiB | [各版效能分列](performance.md)，沒有把舊版資料算作修正版 |
+| 11 所有功能按鈕 | 部分。[62 項合成介面檢查](audit.zh-Hant.md)及部分真實桌面操作 | 未完成全部原生選檔、系統授權和異常路徑 |
+| 12 敏感資料檢查 | 部分。[資料庫測試](acceptance-results/windows-audit-packed.json)及[遮蓋修正](../tests/test_privacy_assignments.py)通過 | 舊匯出仍需檢查，記錄庫沒有獨立加密，無法排除未知格式 |
+
+### 影響正式交付的缺口
+
+1. **協作調度。** 現有依賴是開發、測試並行，再由第三個程序審查。缺少任意大型任務的動態拆解、通用主代理和跨階段自動排程。前版合併後 10 個測試和 24 個獨立案例通過，尚缺同一修正版的混合團隊中斷試驗。
+2. **模型與身分。** 反重力使用預設環境，無法原生續接歷史聊天。反重力獨自審查時沒有可核實的退出碼，不能批准合併。Gemini CLI 和 Claude Code 使用合成記錄測試。沒有連接或登入 Claude Code。
+3. **零基礎體驗。** 已有[可複製的練習工程](practice/README.md)和圖解。需要普通帳戶的互動安裝、真人計時和完整按鈕測試。
+4. **發行。** 本機已有 Windows 套件、獨立建置原始碼、測試與發行流程。公開前仍需名稱、授權、公開範圍確認與第三方分發覆核。尚未簽章或公開。
+
+[修正版完整缺陷表](audit.zh-Hant.md) · [實測紀錄](acceptance-results.md) · [離線驗收摘要](verification.html)
+
+---
+
+## 前版基準 · 57c8240
+
+以下保留修正前的驗收範圍。「本版」均指該次基準。
+
 **可以在 Windows 上試用工程保護、檔案救援與受控協作。完整驗收仍有缺口。** 最有力的證據是桌面程式救回誤刪檔案、離線中斷後繼續保存，以及兩種真實編程工具分工、審查與合併。尚待證明的重點是混合團隊遇到中斷時能否接續、不同帳號的隔離，以及新手能否獨立完成安裝和首次保護。
 
 本表以 [Windows 交付紀錄](acceptance-results.md) 的 **57c8240** 為準。[安裝器](acceptance-results/windows-delivery-package.json) SHA-256 開頭為 0907a444，程式檔案樹開頭為 8b4fe96b。後續修訂須另行驗收。本表只整理現有資料，不增加測試次數。
