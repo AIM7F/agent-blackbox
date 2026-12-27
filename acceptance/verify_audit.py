@@ -24,7 +24,8 @@ UI = {
     "notices": ("notice", 7, "40a88c1ce73688a47e0f6557808a48ad463968121fbfa2bd6f3c292f4d7b6812"),
 }
 FIXED = ("package", "rebuild", "guest", "application-restart", "source", "packed", "rapid", "spaced",
-         "first-use", "first-use-review", "multi", "upgrade", *UI)
+         "first-use", "first-use-review", "multi", "upgrade", *UI,
+         "mixed", "mixed-build", "mixed-isolation")
 SOAK = ("desktop-120", "desktop-120-review", "workday", "workday-review")
 PACKAGE = "e1520897012167617cd7eb265ef0e65a79f70c129aa30f7c8a462fa691a4cfc1"
 SOURCE = "5626b34c963c4d698db135556b2ecab6b900d7a06fce2fad83596ea0ff8695b6"
@@ -76,6 +77,34 @@ def verify(rows, hashes, *, soak=False, match_source=False):
         equal(row["unexpectedRequests"], 0)
         equal(row["ui_sha256"], resources)
         require(len(row["checks"]) == total and fingerprint(row["checks"]) == digest)
+    mixed, build, first_try = (rows[name] for name in ("mixed", "mixed-build", "mixed-isolation"))
+    equal(mixed["schema"], "agent-blackbox.mixed-verification.v1")
+    equal(mixed["result"], "PASS")
+    equal(fingerprint(mixed["checks"]), "f6f3c7a825dd0c93806cabf662d2a399786663c790812fd1cbb21ba4939ca2e4")
+    for key, digest in (
+        ("inspection_sha256", "6154d5e77b9b046d806db5ca5f15fa558e9e00438ea2562fcaeab8296b0343a7"),
+        ("integration_sha256", "27797eca7112f7d196b3f37988b7a014e83d4a769af2aa417373658cd91d39a0"),
+    ):
+        for row in (mixed, build, first_try):
+            equal(row[key], digest)
+    for row in (build, first_try):
+        equal(row["schema"], "agent-blackbox.mixed-build.v1")
+        equal(row["separate_processes"], 4)
+        equal(row["observed_parallel"], True)
+        equal(row["compiled"], True)
+        equal(row["receipt_checks"], 20)
+        equal(row["test_receipt"], {"executed": 5})
+        equal(row["files"], {
+            "duration_tool.py": "af5daac1bb9fe6e9edf78797c1e0a944858f1226e1523597a9a42ea2d515445d",
+            "tests/test_duration_tool.py": "efd55c0be0593ad1093d04fb2365dd4860b75678f082bc96dffc6a4db6198d8d",
+            "units.py": "8c0aa3b69559d7a87f6e6c0dd8e484b584e49510c326ef03329e2edda8a515a2",
+        })
+    equal(first_try["result"], "INCOMPLETE")
+    equal(first_try["stage"], "isolated_copy")
+    require("rerun_tests" not in first_try)
+    require(prior.verify_soak.utc(first_try["utc"]) < prior.verify_soak.utc(build["utc"]))
+    equal([build[k] for k in ("result", "stage", "rerun_tests", "independent_cases",
+                               "cli_exact_output", "unchanged")], ["PASS", "complete", 5, 24, True, True])
     if soak:
         desktop = prior.verify_soak.desktop(rows["desktop-120"], 7200, package)
         require(desktop["saves"] == 240 and desktop["package_compared"] is True)
@@ -98,7 +127,8 @@ def verify(rows, hashes, *, soak=False, match_source=False):
         "renderer_checks": sum(len(rows[k]["checks"]) for k in UI),
         "long_runs_checked": soak, "current_python_matches": True if match_source else None,
         "record_set_sha256": fingerprint(hashes),
-        "scope": "Consistency only. No live model, operating system reboot or interactive installation claim. "
+        "real_handoff_receipt_checks": build["receipt_checks"],
+        "scope": "Receipt consistency only. This verification starts no agent, OS reboot or interactive installer. "
                  "The restart summary does not itself include the installer hash. Renderer checks use synthetic IPC.",
     }
 
@@ -112,6 +142,9 @@ def reject_changes(rows, hashes, soak):
         ("upgrade", "updated_zip", rows["upgrade"]["previous_zip"]),
         ("notices", "checks", ["reported"] * 7), ("ui-recovery", "unexpectedRequests", False),
         ("ui-selection", "ui_sha256", {}), ("multi", "quit_count", 1),
+        ("mixed", "checks", {}), ("mixed-build", "observed_parallel", 1),
+        ("mixed-build", "inspection_sha256", "1" * 64), ("mixed-build", "rerun_tests", 4),
+        ("mixed-build", "files", {}), ("mixed-isolation", "result", "PASS"),
     ]
     if soak:
         cases += [("workday", "source_sha256", "2" * 64), ("desktop-120-review", "receipt_sha256", {})]

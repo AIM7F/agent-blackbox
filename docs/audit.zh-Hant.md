@@ -42,6 +42,6 @@
 
 ## 原始目標仍未完成的部分
 
-[原始目標逐項對照](goal-review.zh-Hant.md)保存修正前的實測邊界。[真實反重力與 Codex 合作](acceptance-results/windows-delivery-inspection.json)和[合併後獨立核對](acceptance-results/windows-delivery-merge.json)發生在前一個試用版。本次修正後沒有再次消耗模型額度，未將舊結果當成本版實測。
+[原始目標逐項對照](goal-review.zh-Hant.md)將修正版服務與前版桌面結果分列。修正版使用專門新建的練習工程實測了 [Codex 與反重力交接](acceptance-results/windows-audit-mixed.json)。獨立複驗起初因測試環境沒有將同目錄模組加入搜尋路徑而失敗。僅在臨時副本中加入該路徑後，原始成果未變，[5 項測試與 24 個輸入案例](acceptance-results/windows-audit-mixed-build.json)全部通過。
 
 目前是開發和測試並行、獨立審查後確認合併的三角色流程。任意大型需求的動態分解、混合代理中斷接續、真實多帳號切換、全部按鈕的端到端驗證、Windows 重啟自啟、真人五分鐘完成安裝和首次保存，尚未全部達成或驗清。反重力單獨審查缺乏可核實的測試退出碼，建議由 Codex 負責審查。未啟動或登入 Claude Code。

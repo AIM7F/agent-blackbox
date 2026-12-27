@@ -6,10 +6,12 @@
 
 ## 审计修正版 · ad0d2f9
 
-[缺陷与修正](audit.zh-Hant.md)逐项列出触发条件、原始目标和限制。两次内部构建均为 0.1.0，以摘要辨认。下表对应新程序，旧版真实模型数据单列在后。新版本没有新增真实模型调用。
+[缺陷与修正](audit.zh-Hant.md)逐项列出触发条件、原始目标和限制。两次内部构建均为 0.1.0，以摘要辨认。下表对应修正版。真实协作复测使用与新程序相同摘要的 Python 源码，单独检验服务层。前版桌面及真实中断试验单列在后。
 
 | 独立证据 | 结果与范围 |
 | --- | --- |
+| [真实交接与分工](acceptance-results/windows-audit-mixed.json) | 2026-12-27 07:38:39 至 07:43:22 UTC，修正版的 Codex 先写常量模块，退出后新增一条决策，解除本次练习会话的关联，再重开服务。反重力接手并使用两个常量，另一 Codex 并行写测试，第四个进程负责审查。07:39:32 UTC 观察到并行，两份提案无冲突，确认前原文件未被改写。20 项记录核对通过。 |
+| [合并后再测](acceptance-results/windows-audit-mixed-build.json) | 核对三个文件后，编译、5 项单测和 CLI 通过。隔离副本中[第一次复测](acceptance-results/windows-audit-mixed-isolation.json)发现子进程的安全路径选项排除了同目录的常量模块。只允许该子进程加载已检查的临时副本后，5 项单测和 24 个独立输入通过，CLI 精确输出正确，成果文件摘要相同。 |
 | [两小时桌面](acceptance-results/windows-audit-desktop-120-review.json)与[五组服务超时](performance.md) | 托盘保存并回读 240/240。修正版服务另测 5,001 个文件，已核对 474 次，随后历史查询超时。五份失败报告留存，均未通过规定时长的验收。 |
 | [修正版](acceptance-results/windows-audit-package.json)与[源码包独立重建](acceptance-results/windows-audit-rebuild.json) | 安装程序 `e1520897…`、程序文件树 `b40fd88a…`、免安装 ZIP `fc853e22…`。重建后文件树和便携 ZIP 完全相同。安装程序摘要不同，未证实原因。 |
 | [离线安装与测试](acceptance-results/windows-audit-guest.json) | 331 项测试全部通过，0 跳过。14 项离线服务检查，安装和重装清单各 151 个文件。仅覆盖沙箱的系统身份、会话 0、指定目录。 |
@@ -18,7 +20,7 @@
 | [服务](acceptance-results/windows-audit-packed.json)与[源码](acceptance-results/windows-audit-source.json) | 分别通过 21 项，后端摘要同为 `5626b34c…`。未启动真实代理。反复等长改写的[快速](acceptance-results/windows-audit-rapid.json)与[间隔](acceptance-results/windows-audit-spaced.json)试验分别通过 60 次和 5 次。 |
 | [状态](acceptance-results/windows-audit-ui-states.json)、[恢复](acceptance-results/windows-audit-ui-recovery.json)、[选择](acceptance-results/windows-audit-ui-selection.json)、[消息](acceptance-results/windows-audit-notices.json) | 共 62 项浏览器界面检查，使用合成进程间通信回执。验证弹窗过期、切换工程、导入和复核，无意外页面请求。 |
 
-The revised Windows candidate passed 331 tests in a network-disabled guest, including the new privacy cases. The public [post-audit verifier](../acceptance/verify_audit.py) keeps the original agent runs separate. A full OS reboot, an ordinary user's default installation and interruption of a mixed-provider team remain unverified.
+The revised Windows candidate passed 331 tests in a network-disabled guest, including the new privacy cases. A separate real service exercise handed a fresh Codex project to Antigravity. It covered concurrent implementation and testing, an independent review, approval and a verified merge. Only hashed receipts and bounded results are shared. The public [post-audit verifier](../acceptance/verify_audit.py) keeps the original agent runs separate. A full OS reboot, an ordinary user's default installation and interruption of a mixed-provider team remain unverified.
 
 ## 较早的试用版 · 57c8240
 

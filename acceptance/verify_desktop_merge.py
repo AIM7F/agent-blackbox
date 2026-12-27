@@ -139,6 +139,13 @@ def execute(root, sources, report):
         env = {k: v for k, v in os.environ.items() if k.upper() in {"SYSTEMROOT", "WINDIR"}}
         env.update(TEMP=scratch, TMP=scratch, HOME=scratch, USERPROFILE=scratch,
                    PYTHONNOUSERSITE="1", PYTHONSAFEPATH="1")
+        # The only permitted nested interpreter uses -B with an absolute script.
+        # PYTHONSAFEPATH strips its default sibling-import path. Admit just the
+        # verified scratch copy for the three-file handoff fixture. The outer
+        # isolated interpreter ignores PYTHONPATH and the host stays unchanged.
+        if "units.py" in sources:
+            require(set(sources) == {*NAMES, "units.py"} and os.pathsep not in scratch)
+            env["PYTHONPATH"] = scratch
         def run(script):
             return subprocess.run([sys.executable, "-I", "-S", "-B", "-c", POLICY + script],
                                   cwd=work, stdin=subprocess.DEVNULL, env=env, check=True,

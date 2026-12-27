@@ -10,9 +10,8 @@ const { chromium, expect } = require('@playwright/test')
 const docs = path.resolve(__dirname, '..', 'docs')
 const summary = path.join(docs, 'verification.html')
 const expected = ['package', 'first-use', 'desktop-120-review', 'service-interrupted', 'guest', 'application-restart', 'multi',
-  'inspection', 'merge', 'rapid', 'spaced'].map(name => {
-    const series = ['inspection', 'merge'].includes(name) ? 'delivery' : 'audit'
-    return 'acceptance-results/windows-' + series + '-' + name + '.json'
+  'mixed', 'mixed-build', 'rapid', 'spaced'].map(name => {
+    return 'acceptance-results/windows-audit-' + name + '.json'
   })
 const result = { status: 'FAIL', checks: [], unexpected_requests: 0, errors: 0 }
 

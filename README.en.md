@@ -6,7 +6,7 @@ Agent Blackbox is a Windows x64 desktop app that helps you pick up a coding proj
 
 **File protection and recovery summaries work offline.** You can start without a coding agent, account or API key.
 
-The [post-audit 0.1.0 build](docs/acceptance-results/windows-audit-package.json) has installer SHA-256 prefix `e1520897` and portable ZIP prefix `fc853e22`. It fixes incomplete credential masking, snapshot integrity checks and stale task approvals. Review any earlier exports before sharing them. Live collaboration was exercised on an earlier candidate.
+The [post-audit 0.1.0 build](docs/acceptance-results/windows-audit-package.json) has installer SHA-256 prefix `e1520897` and portable ZIP prefix `fc853e22`. It fixes incomplete credential masking, snapshot integrity checks and stale task approvals. Review any earlier exports before sharing them. The revised service passed a [live Codex to Antigravity handoff, parallel development and independent review](docs/acceptance-results/windows-audit-mixed.json). Interruption of a mixed team still needs testing.
 
 ## Protect your first project
 
