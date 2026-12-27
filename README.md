@@ -1,10 +1,12 @@
 # Agent Blackbox
 
-[English](README.en.md) · [图解入门](docs/start.html) · [安装与卸载](docs/install.zh-CN.md) · [使用手册](docs/guide.zh-CN.md) · [反重力与 Codex](docs/antigravity.md) · [急救卡](docs/first-aid.md) · [验收摘要](docs/verification.html) · [实测记录](docs/acceptance-results.md)
+[English](README.en.md) · [图解入门](docs/start.html) · [安装与卸载](docs/install.zh-CN.md) · [使用手册](docs/guide.zh-CN.md) · [反重力与 Codex](docs/antigravity.md) · [急救卡](docs/first-aid.md) · [验收摘要](docs/verification.html) · [修正记录](docs/audit.zh-Hant.md) · [原始目标核对](docs/goal-review.zh-Hant.md) · [实测记录](docs/acceptance-results.md)
 
 **让工程在会话结束后还能继续。** Agent Blackbox 是一款 Windows 桌面应用。它在本机保存代码版本，帮你找回改坏的文件、整理任务交接材料，还能让多个编程代理在独立副本里协作。
 
 只想保护文件时，无需登录、联网或购买 API。软件没有项目内容上传服务。你主动启动编程代理时，代理可以使用现有账号额度，并将选定的工程内容发送给相应的服务商。
+
+本地候选版均标为 0.1.0。建议选择[修正后的构建](docs/acceptance-results/windows-audit-package.json)，安装程序 SHA-256 以 `e1520897` 开头，免安装 ZIP 以 `fc853e22` 开头。旧版在某些密码、历史数据损坏和任务切换情形下有缺陷。分享旧材料前请重新检查。真实跨代理协作测于前一构建。
 
 ## 第一次使用
 

@@ -116,20 +116,20 @@ footer a{font-weight:600}
 <article lang="zh-Hant">
   <div class="lead">
     <div class="story">
-      <p class="eyebrow">Windows 驗收摘要 <a href="acceptance-results/windows-delivery-package.json">版本 0.1.0</a></p>
+      <p class="eyebrow">Windows 驗收摘要 <a href="acceptance-results/windows-audit-package.json">修正版 0.1.0</a></p>
       <h1>找回誤刪的菜單，<br>保留新的營業時間</h1>
       <p>在中文便攜版的練習專案中，<b>選資料夾、確認位置、開始保護</b>，三步就存好第一版。接著移走菜單檔，修改營業時間。</p>
-      <p>從時間線只選菜單復原。程式先備份，再放回菜單，新的營業時間也保留了。重開程式後仍能查看四個版本。<a href="acceptance-results/windows-delivery-first-use.json">首次使用紀錄</a></p>
+      <p>從時間線只選菜單復原。程式先備份，再放回菜單，新的營業時間也保留了。重開程式後仍能查看四個版本。<a href="acceptance-results/windows-audit-first-use.json">首次使用紀錄</a></p>
       <p class="method">自動化操作實際桌面程式，測試工具代選檔案和資料夾。尚未測量一般使用者完成這些步驟的時間。</p>
     </div>
     <dl class="facts">
       <div>
         <dt><strong>240 / 240</strong> 背景儲存</dt>
-        <dd>便攜版在系統匣執行兩小時。逐次寫入練習檔案，每次都確認已保存。<a href="acceptance-results/windows-delivery-desktop-120-review.json">長時間測試</a></dd>
+        <dd>前一版便攜程式在系統匣執行兩小時。逐次寫入練習檔案，每次都確認已保存。<a href="acceptance-results/windows-delivery-desktop-120-review.json">長時間測試</a></dd>
       </div>
       <div>
-        <dt><strong>316 / 316</strong> 單元測試</dt>
-        <dd>在斷網的 Windows 沙箱裡安裝、解除安裝並重裝，測試全數通過。使用系統帳戶及指定目錄，未驗證一般使用者的互動安裝流程。<a href="acceptance-results/windows-delivery-guest.json">沙箱紀錄</a></dd>
+        <dt><strong>331 / 331</strong> 單元測試</dt>
+        <dd>在斷網的 Windows 沙箱裡安裝、解除安裝並重裝，測試全數通過。使用系統帳戶及指定目錄，未驗證一般使用者的互動安裝流程。<a href="acceptance-results/windows-audit-guest.json">沙箱紀錄</a></dd>
       </div>
     </dl>
   </div>
@@ -138,15 +138,15 @@ footer a{font-weight:600}
       <h2>另外驗證了哪些情況？</h2>
       <div class="case">
         <h3>程式突然退出</h3>
-        <p>在另一個斷網沙箱裡，測試工具在第三版存好後強制結束應用程式。重開後可讀取前三版，還能自動存下第四版。<a href="acceptance-results/windows-delivery-application-restart.json">中斷與重開</a></p>
+        <p>在另一個斷網沙箱裡，測試工具在第三版存好後強制結束應用程式。重開後可讀取前三版，還能自動存下第四版。<a href="acceptance-results/windows-audit-application-restart.json">中斷與重開</a></p>
       </div>
       <div class="case">
         <h3>同時保護兩個專案</h3>
-        <p>暫停或封存其中一個，另一個照常儲存。取消匯入沒有寫入資料。確認交接後，接收方只新增一則標明來源的備註，兩邊的檔案和版本仍各自獨立。<a href="acceptance-results/windows-delivery-multi.json">雙專案紀錄</a></p>
+        <p>暫停或封存其中一個，另一個照常儲存。取消匯入沒有寫入資料。確認交接後，接收方只新增一則標明來源的備註，兩邊的檔案和版本仍各自獨立。<a href="acceptance-results/windows-audit-multi.json">雙專案紀錄</a></p>
       </div>
       <div class="case">
         <h3>反重力與 Codex 一起開發</h3>
-        <p>實際啟動三個程序。反重力（Antigravity CLI）寫時間轉換功能，Codex 同時寫測試，另一個 Codex 程序接著審查。<a href="acceptance-results/windows-delivery-inspection.json">分工與審查</a></p>
+        <p>前一版實際啟動三個程序。反重力（Antigravity CLI）寫時間轉換功能，Codex 同時寫測試，另一個 Codex 程序接著審查。<a href="acceptance-results/windows-delivery-inspection.json">分工與審查</a></p>
         <p>確認合併後，程式編譯成功。重跑的 10 項測試和另行核對的 24 個輸入案例都通過。<a href="acceptance-results/windows-delivery-merge.json">合併後複驗</a></p>
       </div>
     </section>
@@ -155,34 +155,34 @@ footer a{font-weight:600}
       <ul>
         <li><b>先確認檔案已收錄。</b> 主要保護每份不超過 <a href="start.html">4 MiB 的文字與原始碼</a>。尚未存檔的內容、影片和跳過的檔案請另行備份。</li>
         <li><b>保護本機紀錄。</b> 歷史和交接稿可能含私人資料。授權啟動 AI 時，工具可能將檔案和摘要傳給服務商，並使用帳戶額度。</li>
-        <li><b>本版尚未數位簽章。</b> 安裝前請確認檔案來源。</li>
+        <li><b>本版尚未數位簽章。</b> 安裝前請確認檔案來源。分享舊交接稿之前，重新檢查可能未遮蓋的密碼。</li>
         <li><b>仍未驗證</b> 整機重開、實際斷電，或兩款代理協作途中被強制中斷的情況。上述實測只涵蓋列出的操作。</li>
       </ul>
     </aside>
   </div>
   <details>
     <summary>檔案時間相同時，能分辨內容改動嗎？</summary>
-    <p>測試用相同長度和修改時間反覆寫入檔案。<a href="acceptance-results/windows-delivery-rapid.json">連續改寫 60 次</a>和<a href="acceptance-results/windows-delivery-spaced.json">每隔 4 秒改寫，共 5 次</a>，回讀內容都相符。這兩輪在每次寫入後主動掃描，日常自動儲存仍可能把接近的修改合併成一版。</p>
+    <p>測試用相同長度和修改時間反覆寫入檔案。<a href="acceptance-results/windows-audit-rapid.json">連續改寫 60 次</a>和<a href="acceptance-results/windows-audit-spaced.json">每隔 4 秒改寫，共 5 次</a>，回讀內容都相符。這兩輪在每次寫入後主動掃描，日常自動儲存仍可能把接近的修改合併成一版。</p>
   </details>
   <footer><span>本頁可離線閱讀。各項實測附有本機 JSON 紀錄。</span><a href="start.html">查看圖解入門 →</a></footer>
 </article>
 <article lang="en">
   <div class="lead">
     <div class="story">
-      <p class="eyebrow">Windows test results <a href="acceptance-results/windows-delivery-package.json">Version 0.1.0</a></p>
+      <p class="eyebrow">Windows test results <a href="acceptance-results/windows-audit-package.json">Revised 0.1.0</a></p>
       <h1>Restore the menu.<br>Keep the new hours.</h1>
       <p>In a practice project, three actions saved the first version. <b>Choose the folder, confirm it and start protection.</b> The test then moved the menu file out of the project and changed the opening hours.</p>
-      <p>Only the menu was selected for recovery. The app made a backup, restored the menu and kept the new hours. All four versions remained available after reopening. <a href="acceptance-results/windows-delivery-first-use.json">First-use record</a></p>
+      <p>Only the menu was selected for recovery. The app made a backup, restored the menu and kept the new hours. All four versions remained available after reopening. <a href="acceptance-results/windows-audit-first-use.json">First-use record</a></p>
       <p class="method">Automation operated the Chinese portable app and supplied the file and folder selections. We have no timing data from first-time human users.</p>
     </div>
     <dl class="facts">
       <div>
         <dt><strong>240 / 240</strong> Background saves</dt>
-        <dd>The portable app ran in the system tray for two hours. The test verified each write to a practice file. <a href="acceptance-results/windows-delivery-desktop-120-review.json">Long-run results</a></dd>
+        <dd>An earlier portable build ran in the system tray for two hours. The test verified each write to a practice file. <a href="acceptance-results/windows-delivery-desktop-120-review.json">Long-run results</a></dd>
       </div>
       <div>
-        <dt><strong>316 / 316</strong> Unit tests</dt>
-        <dd>All passed in an offline Windows Sandbox. Installation, removal and reinstallation used a system account and a custom folder. Interactive installation by a regular user remains unverified. <a href="acceptance-results/windows-delivery-guest.json">Sandbox record</a></dd>
+        <dt><strong>331 / 331</strong> Unit tests</dt>
+        <dd>All passed in an offline Windows Sandbox. Installation, removal and reinstallation used a system account and a custom folder. Interactive installation by a regular user remains unverified. <a href="acceptance-results/windows-audit-guest.json">Sandbox record</a></dd>
       </div>
     </dl>
   </div>
@@ -191,15 +191,15 @@ footer a{font-weight:600}
       <h2>What else was tested?</h2>
       <div class="case">
         <h3>An unexpected exit</h3>
-        <p>In a separate offline sandbox, the test forcibly closed the installed app after its third save. On reopening, it could read all three versions and automatically save a fourth. <a href="acceptance-results/windows-delivery-application-restart.json">Relaunch record</a></p>
+        <p>In a separate offline sandbox, the test forcibly closed the installed app after its third save. On reopening, it could read all three versions and automatically save a fourth. <a href="acceptance-results/windows-audit-application-restart.json">Relaunch record</a></p>
       </div>
       <div class="case">
         <h3>Two projects at once</h3>
-        <p>While one project was paused or archived, the other kept saving. Canceling an import left the destination untouched. Approving it added one note with its source. Files and version histories stayed separate. <a href="acceptance-results/windows-delivery-multi.json">Project isolation record</a></p>
+        <p>While one project was paused or archived, the other kept saving. Canceling an import left the destination untouched. Approving it added one note with its source. Files and version histories stayed separate. <a href="acceptance-results/windows-audit-multi.json">Project isolation record</a></p>
       </div>
       <div class="case">
         <h3>Antigravity and Codex working together</h3>
-        <p>Three real processes ran. Antigravity CLI built a duration converter while Codex wrote tests. A separate Codex process then reviewed both contributions. <a href="acceptance-results/windows-delivery-inspection.json">Roles and review</a></p>
+        <p>The earlier build ran three real processes. Antigravity CLI built a duration converter while Codex wrote tests. A separate Codex process then reviewed both contributions. <a href="acceptance-results/windows-delivery-inspection.json">Roles and review</a></p>
         <p>After approval and integration, the code compiled and passed a rerun of 10 tests plus 24 independent input cases. <a href="acceptance-results/windows-delivery-merge.json">Post-merge results</a></p>
       </div>
     </section>
@@ -208,14 +208,14 @@ footer a{font-weight:600}
       <ul>
         <li><b>Check what was saved.</b> Coverage focuses on eligible <a href="start.html">text and source files up to 4 MiB each</a>. Save your edits first. Back up media and skipped files separately.</li>
         <li><b>Keep local records private.</b> History and handoff notes may contain private data. If you authorize an agent, it may share files and summaries with its provider and use your quota.</li>
-        <li><b>This build is unsigned.</b> Check where your copy came from before installing it.</li>
+        <li><b>This build is unsigned.</b> Check where your copy came from before installing it. Review earlier exports for unmasked passwords before sharing.</li>
         <li><b>These tests did not cover</b> a full computer restart, power loss or a forced interruption while the two agents worked together. Results apply only to the actions described here.</li>
       </ul>
     </aside>
   </div>
   <details>
     <summary>What if the file’s modification time stays the same?</summary>
-    <p>Test files kept the same length and timestamp. All saved contents matched in <a href="acceptance-results/windows-delivery-rapid.json">60 rapid writes</a> and <a href="acceptance-results/windows-delivery-spaced.json">5 writes spaced 4 seconds apart</a>. Each write triggered an explicit scan in these tests. Ordinary automatic saves can group nearby edits into one version.</p>
+    <p>Test files kept the same length and timestamp. All saved contents matched in <a href="acceptance-results/windows-audit-rapid.json">60 rapid writes</a> and <a href="acceptance-results/windows-audit-spaced.json">5 writes spaced 4 seconds apart</a>. Each write triggered an explicit scan in these tests. Ordinary automatic saves can group nearby edits into one version.</p>
   </details>
   <footer><span>Available offline with links to local JSON records.</span><a href="start.html">Open the quick start →</a></footer>
 </article>

@@ -78,14 +78,15 @@ def _packages(package, rebuild):
         _same(package["installer_bytes"], rebuild["installer_bytes"])
 
 
-def _guest(row, package):
+def _guest(row, package, unit_total):
     _digest(row["evidence_sha256"])
     _fields(row, schema="agent-blackbox.guest-headless-verification.v1", mode="headless-install-lifecycle",
             result="PASS", original_guest_result="PASS", service_result="PASS", unit_result="PASS",
             strict_gui_result="FAIL", post_service_network_observation="guest_final",
             checks=dict.fromkeys(GUEST, True), history_versions=dict(seed=2, reopen=2),
             core=dict(required_checks=14, databases=3, inflated_blocks=7), portable_diagnostics_bound=True,
-            unit_counts=dict(planned=316, tests_run=316, successful=316, failure_count=0, error_count=0, skip_count=0),
+            unit_counts=dict(planned=unit_total, tests_run=unit_total, successful=unit_total,
+                             failure_count=0, error_count=0, skip_count=0),
             git_fixture=dict(manifest="0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd",
                              calls={"init": 1, "add": 2, "commit": 1, "rev-parse": 1, "config": 2, "status": 5},
                              modified=True, staged=True, unchanged=True))
@@ -162,11 +163,12 @@ def _writes(row, source, rounds):
         _require("delay_between_writes_ms" not in row)
 
 
-def inspect_backend(records: dict) -> None:
-    """Require the eight current summaries to agree. No file access or mutation."""
+def inspect_backend(records: dict, *, audit=False) -> None:
+    """Verify the eight summaries against the expected suite for their build."""
     try:
+        _require(type(audit) is bool)
         _packages(records["package"], records["rebuild"])
-        _guest(records["guest"], records["package"])
+        _guest(records["guest"], records["package"], 331 if audit else 316)
         _restart(records["application-restart"])
         _require(records["guest"]["evidence_sha256"] != records["application-restart"]["evidence_sha256"])
         source = records["source"]["source_sha256"]

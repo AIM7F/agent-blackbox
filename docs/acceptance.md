@@ -9,10 +9,11 @@ See [observed results and remaining gaps](acceptance-results.md), [recording per
 Open the [bilingual evidence page](verification.html) to see the recovery case, measurements and limitations. Each linked report contains only the public fields for that test. If you have the reviewed checkout, use the [read-only consistency checker](../acceptance/verify_evidence.py) for a single local comparison.
 
 ~~~powershell
-python -I -B acceptance/verify_evidence.py --match-source --self-test
+python -I -B acceptance/verify_audit.py --match-source --self-test
+python -I -B acceptance/verify_evidence.py --self-test
 ~~~
 
-It compares the packaged and rebuilt application inventories with the desktop tests, source and packaged service reports, two different guest summaries, the CLI collaboration, the timed tray run and their recorded checks. It also detects substitutions on copies held in memory. The source comparison is for the recorded version. Omit `--match-source` to review the same observations from a newer checkout. The checker cannot authenticate the author or reconstruct private evidence. To verify the delivered bytes, follow the [build and distribution checks](build-pipeline.md).
+The [post-audit checker](../acceptance/verify_audit.py) requires the 331-test record, four offline renderer exercises, desktop evidence and backend reports. The [audit account](audit.zh-Hant.md) distinguishes this candidate from the one that ran live agents. The second command verifies earlier evidence. It compares the packaged and rebuilt application inventories with the desktop tests, source and packaged service reports, two different guest summaries, the CLI collaboration, the timed tray run and their recorded checks. It also detects substitutions on copies held in memory. The source comparison is for the recorded version. Omit `--match-source` to review the same observations from a newer checkout. The checker cannot authenticate the author or reconstruct private evidence. To verify the delivered bytes, follow the [build and distribution checks](build-pipeline.md).
 
 ## Run individual checks
 
@@ -34,6 +35,7 @@ node acceptance/ui_recovery.cjs
 node acceptance/ui_selection.cjs
 node acceptance/handbook.cjs
 node acceptance/verification.cjs
+node acceptance/ui_notice.cjs
 ~~~
 
 The protocol exercise uses synthetic packets. Published-receipt checks validate relationships between historical reports without launching agents. The delivery self-test creates a synthetic file set in a temporary folder. To check a real local review directory, provide its directory name in place of `--self-test`. Pin `--commit` and `--sums-sha256` to trusted values obtained separately. The verifier reads the delivery without unpacking it. It cannot verify the identity of the person who built the executables.

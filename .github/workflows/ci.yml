@@ -110,6 +110,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Delivery review records disagree." }
           python -I -B acceptance/verify_first_use.py --package-report docs/acceptance-results/windows-delivery-package.json docs/acceptance-results/windows-delivery-first-use.json
           if ($LASTEXITCODE -ne 0) { throw "First-use receipts disagree." }
+          python -I -B acceptance/verify_audit.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Post-audit evidence checks failed." }
           python -I -B acceptance/verify_evidence.py --self-test
           if ($LASTEXITCODE -ne 0) { throw "Delivery evidence checks failed." }
           python -I -B acceptance/verify_delivery.py --self-test

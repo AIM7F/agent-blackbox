@@ -1,10 +1,12 @@
 # Agent Blackbox
 
-[简体中文](README.md) · [Quick start](docs/start.html) · [Install on Windows](docs/install.md) · [User guide](docs/guide.md) · [Antigravity and Codex](docs/antigravity.md#english) · [First aid](docs/first-aid.md#windows-first-aid) · [Test summary](docs/verification.html) · [Test results](docs/acceptance-results.md)
+[简体中文](README.md) · [Quick start](docs/start.html) · [Install on Windows](docs/install.md) · [User guide](docs/guide.md) · [Antigravity and Codex](docs/antigravity.md#english) · [First aid](docs/first-aid.md#windows-first-aid) · [Test summary](docs/verification.html) · [Audit (中文)](docs/audit.zh-Hant.md) · [Goal review (中文)](docs/goal-review.zh-Hant.md) · [Test results](docs/acceptance-results.md)
 
 Agent Blackbox is a Windows x64 desktop app that helps you pick up a coding project after a crash, a lost conversation or a change of agent. It saves local file history, prepares a handoff summary and coordinates coding agents in separate working copies.
 
 **File protection and recovery summaries work offline.** You can start without a coding agent, account or API key.
+
+The [post-audit 0.1.0 build](docs/acceptance-results/windows-audit-package.json) has installer SHA-256 prefix `e1520897` and portable ZIP prefix `fc853e22`. It fixes incomplete credential masking, snapshot integrity checks and stale task approvals. Review any earlier exports before sharing them. Live collaboration was exercised on an earlier candidate.
 
 ## Protect your first project
 

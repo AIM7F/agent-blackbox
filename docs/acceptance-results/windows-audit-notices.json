@@ -1,0 +1,23 @@
+{
+  "format": "agent-blackbox.renderer-notice.v1",
+  "fixture": "synthetic IPC",
+  "started": "2026-12-27T04:55:11.056Z",
+  "status": "PASS",
+  "checks": [
+    "new_project_owns_notice",
+    "same_name_projects_do_not_share_or_replay_notice",
+    "late_save_does_not_displace_current_notice",
+    "late_save_dropped_after_round_trip",
+    "zh_import_identifies_unverified_note",
+    "en_import_identifies_unverified_note",
+    "only_expected_fixture_actions"
+  ],
+  "unexpectedRequests": 0,
+  "ui_sha256": {
+    "index.html": "b01f1d3851eb2bed1a5e1a3a1afa47f9c61aacbf6f3dda50bb5bbe069595c06d",
+    "assets/index-BXu8TWrB.js": "472f6d608489bc41bbef26fad7d772db856b674af342885dc1d26842a3eed11b",
+    "assets/index-4BSoXHxw.css": "2b5453de10a91bf978d6b6434716eb97e0690d9c07377865c5972367b5ac3150"
+  },
+  "browser": "159.0.8154.113",
+  "finished": "2026-12-27T04:55:13.907Z"
+}
