@@ -10,7 +10,7 @@ from stat import S_IFREG
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -52,6 +52,70 @@ class UpgradeContracts(unittest.TestCase):
         self.assertEqual((report["result"], report["checks"]), ("FAIL", []))
         self.assertEqual((report["updated_zip"], report["updated_source"]), (second.archive, second.source))
         self.client.assert_not_called()
+
+    def test_move_transition_requires_both_reviewed_archives_and_services(self):
+        args = upgrade.options(["--transition", "summary-to-move", "--before", "old.zip", "--after", "new.zip"])
+        old, new = upgrade.TRANSITIONS[args.transition]
+        self.assertEqual(old, upgrade.SUMMARY)
+        self.assertEqual((old.version, old.size, old.archive), ("0.1.3", 169893230,
+                         "b3d26ffea36a247cb1e2d99ac7c1e69631a9fc913f060256f071f60fed8d24b5"))
+        self.assertEqual(new, upgrade.Build(
+            "0.1.4", "41798fd6b7b2490602d752caf302d29aa0b69aff6db1c439638745e53de99eb0",
+            "e89cf1e3767d5e4b70870684721f8d6a311168b89acc9ccb6b1095acdca60ad6", 169918040))
+        report = upgrade.receipt_for(args.transition)
+        self.assertEqual((report["result"], report["checks"]), ("FAIL", []))
+        for stage, build in (("previous", old), ("updated", new)):
+            self.assertEqual((report[stage + "_zip"], report[stage + "_source"], report[stage + "_version"]),
+                             (build.archive, build.source, build.version))
+        self.client.assert_not_called()
+
+    def test_active_or_paused_profile_cannot_silently_change(self):
+        profile = Path("Blue")
+        row = dict(id="p", agent="codex", profile=str(profile), profile_label="Blue",
+                   archived=False, error=None, active=True)
+        for active in (True, False):
+            expected = row | {"active": active}
+            upgrade.verify_bound_project([expected], "p", profile, active=active)
+            for change in ({"id": "q"}, {"agent": "gemini"}, {"profile": None}, {"profile_label": "Red"},
+                           {"active": not active}, {"archived": True}, {"error": "unknown"}):
+                with self.subTest(change=change, active=active), self.assertRaisesRegex(AssertionError, "profile"):
+                    upgrade.verify_bound_project([expected | change], "p", profile, active=active)
+
+    def test_recovery_requires_a_reviewed_copy_and_independent_new_history(self):
+        def verify(*, refusal="confirmation", replay="rescue_stale", changes=None, content=b"9",
+                   project="new", events=None, old_history="last"):
+            # Only the child names and bytes visible to the verifier. No real filesystem.
+            parent, target, sub, empty = Mock(), MagicMock(), MagicMock(), Mock()
+            target.parent = parent
+            parent.iterdir.side_effect = [[], [], [target]]
+            target.iterdir.return_value = [SimpleNamespace(name=n) for n in ("empty", "Menu.md", "sub")]
+            empty.iterdir.return_value = []
+            sub.iterdir.return_value = [SimpleNamespace(name="Hours.md")]
+            (sub / "Hours.md").read_bytes.return_value = content
+            menu = Mock()
+            menu.read_bytes.return_value = b"Tea 5"
+            target.__truediv__.side_effect = {"Menu.md": menu, "empty": empty, "sub": sub}.__getitem__
+            plan = dict(destination="output", snapshot="first", files=2, paths=["Menu.md", "sub/Hours.md"],
+                        bytes=6, skipped=1, proof="new-proof") | (changes or {})
+            app = Mock()
+            app.call.side_effect = [
+                "root_changed", "root_changed", {"proof": "unused"}, refusal, plan, plan | {"proof": ""}, replay,
+                dict(id=project, active=True, session_linked=False, latest=dict(id="copy")), events or [], [],
+                dict(after="Tea 5", after_hash=sha256(b"Tea 5").hexdigest()), [{"id": old_history}],
+            ]
+            with patch.object(upgrade, "Path", return_value=target):
+                upgrade.verify_rescue_copy(app, "old", "first", parent, ["last"])
+            app.call.assert_any_call("rescue_save", project="old", snapshot="first", proof="unused", reject=True)
+            app.call.assert_any_call("rescue_save", project="old", snapshot="first", proof="new-proof", confirmed=True)
+            app.call.assert_any_call("history", project="old", saved=True)
+
+        verify()
+        for invalid in (dict(refusal="invalid_request"), dict(replay="confirmation"),
+                        dict(changes={"skipped": 0}), dict(changes={"paths": ["Menu.md", "OldNote.md"]}),
+                        dict(content=b"10"), dict(project="old"), dict(events=[{"id": "foreign"}]),
+                        dict(old_history="new")):
+            with self.subTest(case=invalid), self.assertRaises(AssertionError):
+                verify(**invalid)
 
     def test_saved_summary_requires_context_and_no_live_access(self):
         packet = {"extensions": {"org.agentblackbox.history": "saved-only"}, "runs": [], "target": None,

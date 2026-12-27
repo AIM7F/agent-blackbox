@@ -148,7 +148,31 @@ class FirstUseReceipt(unittest.TestCase):
         with self.assertRaisesRegex(verifier.Invalid, "different_build"):
             verifier.verify(package, self.trial, version="0.1.3")
         with self.assertRaisesRegex(verifier.Invalid, "unsupported_version"):
-            verifier.verify(dict(package, version="0.1.4"), trial, version="0.1.4")
+            verifier.verify(dict(package, version="0.1.5"), trial, version="0.1.5")
+
+    def test_move_build_requires_its_own_explicit_version_and_exact_inventory(self):
+        args = ["--version", "0.1.4", "--package-report", "PRIVATE-pkg.json", "PRIVATE-trial.json"]
+        package = verifier.MOVE_PACKAGE.copy()
+        trial = dict(self.trial, binary_sha256=package["desktop_sha256"], tree_digest=package["tree_digest"],
+                     inventory_files=package["files"] + 1)
+        self.assertEqual(self.invoke(payload(package), payload(trial), args)["result"], "PASS")
+        self.assertEqual(self.invoke(payload(package), payload(trial))["result"], "FAIL")
+        for version in ("0.1.3", "0.1.4"):
+            older = dict(verifier.SUMMARY_PACKAGE, version="0.1.4")
+            with self.subTest(version=version), self.assertRaises(verifier.Invalid):
+                verifier.verify(older if version == "0.1.4" else package, trial, version=version)
+        with self.assertRaisesRegex(verifier.Invalid, "different_build"):
+            verifier.verify(package, self.trial, version="0.1.4")
+        for field in (*verifier.PACKAGE_HASHES, *verifier.PACKAGE_COUNTS):
+            changed = dict(package)
+            changed[field] = "9"*64 if field in verifier.PACKAGE_HASHES else changed[field] + 1
+            paired = dict(trial, binary_sha256=changed["desktop_sha256"],
+                          tree_digest=changed["tree_digest"], inventory_files=changed["files"] + 1)
+            with self.subTest(field=field), self.assertRaisesRegex(verifier.Invalid, "unrecognized_build"):
+                verifier.verify(changed, paired, version="0.1.4")
+        with self.assertRaisesRegex(verifier.Invalid, "check_sequence"):
+            verifier.verify(package, dict(trial, checks=trial["checks"][:-1]), version="0.1.4")
+        self.invoke(None, None, ["--version", "0.1.5", *args[2:]], AssertionError("unexpected read"))
 
     def test_check_order_in_both_levels(self):
         for obj in (self.trial, self.stats):

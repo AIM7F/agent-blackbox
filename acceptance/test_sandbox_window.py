@@ -69,6 +69,35 @@ class SandboxWindow(unittest.TestCase):
             with self.subTest(marker=value), self.assertRaises(ValueError):
                 check.verify(*self.inputs(exercise=dict(self.exercise, nonce_sha256=value), nonce_sha256=value))
 
+    def test_014_is_explicit_bound_to_final_package_and_separate_from_013(self):
+        package = check.first.MOVE_PACKAGE.copy()
+        trial = dict(self.exercise, binary_sha256=package["desktop_sha256"],
+                     tree_digest=package["tree_digest"], inventory_files=package["files"] + 1)
+        data = self.inputs(package=package, exercise=trial)
+        self.assertEqual(sha256(data[0]).hexdigest(), check.MOVE_RECEIPT_SHA256)
+        result = check.verify(*data, version="0.1.4")
+        self.assertEqual((result["version"], result["result"], result["checks"]), ("0.1.4", "PASS", 14))
+        self.assertFalse(result["interactive_user_verified"])
+        self.assertEqual(check.verify(*self.inputs(), version="0.1.3")["version"], "0.1.3")
+        for pair, version in ((data, "0.1.3"), (self.inputs(), "0.1.4"), (data, "0.1.5"),
+                              (self.inputs(package=package), "0.1.4"),
+                              (self.inputs(package=package, exercise=dict(trial, checks=[])), "0.1.4")):
+            with self.subTest(version=version), self.assertRaises(check.first.Invalid):
+                check.verify(*pair, version=version)
+        # A matching label and re-hashed lab cannot authorize a different build.
+        changed = dict(package, installer_sha256="6"*64)
+        with self.assertRaises(check.first.Invalid):
+            check.verify(*self.inputs(package=changed, exercise=trial), version="0.1.4")
+        argv = ["--package-report", "PRIVATE-pkg.json", "--lab", "PRIVATE-lab.json", "PRIVATE-trial.json"]
+        for prefix, expected, reads in (([], 1, 3), (["--version", "0.1.4"], 0, 3),
+                                        (["--version", "0.1.5"], 1, 0)):
+            out = StringIO()
+            with patch.object(check.first, "read", side_effect=data) as read, redirect_stdout(out):
+                self.assertEqual(check.main(prefix + argv), expected)
+            self.assertEqual(read.call_count, reads)
+            self.assertNotIn("PRIVATE", out.getvalue())
+            self.assertEqual(json.loads(out.getvalue())["result"], "PASS" if expected == 0 else "FAIL")
+
     def test_rebound_package_and_exercise_cannot_relax_the_shared_contract(self):
         for field in check.first.PACKAGE_HASHES:
             package = dict(self.package, **{field: "1"*64})

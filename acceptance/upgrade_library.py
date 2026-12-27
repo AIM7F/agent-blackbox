@@ -1,9 +1,10 @@
 """Check a synthetic library across a pinned pair of Windows builds.
 
 The default repeats the historical 57c8240 to audited 0.1.0 check.
-The consent-to-summary transition checks 0.1.2 to 0.1.3, including a
-renamed synthetic project. No account, user-supplied project, real data
-library, GUI or external agent is opened.
+The consent-to-summary and summary-to-move transitions exercise a relocated
+synthetic checkout. The latter also checks a pre-upgrade backup, a replaced
+synthetic profile and saving a separate copy without the original checkout.
+No real account, user project, library, GUI or external agent is opened.
 """
 import argparse
 from contextlib import contextmanager
@@ -45,10 +46,14 @@ CONSENT = Build("0.1.2", "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434
 # Independently measured 0.1.3 portable archive and packaged-interpreter sources.
 SUMMARY = Build("0.1.3", "b3d26ffea36a247cb1e2d99ac7c1e69631a9fc913f060256f071f60fed8d24b5",
                 "39435cf41af52ad6cb6be65e6a773e221fee0b5312d4ef6078bfa8ed43f11d90", 169893230)
+# Reviewed 0.1.4 check_package receipt and packaged-interpreter source digest.
+MOVE = Build("0.1.4", "41798fd6b7b2490602d752caf302d29aa0b69aff6db1c439638745e53de99eb0",
+             "e89cf1e3767d5e4b70870684721f8d6a311168b89acc9ccb6b1095acdca60ad6", 169918040)
 TRANSITIONS = {
     "base-to-audit": (BASE, AUDIT), "audit-to-patch": (AUDIT, PATCH),
     "audit-to-consent": (AUDIT, CONSENT), "patch-to-consent": (PATCH, CONSENT),
     "consent-to-summary": (CONSENT, SUMMARY),
+    "summary-to-move": (SUMMARY, MOVE),
 }
 PREFIX = "Agent Blackbox/App/resources/runtime/"
 
@@ -146,6 +151,96 @@ def restore_menu(app, key, version, before, expected_paths, menu):
     backup, applied = restored["backup"]["id"], restored["snapshot"]["id"]
     require(len({version, backup, applied}) == 3, "version identities")
     return backup, applied
+
+
+def verify_bound_project(projects, key, profile, *, active):
+    require(len(projects) == 1 and projects[0]["id"] == key and projects[0]["agent"] == "codex"
+            and projects[0]["profile"] == str(profile) and projects[0]["profile_label"] == "Blue"
+            and projects[0]["active"] is active and not projects[0]["archived"] and not projects[0]["error"],
+            "profile or protection changed")
+
+
+def verify_active_upgrade(scope, previous, current, receipt):
+    """A second library starts active, with a real backup made by the older service."""
+    receipt["stage"] = "old_active_backup"
+    profile, folder = scope / "Blue", scope / "Bistro"
+    profile.mkdir(parents=True)
+    folder.mkdir()
+    menu = folder / "Menu.md"
+    menu.write_bytes(b"Tea 3")
+    with session(scope, previous, [], SUMMARY.version) as (app, projects):
+        require(projects == [], "active fixture not empty")
+        app.call("add_profile", agent="codex", label="Blue", profile=str(profile))
+        row = app.call("protect", root=str(folder), agent="codex", profile=str(profile))
+        key, initial = row["id"], row["latest"]["id"]
+        verify_bound_project([row], key, profile, active=True)
+        menu.write_bytes(b"Tea 8")
+        backup, applied = restore_menu(app, key, initial, b"Tea 8", ["Menu.md"], menu)
+        require(menu.read_bytes() == b"Tea 3", "old restore")
+        verify_menu(app, key, backup, "Tea 8")
+    receipt["stage"] = "new_active_backup"
+    with session(scope, current, [], MOVE.version) as (app, projects):
+        verify_bound_project(projects, key, profile, active=True)
+        for version, value in ((initial, "Tea 3"), (backup, "Tea 8"), (applied, "Tea 3")):
+            verify_menu(app, key, version, value)
+        undo, restored = restore_menu(app, key, backup, b"Tea 3", ["Menu.md"], menu)
+        require(menu.read_bytes() == b"Tea 8", "old backup restore")
+        verify_menu(app, key, undo, "Tea 3")
+        verify_bound_project([app.call("pause", project=key)], key, profile, active=False)
+    receipt["checks"].append("active_named_profile_and_pre_upgrade_backup_restored")
+
+    # Move only this fixture's empty directory, while both services are closed.
+    # A new directory with the same spelling must not inherit its authority.
+    receipt["stage"] = "replaced_profile"
+    original = scope / "OriginalBlue"
+    profile.rename(original)
+    profile.mkdir()
+    with session(scope, current, [], MOVE.version) as (app, projects):
+        verify_bound_project(projects, key, profile, active=False)
+        for method in ("session_directory", "resume"):
+            require(app.call(method, project=key, reject=True) == "profile_changed", "replacement accepted")
+        verify_bound_project(app.call("state")["projects"], key, profile, active=False)
+        verify_menu(app, key, restored, "Tea 8")
+        require(not any(profile.iterdir()) and menu.read_bytes() == b"Tea 8", "replacement touched")
+    profile.rename(scope / "OtherBlue")
+    original.rename(profile)
+    with session(scope, current, [], MOVE.version) as (app, projects):
+        verify_bound_project(projects, key, profile, active=False)
+        verify_bound_project([app.call("resume", project=key)], key, profile, active=True)
+        verify_menu(app, key, backup, "Tea 8")
+    receipt["checks"].append("replaced_profile_rejected_original_identity_resumed")
+
+
+def verify_rescue_copy(app, key, snapshot, parent, versions):
+    """Recover an older version into an empty sibling, never into the missing checkout."""
+    ref = dict(project=key, snapshot=snapshot)
+    require(app.call("diff", **ref, reject=True) == "root_changed", "in-place diff")
+    require(app.call("resume", project=key, reject=True) == "root_changed", "missing resume")
+    parent.mkdir()
+    plan = app.call("rescue_preview", **ref, parent=str(parent))
+    require(app.call("rescue_save", **ref, proof=plan["proof"], reject=True) == "confirmation"
+            and not any(parent.iterdir()), "unconfirmed copy")
+    plan = app.call("rescue_preview", **ref, parent=str(parent))
+    target = Path(plan["destination"])
+    require(target.parent == parent and not any(parent.iterdir()) and plan["snapshot"] == snapshot
+            and plan["files"] == 2 and plan["paths"] == ["Menu.md", "sub/Hours.md"]
+            and plan["bytes"] == 6 and plan["skipped"] >= 1 and plan["proof"], "rescue plan")
+    grant = dict(**ref, proof=plan["proof"], confirmed=True)
+    saved = app.call("rescue_save", **grant)
+    require(saved == {**plan, "proof": ""} and app.call("rescue_save", **grant, reject=True) == "rescue_stale",
+            "copy confirmation")
+    require(list(parent.iterdir()) == [target] and sorted(x.name for x in target.iterdir()) ==
+            ["Menu.md", "empty", "sub"] and not any((target / "empty").iterdir())
+            and [p.name for p in (target / "sub").iterdir()] == ["Hours.md"]
+            and (target / "Menu.md").read_bytes() == b"Tea 5"
+            and (target / "sub/Hours.md").read_bytes() == b"9", "recovered tree")
+    new = app.call("protect", root=str(target), agent="codex")
+    require(new["id"] != key and new["active"] and not new["session_linked"]
+            and not app.call("events", project=new["id"]) and not app.call("runs", project=new["id"]),
+            "separate project")
+    verify_menu(app, new["id"], new["latest"]["id"], "Tea 5")
+    require([row["id"] for row in app.call("history", project=key, saved=True)] == versions,
+            "original history changed")
 
 
 def trial(files, receipt):
@@ -255,7 +350,7 @@ def trial(files, receipt):
                 require(menu.read_bytes() == previous_menu and hours.read_bytes() == b"10"
                         and sha256(note.read_bytes()).digest() == old_note_sha, "untouched work")
             receipt["checks"].append("restored_backup_and_reopened_paused_library")
-        if files.transition == "consent-to-summary":
+        if files.transition in {"consent-to-summary", "summary-to-move"}:
             # Both services are closed. Only this run's generated fixture is moved.
             receipt["stage"] = "saved_summary_after_move"
             moved = scope / "RelocatedCafe"
@@ -264,10 +359,16 @@ def trial(files, receipt):
                 require(len(projects) == 1 and projects[0]["id"] == key and projects[0]["active"] is False,
                         "moved paused project")
                 verify_saved_summary(app, key, final)
+                if after == MOVE:
+                    receipt["stage"] = "saved_copy_after_move"
+                    verify_rescue_copy(app, key, first, scope / "Recovered", final)
+                    receipt["checks"].append("old_snapshot_offline_copy_consent_and_separate_protection")
             require(not folder.exists() and (moved / "Menu.md").read_bytes() == previous_menu
                     and (moved / "sub/Hours.md").read_bytes() == b"10"
                     and sha256((moved / "OldNote.md").read_bytes()).digest() == old_note_sha, "moved fixture")
             receipt["checks"].append("moved_project_saved_summary_round_trip_without_live_or_team_access")
+        if after == MOVE:
+            verify_active_upgrade(temp / "active", previous, current, receipt)
     receipt.update(stage="complete", result="PASS")
 
 

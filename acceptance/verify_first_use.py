@@ -2,8 +2,8 @@
 
     python -I -B acceptance/verify_first_use.py --package-report package.json trial.json
 
-Pinned to 0.1.0 by default for historical records. Use --version 0.1.3 before
---package-report for the reviewed saved-summary build only.
+Defaults to 0.1.0 for historical records. Use --version 0.1.3 or --version 0.1.4
+before --package-report to select the corresponding reviewed build.
 The trial has no separate version or ZIP digest. Its bindings are the executable,
 portable application tree and counts, against a caller-supplied trusted receipt.
 """
@@ -57,6 +57,20 @@ SUMMARY_PACKAGE = {
     "tree_digest": "aa4e224b389c537f24cf116d714b5cf62b215371c8eb399702822280043c6aa7",
     "portable_sha256": "b3d26ffea36a247cb1e2d99ac7c1e69631a9fc913f060256f071f60fed8d24b5",
 }
+# Pin the final build independently of all trials. Earlier candidates used
+# the same version label but different executable, archive and tree digests.
+MOVE_PACKAGE = {
+    "result": "PASS", "service_smoke": "passed", "files": 151, "unpacked_bytes": 397536836,
+    "source": "git-index", "version": "0.1.4", "installer_bytes": 131180178,
+    "installer_sha256": "5d9ed93b82591a02025b70b4b3f04217d2f2c1f1a40d45d143483fc6bda9ae4b",
+    "desktop_sha256": "15978fbe79b485547f71bd2e29b8c548afa0cd0d28de8fd02b57fed818d089f2",
+    "asar_members": 10, "python_sources": 32,
+    "tree_digest": "602b5c900275ebc3f85c1f8a8bc62c01c56bed48316db2327d2d7f73c06f50f6",
+    "portable_bytes": 169918040, "portable_members": 153,
+    "portable_sha256": "41798fd6b7b2490602d752caf302d29aa0b69aff6db1c439638745e53de99eb0",
+}
+PINNED_PACKAGES = {"0.1.3": SUMMARY_PACKAGE, "0.1.4": MOVE_PACKAGE}
+VERSIONS = ("0.1.0", "0.1.1", "0.1.2", *PINNED_PACKAGES)
 
 
 class Invalid(ValueError):
@@ -125,11 +139,11 @@ def read(path):
 
 
 def check_package(package, trial, *, version="0.1.0"):
-    require(version in ("0.1.0", "0.1.1", "0.1.2", "0.1.3"), "unsupported_version")
+    require(version in VERSIONS, "unsupported_version")
     require(set(package) == {"result", "service_smoke", "source", "version",
                               *PACKAGE_HASHES, *PACKAGE_COUNTS}, "package_fields")
-    if version == "0.1.3":
-        require(package == SUMMARY_PACKAGE, "unrecognized_build")
+    if version in PINNED_PACKAGES:
+        require(package == PINNED_PACKAGES[version], "unrecognized_build")
     else:
         require(package["source"] == "git-index", "package_status")
     require(package["result"] == "PASS" and package["service_smoke"] == "passed" and
@@ -193,6 +207,7 @@ def review(argv):
     version = "0.1.0"
     if len(argv) >= 2 and argv[0] == "--version":
         version, argv = argv[1], argv[2:]
+    require(version in VERSIONS, "unsupported_version")
     require(len(argv) == 3 and argv[0] == "--package-report" and
             all(s and not s.startswith("-") for s in argv[1:]), "arguments")
     package, trial = map(Path, argv[1:])
