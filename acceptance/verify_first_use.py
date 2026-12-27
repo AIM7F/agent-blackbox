@@ -2,7 +2,7 @@
 
     python -I -B acceptance/verify_first_use.py --package-report package.json trial.json
 
-Pinned to 0.1.0 by default for historical records. Use --version 0.1.1 for a fresh first-use v1 trial.
+Pinned to 0.1.0 by default for historical records. Use --version 0.1.2 for a fresh first-use v1 trial.
 The trial has no separate version or ZIP digest. Its bindings are the executable,
 portable application tree and counts, against a caller-supplied trusted receipt.
 """
@@ -113,7 +113,7 @@ def read(path):
 
 
 def check_package(package, trial, *, version="0.1.0"):
-    require(version in ("0.1.0", "0.1.1"), "unsupported_version")
+    require(version in ("0.1.0", "0.1.1", "0.1.2"), "unsupported_version")
     require(set(package) == {"result", "service_smoke", "source", "version",
                               *PACKAGE_HASHES, *PACKAGE_COUNTS}, "package_fields")
     require(package["result"] == "PASS" and package["service_smoke"] == "passed" and

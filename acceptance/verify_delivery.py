@@ -26,7 +26,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 
 MIB = 1 << 20
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*)?"
 OID = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
 DIGEST = r"[0-9a-f]{64}"
