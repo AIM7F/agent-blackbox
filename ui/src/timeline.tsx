@@ -286,6 +286,10 @@ function EventNote({ onClose, onSave }: { onClose: () => void; onSave: () => voi
   </Modal>
 }
 
+// An IPC read already sent cannot be cancelled. Serialize just these reads,
+// including across a remount, and never share their results between views.
+let timelineRead = Promise.resolve()
+
 export function Timeline({ initialSnapshot }: { initialSnapshot?: string }) {
   const project = useProject()
   const { refresh, notify } = useApp()
@@ -298,30 +302,63 @@ export function Timeline({ initialSnapshot }: { initialSnapshot?: string }) {
   const [selected, setSelected] = useState<Snapshot>()
   const [noting, setNoting] = useState(false)
   const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
   const limit = 80
   const [offset, setOffset] = useState(0)
   const [revision, setRevision] = useState(0)
   const versions = tab === 'versions'
   const total = versions ? project.snapshots : project.events
-  function page(offset: number, nextTab: 'versions' | 'events' = tab) {
-    setSaves(undefined)
-    setEvents(undefined)
-    setSelected(undefined)
+  function page(nextOffset: number, nextTab: 'versions' | 'events' = tab) {
+    if (nextOffset !== offset || nextTab !== tab) {
+      setSaves(undefined)
+      setEvents(undefined)
+      setSelected(undefined)
+      setPending(false)
+    }
+    setError('')
     setTab(nextTab)
-    setOffset(offset)
+    setOffset(nextOffset)
     setRevision(n => n + 1)
   }
   useEffect(() => {
     let live = true
+    let timer: number | undefined
+    let delay = 1000
     setError('')
-    const request = versions ? api.history(project.id, limit, offset).then(data => {
+    function queue() {
+      if (live) timelineRead = timelineRead.then(read, read)
+    }
+    function defer(reply: { pending: true }) {
+      if (reply?.pending !== true) throw new Error('INVALID_TIMELINE_RESPONSE')
+      setPending(true)
+      timer = window.setTimeout(queue, delay)
+      delay = Math.min(5000, delay * 2)
+    }
+    async function read() {
       if (!live) return
-      setSaves(data)
-      const initial = revision === 0 ? data.find(s => s.id === initialSnapshot) : undefined
-      setSelected(previous => previous ?? initial ?? data[0])
-    }) : api.events(project.id, limit, offset).then(data => { if (live) setEvents(data) })
-    request.catch(e => { if (live) setError(readableError(e, t)) })
-    return () => { live = false }
+      try {
+        if (versions) {
+          const rows = await api.history(project.id, limit, offset)
+          if (!live) return
+          if (!Array.isArray(rows)) return defer(rows)
+          setSaves(rows)
+          const initial = revision === 0 ? rows.find(s => s.id === initialSnapshot) : undefined
+          setSelected(previous => previous ?? initial ?? rows[0])
+        } else {
+          const rows = await api.events(project.id, limit, offset)
+          if (!live) return
+          if (!Array.isArray(rows)) return defer(rows)
+          setEvents(rows)
+        }
+        setPending(false)
+      } catch (e) {
+        if (!live) return
+        setPending(false)
+        setError(readableError(e, t))
+      }
+    }
+    queue()
+    return () => { live = false; window.clearTimeout(timer) }
   }, [project.id, versions, offset, revision, language, offset ? 0 : total])
   const current = selected
   const capture = () => op.run(async () => {
@@ -354,7 +391,9 @@ export function Timeline({ initialSnapshot }: { initialSnapshot?: string }) {
     {!versions && project.session_linked && project.session_partial && <Alert>
       {t('关联的会话仅读取了一部分，事件可能不完整。', 'Only part of the linked session was read. Some events may be missing.')}
     </Alert>}
-    {size === undefined && !error && <Spinner />}
+    {pending ? <div className="row hint" role="status" data-testid="timeline-pending">
+      {t('记录正在更新，会自动刷新。', 'Records are updating. This view will refresh automatically.')}
+    </div> : size === undefined && !error && <Spinner />}
     {versions && current && <div className="card timeline-master">
       <aside className="save-list" aria-label={t('版本列表', 'Saved versions')}>
         {saves?.map(item => <button key={item.id} aria-pressed={current.id === item.id}
@@ -380,7 +419,7 @@ export function Timeline({ initialSnapshot }: { initialSnapshot?: string }) {
         </div>
       </article>)}
     </section>}
-    {size === 0 && !error && <div className="card"><Empty icon={versions ? Clock3 : NotebookPen}
+    {size === 0 && !pending && !error && <div className="card"><Empty icon={versions ? Clock3 : NotebookPen}
       title={versions ? t('还没有工程版本', 'No versions yet') : t('还没有工程事件', 'No events yet')}>
       {versions ? t('保存文件变化后，版本时间线将从这里开始。', 'The timeline begins with the first saved version.')
         : t('手动记录事件，或在“恢复与交接”中关联已授权的会话。', 'Add an event or link a session in Recovery & handoff.')}

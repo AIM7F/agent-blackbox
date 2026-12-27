@@ -361,9 +361,17 @@ class Service:
         key = params.get("project")
         if not isinstance(key, str) or len(key) != 32:
             raise ValueError("unknown_project")
-        with self.projects.lock(key):
+        # Only opted-in timeline polls can defer. Never return cached project
+        # data or open an alternate reader when the normal lock is unavailable.
+        defer = method in ("history", "events") and params.get("defer_if_busy") is True
+        lock = self.projects.lock(key)
+        if not lock.acquire(timeout=0.125 if defer else -1):
+            return {"pending": True}
+        try:
             row = self.db.project(key)
             return self._project_action(row, method, params)
+        finally:
+            lock.release()
 
     def _archive_reader(self, row):
         from .vault import RescueVault
