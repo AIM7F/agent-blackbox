@@ -1,0 +1,351 @@
+{
+  "schema": "agent-blackbox.interruption-replay.v1",
+  "result": "FAIL",
+  "tree": "9a98120612e7e979b3671090b84dac46aefb4f8e",
+  "scope": "Second attempt with diagnostic counters. The previous run used a combined check and its exact interruption point is unknown. No private project, provider or account.",
+  "network_configuration": "Disable",
+  "stopped": true,
+  "fixed_points": {
+    "cases": [
+      {
+        "action": "replace",
+        "error_type": "ValueError",
+        "killed_owned_child": true,
+        "point": "before_prepared",
+        "reopen": {
+          "all_before": false,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": true,
+          "pending": true,
+          "temporary_files": 1,
+          "unexpected_files": 1
+        },
+        "result": "FAIL",
+        "second_open": {
+          "all_before": false,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": true,
+          "pending": true,
+          "temporary_files": 1,
+          "unexpected_files": 1
+        },
+        "stage": "verify",
+        "temporary_at_cut": 1
+      },
+      {
+        "action": "add",
+        "error_type": "ValueError",
+        "killed_owned_child": true,
+        "point": "before_prepared",
+        "reopen": {
+          "all_before": false,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": true,
+          "pending": true,
+          "temporary_files": 1,
+          "unexpected_files": 1
+        },
+        "result": "FAIL",
+        "second_open": {
+          "all_before": false,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": true,
+          "pending": true,
+          "temporary_files": 1,
+          "unexpected_files": 1
+        },
+        "stage": "verify",
+        "temporary_at_cut": 1
+      },
+      {
+        "action": "delete",
+        "error_type": "ValueError",
+        "killed_owned_child": true,
+        "point": "before_published",
+        "reopen": {
+          "all_before": false,
+          "changed_or_missing": 1,
+          "history_and_backup_intact": true,
+          "journal_present": true,
+          "pending": true,
+          "temporary_files": 0,
+          "unexpected_files": 0
+        },
+        "result": "FAIL",
+        "second_open": {
+          "all_before": false,
+          "changed_or_missing": 1,
+          "history_and_backup_intact": true,
+          "journal_present": true,
+          "pending": true,
+          "temporary_files": 0,
+          "unexpected_files": 0
+        },
+        "stage": "verify",
+        "temporary_at_cut": 0
+      },
+      {
+        "action": "replace",
+        "error_type": "ValueError",
+        "killed_owned_child": true,
+        "point": "before_published",
+        "reopen": {
+          "all_before": false,
+          "changed_or_missing": 1,
+          "history_and_backup_intact": true,
+          "journal_present": true,
+          "pending": true,
+          "temporary_files": 0,
+          "unexpected_files": 0
+        },
+        "result": "FAIL",
+        "second_open": {
+          "all_before": false,
+          "changed_or_missing": 1,
+          "history_and_backup_intact": true,
+          "journal_present": true,
+          "pending": true,
+          "temporary_files": 0,
+          "unexpected_files": 0
+        },
+        "stage": "verify",
+        "temporary_at_cut": 0
+      },
+      {
+        "action": "add",
+        "error_type": "ValueError",
+        "killed_owned_child": true,
+        "point": "before_published",
+        "reopen": {
+          "all_before": false,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": true,
+          "pending": true,
+          "temporary_files": 0,
+          "unexpected_files": 1
+        },
+        "result": "FAIL",
+        "second_open": {
+          "all_before": false,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": true,
+          "pending": true,
+          "temporary_files": 0,
+          "unexpected_files": 1
+        },
+        "stage": "verify",
+        "temporary_at_cut": 0
+      },
+      {
+        "action": "delete",
+        "killed_owned_child": true,
+        "point": "after_published",
+        "reopen": {
+          "all_before": true,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": false,
+          "pending": false,
+          "temporary_files": 0,
+          "unexpected_files": 0
+        },
+        "result": "PASS",
+        "second_open": {
+          "all_before": true,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": false,
+          "pending": false,
+          "temporary_files": 0,
+          "unexpected_files": 0
+        },
+        "stage": "complete",
+        "temporary_at_cut": 0
+      },
+      {
+        "action": "replace",
+        "killed_owned_child": true,
+        "point": "after_published",
+        "reopen": {
+          "all_before": true,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": false,
+          "pending": false,
+          "temporary_files": 0,
+          "unexpected_files": 0
+        },
+        "result": "PASS",
+        "second_open": {
+          "all_before": true,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": false,
+          "pending": false,
+          "temporary_files": 0,
+          "unexpected_files": 0
+        },
+        "stage": "complete",
+        "temporary_at_cut": 0
+      },
+      {
+        "action": "add",
+        "killed_owned_child": true,
+        "point": "after_published",
+        "reopen": {
+          "all_before": true,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": false,
+          "pending": false,
+          "temporary_files": 0,
+          "unexpected_files": 0
+        },
+        "result": "PASS",
+        "second_open": {
+          "all_before": true,
+          "changed_or_missing": 0,
+          "history_and_backup_intact": true,
+          "journal_present": false,
+          "pending": false,
+          "temporary_files": 0,
+          "unexpected_files": 0
+        },
+        "stage": "complete",
+        "temporary_at_cut": 0
+      }
+    ],
+    "checked": 8,
+    "passed": 3,
+    "platform": "win32",
+    "result": "FAIL",
+    "schema": "agent-blackbox.crash-publication.v1"
+  },
+  "stress": {
+    "schema": "agent-blackbox.acceptance.v1",
+    "started_utc": "2026-12-27T20:24:30+00:00",
+    "mode": "source-process",
+    "no_faults": false,
+    "host": {
+      "os": "Windows",
+      "release": "11",
+      "version": "10.0.26100",
+      "machine": "AMD64",
+      "harness_python": "3.13.15"
+    },
+    "source_sha256": "e89cf1e3767d5e4b70870684721f8d6a311168b89acc9ccb6b1095acdca60ad6",
+    "network_scope": "CPython socket audit guard in the service process only, verified with a loopback probe",
+    "limits": [
+      "Generated projects and transcript fixtures. No real agent runs or account logins.",
+      "Restart means relaunching the service against its existing data, not rebooting Windows.",
+      "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+      "Sentinels cover known examples and do not establish universal secret detection."
+    ],
+    "stderr_lines": 0,
+    "cases": [
+      {
+        "case": "repeated_restore_crashes",
+        "result": "FAIL",
+        "error_type": "AssertionError",
+        "reason": "an interrupted restore left mixed files or untracked staging objects",
+        "location": "client.py:54",
+        "seconds": 5.095
+      },
+      {
+        "case": "shutdown_integrity_and_secret_scan",
+        "result": "NOT_RUN"
+      }
+    ],
+    "frozen_source": true,
+    "stress": {
+      "cycles_requested": 60,
+      "cycles_checked": 5,
+      "before_state_observed": 3,
+      "after_state_observed": 2,
+      "eligible_files": 25,
+      "seed": 43627,
+      "failure_diagnostic": {
+        "cycle_1based": 6,
+        "phase": "tree",
+        "requested_delay_us": 41651,
+        "flush_to_kill_request_us": 42140,
+        "after_kill": {
+          "actions": {
+            "create": {
+              "before": 0,
+              "after": 1,
+              "other": 0
+            },
+            "replace": {
+              "before": 23,
+              "after": 1,
+              "other": 0
+            },
+            "delete": {
+              "before": 0,
+              "after": 1,
+              "other": 0
+            }
+          },
+          "temporary_names": 1,
+          "unknown_files": 0,
+          "journal": {
+            "pending": true,
+            "journal_rows": 1,
+            "receipt_states": {
+              "planned": 23,
+              "prepared": 0,
+              "published": 3,
+              "collision": 0,
+              "settled": 0,
+              "unknown": 0
+            }
+          }
+        },
+        "after_restart_attempt": {
+          "actions": {
+            "create": {
+              "before": 1,
+              "after": 0,
+              "other": 0
+            },
+            "replace": {
+              "before": 24,
+              "after": 0,
+              "other": 0
+            },
+            "delete": {
+              "before": 1,
+              "after": 0,
+              "other": 0
+            }
+          },
+          "temporary_names": 1,
+          "unknown_files": 0,
+          "journal": {
+            "pending": true,
+            "journal_rows": 1,
+            "receipt_states": {
+              "planned": 23,
+              "prepared": 0,
+              "published": 0,
+              "collision": 0,
+              "settled": 3,
+              "unknown": 0
+            }
+          }
+        }
+      }
+    },
+    "finished_utc": "2026-12-27T20:24:35+00:00",
+    "sources_unchanged_on_disk": true,
+    "result": "FAIL"
+  },
+  "driver_sha256": "e0bdeb71277d26aea60b4e0a159421f269b0e154b1d99a9769cf53b48274f0a4"
+}
