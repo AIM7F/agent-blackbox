@@ -1,0 +1,38 @@
+{
+  "format": "agent-blackbox.renderer-beginner.v1",
+  "status": "FAIL",
+  "started": "2026-12-27T09:10:16.834Z",
+  "fixture": "synthetic IPC, single-use picker grants",
+  "checks": [
+    "welcome_picker_cancel_and_modal_change_cancel",
+    "fresh_project_selection_and_empty_coverage",
+    "pause_double_click_and_denied_resume",
+    "failed_save_does_not_claim_success_then_first_covered_version",
+    "recovery_to_restore_review_with_delete_then_escape",
+    "deselect_all_reselect_one_back_and_close_without_writing",
+    "fresh_session_consent_can_still_be_cancelled",
+    "fresh_profile_selection_keeps_label_and_requires_add",
+    "no_provider_restore_or_unplanned_actions"
+  ],
+  "failures": [
+    "project_consumed_grant_requires_reselection",
+    "session_consumed_grant_requires_reselection",
+    "profile_consumed_grant_requires_reselection"
+  ],
+  "unexpectedRequests": 0,
+  "unexpectedIpc": 0,
+  "liveProvider": false,
+  "source_version": "0.1.1",
+  "ui_sha256": {
+    "index.html": "2148932e3deabcbff2d340e4ffee9030802a29683bc81e99d60b9c601dcd571f",
+    "assets/index-DpC7RQtI.js": "52e7d0b79011ba73a8c851251f6cf7d5c4ae71654500224106d1c010208e2d02",
+    "assets/index-4BSoXHxw.css": "2b5453de10a91bf978d6b6434716eb97e0690d9c07377865c5972367b5ac3150"
+  },
+  "browser": "159.0.8154.113",
+  "rejected_replays": [
+    "project",
+    "session",
+    "profile"
+  ],
+  "finished": "2026-12-27T09:10:25.911Z"
+}

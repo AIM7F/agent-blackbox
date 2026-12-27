@@ -1,0 +1,43 @@
+{
+  "schema": "agent-blackbox.boundaries.v1",
+  "result": "FAIL",
+  "started": "2026-12-27T09:09:38+00:00",
+  "finished": "2026-12-27T09:09:56+00:00",
+  "source_sha256": "a7a88612f1bbcaf8e5aaec52a4f4848f9f893e2dc8d493900bcc471583930c44",
+  "checks": {
+    "account": {
+      "result": "FAIL",
+      "test_sha256": "217e85d89f28c3fbf863b9a5cb94930638453c512412409111a9aa57fd677eb6",
+      "planned": 8,
+      "methods": 8,
+      "failures_including_subtests": 0,
+      "errors": 1,
+      "skipped": 0,
+      "expected_failures": 0,
+      "unexpected_successes": 0
+    },
+    "queue": {
+      "result": "FAIL",
+      "test_sha256": "636dba3151bf9fd10b51d47514f7574e4a7a5268b126b323a093129461e287e6",
+      "planned": 8,
+      "methods": 8,
+      "failures_including_subtests": 5,
+      "errors": 0,
+      "skipped": 0,
+      "expected_failures": 0,
+      "unexpected_successes": 0
+    },
+    "transfer": {
+      "result": "FAIL",
+      "test_sha256": "0037f3323fbcbf7687bb1782d99f258c61d3d578abb66e0ef2210f14fbe72306",
+      "planned": 6,
+      "methods": 6,
+      "failures_including_subtests": 42,
+      "errors": 0,
+      "skipped": 0,
+      "expected_failures": 0,
+      "unexpected_successes": 0
+    }
+  },
+  "scope": "Synthetic account selectors, stopped-before-launch adapters, a controlled queue, local files, SQLite, rendered briefs and JSON. No provider, human or live-account claim. Failure counts include subtests."
+}
