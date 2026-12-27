@@ -215,14 +215,90 @@ def exercise(vault, io, base, row):
     row.update(stage="complete", result="PASS")
 
 
+def readonly_delete(vault, base, row, watch):
+    """A read-only deletion must fail during planning, before backup or parking."""
+    root, data = base / "project", base / "library"
+    root.mkdir()
+    subject = root / ("a." + row["extension"])
+    subject.write_bytes(ORIGINAL)
+    (root / SENTINEL).write_bytes(b"# untouched\n")
+    identity = entry(subject)[:3]
+    try:
+        subject.chmod(stat.S_IREAD)
+        observed = subject.lstat()
+        require(observed.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY and not observed.st_mode & stat.S_IWRITE)
+        initial = files(root)
+        require(initial[subject.name][:3] == identity)
+        manifest = hashes({name: info[-1] for name, info in initial.items()})
+        store = vault.Vault(root, data)
+        seed = store.capture("baseline", force=True)["id"]
+        history = store.history()
+        require(len(history) == 1 and history[0]["id"] == seed and store.manifest(seed) == manifest)
+        row.update(stage="apply", accepted=False, readonly_refusal=False)
+        watch.update(prefix=os.path.normcase(str(root)) + os.sep, mutations=0)
+        try:
+            store.apply_changes({subject.name: None}, {subject.name: manifest[subject.name]})
+        except (OSError, ValueError) as exc:
+            row["operation_error"] = type(exc).__name__
+            row["readonly_refusal"] = (isinstance(exc, PermissionError)
+                                       and str(exc) == "This file is read-only. No changes were applied.")
+        else:
+            row["accepted"] = True
+        for phase in ("immediate", "reopen"):
+            row["stage"] = phase
+            if phase == "reopen":
+                store = vault.Vault(root, data)
+            actual = files(root)
+            info = subject.lstat() if subject.name in actual else None
+            row[phase] = {
+                "exact_tree": actual == initial,
+                "same_attributes": info is not None and info.st_file_attributes == observed.st_file_attributes
+                    and info.st_mode == observed.st_mode,
+                "temporary_files": sum(n.startswith(PREFIX) for n in actual),
+                "pending": store.status()["pending_recovery"],
+                "unchanged_history": store.history() == history and store.manifest(seed) == manifest
+                    and store.content(manifest[subject.name]) == ORIGINAL,
+            }
+        row["stage"] = "verify"
+        require(not row["accepted"] and row["readonly_refusal"] and watch["mutations"] == 0)
+        for phase in ("immediate", "reopen"):
+            outcome = row[phase]
+            require(outcome["exact_tree"] and outcome["same_attributes"] and outcome["unchanged_history"]
+                    and not outcome["temporary_files"] and outcome["pending"] is False)
+    finally:
+        row["project_mutation_attempts"] = watch.get("mutations")
+        watch.clear()
+        # Restore write permission only on our own original entry, even if a
+        # regression moved that entry to a temporary name.
+        for item in root.iterdir():
+            info = item.lstat()
+            if (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and not (info.st_file_attributes & 0x400)
+                    and (info.st_dev, info.st_ino, info.st_birthtime_ns) == identity):
+                item.chmod(stat.S_IREAD | stat.S_IWRITE)
+    row.update(stage="complete", result="PASS")
+
+
 def main():
     if (os.name != "nt" or not sys.flags.isolated or not sys.flags.no_site
             or not sys.dont_write_bytecode or sys.argv[1:] != ["--guest"]):
         return 2
 
+    watch = {}
+
     def disallow_launch(event, args):
         if event in {"subprocess.Popen", "os.system", "os.exec", "os.spawn", "os.startfile"}:
             raise RuntimeError("No process launches permitted in this fixture.")
+        if not watch:
+            return
+        if event == "open":
+            if not args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
+                return
+        elif event not in {"os.rename", "os.remove", "os.chmod", "os.truncate", "os.link", "os.utime"}:
+            return
+        paths = args[:2] if event in {"os.rename", "os.link"} else args[:1]
+        if any(isinstance(p, (bytes, str)) and os.path.normcase(os.fsdecode(p)).startswith(watch["prefix"])
+               for p in paths):
+            watch["mutations"] += 1
 
     sys.addaudithook(disallow_launch)
     sys.path.insert(0, str(SOURCE))
@@ -230,18 +306,23 @@ def main():
     require(Path(vault.__file__).resolve() == SOURCE / "blackbox/vault.py")
     require(Path(vault_io.__file__).resolve() == SOURCE / "blackbox/vault_io.py")
     rows = []
+    jobs = [(suffix, operation) for suffix in EXTENSIONS for operation in CASES]
+    jobs.extend((suffix, "readonly_delete") for suffix in EXTENSIONS)
     with patch.object(vault, "git_stamp", return_value={}), patch.object(vault, "git_status", return_value={}):
-        for suffix in EXTENSIONS:
-            for operation in CASES:
-                row = dict(extension=suffix, case=operation, stage="setup", result="FAIL")
-                rows.append(row)
-                try:
-                    with tempfile.TemporaryDirectory(prefix="abx-nt-staging-") as temporary:
-                        exercise(vault, vault_io, Path(temporary).resolve(strict=True), row)
-                except Exception as exc:
-                    row.update(result="FAIL", error_type=type(exc).__name__)
+        for suffix, operation in jobs:
+            row = dict(extension=suffix, case=operation, stage="setup", result="FAIL")
+            rows.append(row)
+            try:
+                with tempfile.TemporaryDirectory(prefix="abx-nt-staging-") as temporary:
+                    base = Path(temporary).resolve(strict=True)
+                    if operation == "readonly_delete":
+                        readonly_delete(vault, base, row, watch)
+                    else:
+                        exercise(vault, vault_io, base, row)
+            except Exception as exc:
+                row.update(result="FAIL", error_type=type(exc).__name__)
     passed = sum(row["result"] == "PASS" for row in rows)
-    success = len(rows) == passed == 35
+    success = len(rows) == passed == 40
     print(json.dumps({"schema": "agent-blackbox.nt-staging.v1", "platform": "win32",
                       "result": "PASS" if success else "FAIL", "checked": len(rows), "passed": passed,
                       "cases": rows}, sort_keys=True))

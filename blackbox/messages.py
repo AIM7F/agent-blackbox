@@ -40,6 +40,12 @@ MESSAGES = {
         "所选文件已写入，安全备份已保存，但记录列表可能尚未更新。请先核对工程和时间线，检查磁盘空间与权限。不要重复写入。",
         "The selected files and safety backup were saved. The history list may be out of date. "
         "Check the project, timeline, disk space and permissions before any further changes. Do not repeat the write."),
+    "cleanup_pending": (
+        "文件和备份已保存。暂存文件暂时无法清理，后续保存已暂停。请关闭占用文件的程序后再保存，不必重新恢复或合并。",
+        "The files and backup were saved. Cleanup is waiting, so further saves are paused. "
+        "Close any program holding the files and save again. Do not repeat the restore or merge."),
+    "readonly_file": ("所选文件中有只读文件。请核对文件属性后再试。",
+                      "A selected file is read-only. Check its properties before trying again."),
     "pending_recovery": (
         "上次操作可能只完成了一部分。请暂停其他写入，另存新改动，检查工程和记录库的空间与权限。在时间线选择操作前的备份，点「另存为新工程副本」。请勿重复恢复。",
         "The last operation may be incomplete. Pause other writes and save new edits separately. "
@@ -112,6 +118,8 @@ def code_for(error: Exception, method="") -> str:
             or getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL):
         return "storage_full"
     detail = str(error)
+    if isinstance(error, PermissionError) and detail == "This file is read-only. No changes were applied.":
+        return "readonly_file"
     if detail in MESSAGES:
         return detail
     if method in {"inspect_packet", "import_packet"}:

@@ -320,6 +320,7 @@ class Scheduler:
         self._controls = threading.Lock()
         self._active: dict[tuple[str, str], _Attempt] = {}
         self._pending_modes: dict[str, str] = {}
+        self._deferred_commits: set[str] = set()
         self._previews: dict[str, dict] = {}
         self._history_preview: tuple[str, str, str] | None = None
         self._closed = False
@@ -498,6 +499,30 @@ class Scheduler:
         except (TypeError, ValueError, IndexError, KeyError, AttributeError, RecursionError):
             raise ValueError(_CORRUPT) from None
 
+    def _reconcile_commit(self, run, *, deferred=False):
+        """Never consume an interrupted approval while the file journal is unresolved."""
+        pending = run["_commit"]
+        try:
+            current = self.vault.checked_manifest() if deferred else self._work.current()
+            matched = self._work.matches(current, run["_applied"] + pending, run["_proposal"])
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            if str(exc) in {"pending_recovery", "cleanup_pending"}:
+                self._deferred_commits.add(run["id"])
+                return
+            matched = False
+        run.pop("_commit")
+        if matched:
+            run["recovery"] = "matched"
+            run["_applied"].extend(pending)
+            run["integrated_files"] = sorted(run["_applied"])
+            run["_mode"] = "integrated" if len(run["_applied"]) == len(run["_proposal"]) else "active"
+            run["detail"] = "Previously approved file changes were already present after restart."
+        else:
+            run["_mode"] = "active"
+            run["recovery"] = "recheck"
+        self._save(run)
+        self._deferred_commits.discard(run["id"])
+
     def _recover(self) -> None:
         rows = self._db.execute(
             "SELECT id,payload FROM runs WHERE status <> 'integrated'"
@@ -509,21 +534,7 @@ class Scheduler:
                 continue  # Leave the damaged record untouched and protect the other projects.
             if run.get("_commit"):
                 # Vault owns the durable rollback journal. Never replay user writes here.
-                pending = run.pop("_commit")
-                try:
-                    matched = self._work.matches(self._work.current(), run["_applied"] + pending, run["_proposal"])
-                except (ValueError, OSError, sqlite3.Error):
-                    matched = False
-                if matched:
-                    run["recovery"] = "matched"
-                    run["_applied"].extend(pending)
-                    run["integrated_files"] = sorted(run["_applied"])
-                    run["_mode"] = "integrated" if len(run["_applied"]) == len(run["_proposal"]) else "active"
-                    run["detail"] = "Previously approved file changes were already present after restart."
-                else:
-                    run["_mode"] = "active"
-                    run["recovery"] = "recheck"
-                self._save(run)
+                self._reconcile_commit(run)
                 continue
             # Older failed takeovers could leave an active queue with a
             # drained dependency. Reopen it paused instead of reporting a
@@ -1136,6 +1147,15 @@ class Scheduler:
 
     def _flush_pending(self, *, fresh: tuple | None = None) -> None:
         """Retry storage only. A poll must never start another process."""
+        for run_id in tuple(self._deferred_commits):
+            try:
+                run = self._load(run_id)
+                if run.get("_commit"):
+                    self._reconcile_commit(run, deferred=True)
+                else:
+                    self._deferred_commits.discard(run_id)
+            except (ValueError, OSError, sqlite3.Error):
+                continue
         for run_id, mode in list(self._pending_modes.items()):
             try:
                 run = self._load(run_id)

@@ -696,6 +696,8 @@ class ProjectFiles:
             if content is None:
                 current = _windows_current(path, expected)
                 if expected is not None:
+                    if current.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY:
+                        raise PermissionError("This file is read-only. No changes were applied.")
                     if observe:
                         observe("prepared", parent, current, None)
                     _check_entry(path, current)

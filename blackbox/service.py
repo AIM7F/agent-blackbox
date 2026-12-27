@@ -500,7 +500,7 @@ class Service:
         try:
             self.projects.sync(row)
         except (ValueError, OSError, sqlite3.Error) as exc:
-            if str(exc) == "pending_recovery":
+            if str(exc) in {"pending_recovery", "cleanup_pending"}:
                 raise
             raise ValueError("applied_sync_pending") from None
 

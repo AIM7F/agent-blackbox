@@ -142,7 +142,7 @@ class Projects:
                     self._stop_observing(key)
                     self._last_errors[key] = time.monotonic() + 8
                     code = code_for(exc)
-                    if code not in {"pending_recovery", "root_changed", "storage", "storage_full",
+                    if code not in {"pending_recovery", "cleanup_pending", "root_changed", "storage", "storage_full",
                                     "profile_changed", "project_overlap", "overlap"}:
                         code = "protection"
                     try:
@@ -583,8 +583,9 @@ class Projects:
         status = vault.status()
         latest = status["latest"]
         if status["pending_recovery"]:
-            self.db.execute("UPDATE projects SET error='pending_recovery' WHERE id=?", (row["id"],))
-            raise ValueError("pending_recovery")
+            code = "cleanup_pending" if status.get("cleanup_pending") else "pending_recovery"
+            self.db.execute("UPDATE projects SET error=? WHERE id=?", (code, row["id"]))
+            raise ValueError(code)
         self.db.execute(
             "UPDATE projects SET latest=?,snapshots=?,last_saved=?,last_checked=?,error=NULL WHERE id=?",
             (dump(latest) if latest else None, status["snapshots"], latest["at"] if latest else None,
@@ -604,7 +605,8 @@ class Projects:
                 conn.execute("UPDATE meta SET value='false' WHERE name=?", (marker,))
         try:
             vault = self.vault(row)
-            if vault.status()["pending_recovery"]:
+            status = vault.status()
+            if status["pending_recovery"] and not status.get("cleanup_pending"):
                 raise ValueError("pending_recovery")
             snapshot = vault.capture(reason, force=force)
             self.sync(row)

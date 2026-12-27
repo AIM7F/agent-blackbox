@@ -165,6 +165,21 @@ def _versions(db: sqlite3.Connection, snapshot_id: str | None = None) -> dict[st
     return {path: (key, mode) for path, key, mode in rows}
 
 
+def _cleanup_waiting(db):
+    """For status only. Journal replay separately verifies every receipt."""
+    row = db.execute("SELECT journal FROM recovery WHERE singleton=1").fetchone()
+    if row:
+        try:
+            journal = json.loads(row[0])
+            return (isinstance(journal, dict) and journal.get("protocol") == 3
+                    and isinstance(journal.get("committed"), str)
+                    and bool(db.execute("SELECT 1 FROM snapshots WHERE id=?",
+                                        (journal["committed"],)).fetchone()))
+        except (ValueError, TypeError, RecursionError):
+            pass
+    return False
+
+
 def _snapshot_index(db: sqlite3.Connection, snapshot_id: str) -> tuple[dict, list[str], set[str], dict]:
     """A missing version row must never be interpreted as evidence for a deletion."""
     row = db.execute("SELECT seq,detail FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
@@ -788,7 +803,7 @@ class Vault:
                     db.execute("PRAGMA query_only=ON")
                     db.execute("BEGIN")
                 elif not setup and not self._recover(db):
-                    raise ValueError("pending_recovery")
+                    raise ValueError("cleanup_pending" if _cleanup_waiting(db) else "pending_recovery")
                 yield db
             finally:
                 db.close()
@@ -895,8 +910,18 @@ class Vault:
                 "pending_recovery": bool(db.execute(
                     "SELECT 1 FROM recovery UNION ALL SELECT 1 FROM metadata WHERE key GLOB ? LIMIT 1",
                     (_Publication.PREFIX + "*",)).fetchone()),
+                "cleanup_pending": _cleanup_waiting(db),
                 "database_bytes": self._database.stat().st_size,
             }
+
+    def checked_manifest(self) -> dict[str, str]:
+        """Fresh hashes for deferred queue reconciliation without Git or a new snapshot."""
+        with self._root_lock, self._open() as db:
+            if db.execute("SELECT 1 FROM recovery UNION ALL SELECT 1 FROM metadata "
+                          "WHERE key GLOB ? LIMIT 1", (_Publication.PREFIX + "*",)).fetchone():
+                raise ValueError("pending_recovery")
+            current = _scan(self.root, db, IgnoreRules(self.root), budget=None, force=True)
+            return {name: values[0] for name, values in current.files.items()}
 
     def diff(self, snapshot_id: str) -> list[dict]:
         """List visible, restorable actions from today's files to the chosen snapshot."""
@@ -1006,6 +1031,10 @@ class Vault:
                 raise ValueError("A file changed after preview. Review the changes again.")
             if before == key:
                 continue
+            if os.name == "nt" and before is not None:
+                info = self._files.target(path).lstat()
+                if info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY:
+                    raise PermissionError("This file is read-only. No changes were applied.")
             if key is not None:
                 raw = new_content[key] if key in new_content else _content(db, key)
                 write_size += len(raw)
@@ -1114,9 +1143,12 @@ class Vault:
             if not recovered:
                 raise ValueError("pending_recovery") from None
             raise
+        receipt = {"backup": backup, "snapshot": after, "restored": len(operations)}
         if retained and not self._recover(db):
-            raise ValueError("pending_recovery")
-        return {"backup": backup, "snapshot": after, "restored": len(operations)}
+            # The reviewed bytes and snapshot are already durable. In
+            # particular, the scheduler must account for a partial merge.
+            receipt["cleanup_pending"] = True
+        return receipt
 
     def _recover(self, db: sqlite3.Connection) -> bool:
         """Undo only proven publications, retaining ambiguous work for safe recovery."""
