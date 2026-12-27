@@ -1,0 +1,132 @@
+{
+  "schema": "agent-blackbox.acceptance.v1",
+  "started_utc": "2026-12-27T17:58:17+00:00",
+  "mode": "packaged-interpreter",
+  "no_faults": false,
+  "host": {
+    "os": "Windows",
+    "release": "11",
+    "version": "10.0.26100",
+    "machine": "AMD64",
+    "harness_python": "3.13.15"
+  },
+  "source_sha256": "e89cf1e3767d5e4b70870684721f8d6a311168b89acc9ccb6b1095acdca60ad6",
+  "network_scope": "no operating-system or per-process network denial injected",
+  "limits": [
+    "Generated projects and transcript fixtures. No real agent runs or account logins.",
+    "Restart means relaunching the service against its existing data, not rebooting Windows.",
+    "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+    "Sentinels cover known examples and do not establish universal secret detection."
+  ],
+  "stderr_lines": 0,
+  "cases": [
+    {
+      "case": "resource_observation",
+      "result": "PASS",
+      "seconds": 3607.884
+    },
+    {
+      "case": "shutdown_integrity_and_secret_scan",
+      "result": "PASS",
+      "seconds": 0.872
+    }
+  ],
+  "harness_timing": {
+    "samples": 3601,
+    "max_gap_s": 2.6973,
+    "over_5s": 0,
+    "end_unix_s": 1798396377
+  },
+  "soak": {
+    "initial_files": 5001,
+    "requested_seconds": 3600,
+    "phases": [
+      {
+        "workload": "periodic writes",
+        "elapsed_seconds": 1200.278,
+        "samples": 501,
+        "autosaves_observed": 74,
+        "slowest_observation_seconds": 4.271,
+        "initial_data_bytes": 3765384,
+        "peak_sampled_data_bytes": 4627344,
+        "final_data_bytes": 4627344,
+        "cpu_seconds": 104.6719,
+        "percent_one_core": 8.721,
+        "initial_rss_bytes": 32956416,
+        "peak_sampled_rss_bytes": 37220352,
+        "final_rss_bytes": 35278848,
+        "process_peak_rss_to_date_bytes": 39251968,
+        "initial_private_commit_bytes": 22028288,
+        "final_private_commit_bytes": 23633920,
+        "p50_observation_seconds": 2.505,
+        "p95_observation_seconds": 4.17
+      },
+      {
+        "workload": "periodic writes",
+        "elapsed_seconds": 1200.001,
+        "samples": 495,
+        "autosaves_observed": 74,
+        "slowest_observation_seconds": 4.761,
+        "initial_data_bytes": 4627344,
+        "peak_sampled_data_bytes": 4932224,
+        "final_data_bytes": 4932224,
+        "cpu_seconds": 113.7969,
+        "percent_one_core": 9.483,
+        "initial_rss_bytes": 35414016,
+        "peak_sampled_rss_bytes": 39366656,
+        "final_rss_bytes": 38637568,
+        "process_peak_rss_to_date_bytes": 39841792,
+        "initial_private_commit_bytes": 23785472,
+        "final_private_commit_bytes": 27115520,
+        "p50_observation_seconds": 2.501,
+        "p95_observation_seconds": 4.464
+      },
+      {
+        "workload": "periodic writes",
+        "elapsed_seconds": 1200.001,
+        "samples": 505,
+        "autosaves_observed": 73,
+        "slowest_observation_seconds": 3.146,
+        "initial_data_bytes": 4932224,
+        "peak_sampled_data_bytes": 5232984,
+        "final_data_bytes": 5232984,
+        "cpu_seconds": 91.1406,
+        "percent_one_core": 7.595,
+        "initial_rss_bytes": 38637568,
+        "peak_sampled_rss_bytes": 39882752,
+        "final_rss_bytes": 39174144,
+        "process_peak_rss_to_date_bytes": 39997440,
+        "initial_private_commit_bytes": 27115520,
+        "final_private_commit_bytes": 28033024,
+        "p50_observation_seconds": 2.534,
+        "p95_observation_seconds": 2.857
+      }
+    ],
+    "active_throughout": true,
+    "writes_verified": 221
+  },
+  "ipc_observation": {
+    "history": {
+      "calls": 1081,
+      "max_s": 3.0829,
+      "over_5s": 0,
+      "end_unix_s": 1798396373
+    },
+    "preview": {
+      "calls": 221,
+      "max_s": 0.4956,
+      "over_5s": 0,
+      "end_unix_s": 1798394456
+    }
+  },
+  "first_protection_seconds": 3.972,
+  "storage_scan": {
+    "files": 4,
+    "databases": 2,
+    "rows": 15676,
+    "decompressed_blocks": 5222
+  },
+  "finished_utc": "2026-12-27T18:58:27+00:00",
+  "sources_unchanged_on_disk": true,
+  "result": "PASS"
+}

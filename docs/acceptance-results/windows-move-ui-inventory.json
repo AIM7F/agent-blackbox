@@ -2,16 +2,16 @@
   "format": "agent-blackbox.ui-inventory.v1",
   "summary": {
     "files": 12,
-    "nativeSites": 163,
+    "nativeSites": 167,
     "nativeKinds": {
-      "choice": 13,
+      "choice": 14,
       "container": 1,
-      "control": 137,
+      "control": 140,
       "focus-region": 10,
       "read-only": 2
     },
     "controlTags": {
-      "button": 114,
+      "button": 117,
       "input": 6,
       "select": 2,
       "summary": 10,
@@ -19,15 +19,15 @@
     },
     "controlBindings": {
       "field-handler": 13,
-      "handler": 114,
+      "handler": 117,
       "native-disclosure": 10
     },
     "componentSites": 71,
     "linkedSites": 71,
     "repeatedSites": 22,
-    "conditionalSites": 139,
-    "gatedSites": 91,
-    "reviewSites": 3
+    "conditionalSites": 144,
+    "gatedSites": 94,
+    "reviewSites": 4
   },
   "scope": "Static JSX sites in ui/src. No controls were operated. A binding does not prove a result.",
   "sources": [
@@ -41,7 +41,7 @@
     },
     {
       "file": "changes.tsx",
-      "sha256": "bf6e22766c869514c9d5e736e9e10fa89489830acc5fb9a854b819cd4d67c6e4"
+      "sha256": "487d7ebc54be6bd3dd7e139427806d144ee7595145d21debe4a5e641a98b8ec7"
     },
     {
       "file": "collaboration.tsx",
@@ -57,15 +57,15 @@
     },
     {
       "file": "main.tsx",
-      "sha256": "9181f704e00447ee23dd188a39dbf34df3cde445ea31c10fdffbc28fbe60872f"
+      "sha256": "7956807af71b9e8df796c924ecfef8080f78a035b3a26937395e6e54c09aab82"
     },
     {
       "file": "overview.tsx",
-      "sha256": "83eed7ddd2dd05910c9a1e519797ecb56637698f0eb9812cd5b418921521e2ba"
+      "sha256": "ac338888c2be3e24de892a5ca1b63f980210d7845d4d129302af8dd60687595a"
     },
     {
       "file": "recovery.tsx",
-      "sha256": "f6142f5128c3817af99a9dfe94c25ff970f64787a8450ad6fda527e0af4a778a"
+      "sha256": "df7406cfbbcfe4b7bf3eed7f634b0b2a1d1aafc556626e8ed6b329d4d2274265"
     },
     {
       "file": "settings.tsx",
@@ -77,7 +77,7 @@
     },
     {
       "file": "timeline.tsx",
-      "sha256": "1b32c59880a444c3f8e2919ffb4f479c5b1bc543914e1c70516787479427bd03"
+      "sha256": "18a9807828172caa21087a1029ac1320ba5c9b6a3757c4d11d8a5b8d0a28a011"
     }
   ],
   "limits": [

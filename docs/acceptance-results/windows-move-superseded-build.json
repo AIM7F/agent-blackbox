@@ -1,0 +1,26 @@
+{
+  "schema": "agent-blackbox.withdrawn.v1",
+  "result": "WITHDRAWN",
+  "review_tree": "cd55ed731ec6b024434f326159dc260528483da0",
+  "archive": {
+    "result": "PASS",
+    "service_smoke": "passed",
+    "files": 151,
+    "unpacked_bytes": 397544971,
+    "source": "git-index",
+    "version": "0.1.4",
+    "installer_bytes": 131182136,
+    "installer_sha256": "fab73b81e4fd5fa1c80bdf42481f24d8e664ed7e4d64eaac61ccf71fa57f131a",
+    "desktop_sha256": "4e22a7ea4f490c4108631b230941f0f603f29db114a9761ecc29b586b0a02cd3",
+    "asar_members": 10,
+    "python_sources": 32,
+    "tree_digest": "65ee93b7e30bd09460deac444a755f8db59dcb4fd97041264c602b176fae32ae",
+    "portable_bytes": 169920515,
+    "portable_members": 153,
+    "portable_sha256": "4953492bd13fb9296c67820a092711081e3163c9b017b99d1b2f4d906c95f1ac"
+  },
+  "stress_sha256": "916643669b555fc4e3347e0a46b0ab76ad86051425455e43c0d5da286bc1cc98",
+  "network_configuration": "Disable",
+  "guest_disposed": true,
+  "scope": "Do not distribute this package. Source-mode recovery drill stopped on interruption 6 of 12 before final packaging. The combined assertion cannot distinguish a temporary file from mixed versions."
+}

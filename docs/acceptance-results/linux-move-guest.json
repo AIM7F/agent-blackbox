@@ -1,0 +1,181 @@
+{
+  "schema": "agent-blackbox.linux-lab.v1",
+  "result": "PASS",
+  "started": "2026-12-27T20:05:21+00:00",
+  "finished": "2026-12-27T20:10:39+00:00",
+  "sources": "4aa69d71279a2129424ecb9c24e8815a96b86ce8",
+  "lab_tree": "4cc5eff0d0b2466d005faa464c288b2c88c84734",
+  "console_tail_sha256": "4c5c5ad9b7bde6f7eb352fce5cde8791305a7290ade4bc69d107f7ec7d3ee371",
+  "inputs_sha256": {
+    "deb-linux-image-6.1.0-50-cloud-amd64.deb": "efe19f605b6f54a8352e68d85a629abb2d30b72a085faef603a9152590baa791",
+    "debgui.zip": "59edc517a216cde75bed31e4bb884e412f18935121f53f41f384666c77f08e33",
+    "linux-check.py": "efdccd34962a3b0fd09b7983dcdee2de839be737aa142cb40bf77a6117fcd06c",
+    "native_smoke.py": "a27f5bd86edd6fc2947930c38c02c9a0f10748808561cc7ef0da124b394ccda4",
+    "prepare-linux.py": "9f7b76bdab9fde81a61291d9368143e8bffdfc68d2d7c3cd0b86ceee409a909e",
+    "product.tar.gz": "7df0c24df3edcc504678aab729024a3814fd91094ed9c5ea81cba3b25d692f29",
+    "qemu-setup.exe": "73e7de1beb57a2c7cb8338bc710923b8e87e5761a2f9b9548e3b2a3a99406dbf"
+  },
+  "emulator": "QEMU emulator version 11.1.94 (v11.2.0-rc4-12141-g2c859dc401)",
+  "hardware": "One emulated x86_64 CPU, 2180 MiB, RAM-based guest, no NIC. Nested inside a network-disabled Windows Sandbox.",
+  "guest": "Linux 6.1.0-50-cloud-amd64 x86_64 3.13.15 3.53.1 1000 ['lo']",
+  "portable_sha256": "7df0c24df3edcc504678aab729024a3814fd91094ed9c5ea81cba3b25d692f29",
+  "display": "Xvfb, unprivileged uid 1000, default application sandbox",
+  "window": {
+    "identified": true,
+    "visible": true,
+    "service": true,
+    "database": true,
+    "alive": true,
+    "status": "passed"
+  },
+  "service": {
+    "backup_verified": true,
+    "cancelled": true,
+    "clean_exits": 2,
+    "reopened": true,
+    "restored": 1,
+    "rpc_calls": 31,
+    "schema": "native-smoke-v1",
+    "snapshots": 4,
+    "stage": "complete",
+    "status": "passed",
+    "summary_verified": true
+  },
+  "portability_tests": 10,
+  "synthetic_lifetime": {
+    "schema": "agent-blackbox.posix-lifetime.v1",
+    "platform": "linux",
+    "fixture_scale": 8,
+    "elapsed_seconds": {
+      "pre_cancelled": 4.41,
+      "normal": 10.685,
+      "signalled": 10.841,
+      "cancelled": 10.957,
+      "timeout": 27.508,
+      "controller_killed": 11.014
+    },
+    "diagnostic": {},
+    "stage": "complete",
+    "result": "PASS",
+    "checks": {
+      "pre_cancelled": true,
+      "normal": true,
+      "signalled": true,
+      "cancelled": true,
+      "timeout": true,
+      "controller_killed": true
+    }
+  },
+  "default_timing": {
+    "schema": "agent-blackbox.posix-lifetime.v1",
+    "platform": "linux",
+    "fixture_scale": 1,
+    "elapsed_seconds": {
+      "pre_cancelled": 4.636,
+      "normal": 8.543
+    },
+    "diagnostic": {
+      "phase": "wait_for_heartbeats",
+      "controller": null,
+      "peer": null,
+      "signals": [
+        true,
+        false,
+        false
+      ],
+      "failure": "RuntimeError"
+    },
+    "stage": "normal",
+    "result": "FAIL",
+    "checks": {
+      "pre_cancelled": true,
+      "normal": false
+    }
+  },
+  "earlier_attempts": [
+    {
+      "started": "2026-12-27T19:48:06+00:00",
+      "finished": "2026-12-27T19:53:11+00:00",
+      "status": "FAIL",
+      "stopped": true,
+      "sha256": "11319526cc5f386ad9628a11ff32627e9eac4c5b5727001005f134368ec6804d",
+      "raw_failures": [
+        {
+          "schema": "agent-blackbox.posix-lifetime.v1",
+          "platform": "linux",
+          "stage": "pre_cancelled",
+          "result": "FAIL",
+          "checks": {
+            "pre_cancelled": false
+          }
+        }
+      ]
+    },
+    {
+      "started": "2026-12-27T19:56:13+00:00",
+      "finished": "2026-12-27T20:03:42+00:00",
+      "status": "FAIL",
+      "stopped": true,
+      "sha256": "ead74c0965fc6381b2b0258174bed76038de732db97eecfaee85adcc21de7125",
+      "raw_failures": [
+        {
+          "schema": "agent-blackbox.posix-lifetime.v1",
+          "platform": "linux",
+          "fixture_scale": 1,
+          "elapsed_seconds": {
+            "pre_cancelled": 13.906
+          },
+          "diagnostic": {
+            "phase": "pre_cancelled_wait",
+            "controller": null,
+            "peer": null,
+            "signals": [
+              false,
+              false,
+              false
+            ],
+            "failure": "TimeoutExpired"
+          },
+          "stage": "pre_cancelled",
+          "result": "FAIL",
+          "checks": {
+            "pre_cancelled": false
+          }
+        },
+        {
+          "schema": "agent-blackbox.posix-lifetime.v1",
+          "platform": "linux",
+          "fixture_scale": 8,
+          "elapsed_seconds": {
+            "pre_cancelled": 15.31,
+            "normal": 49.779,
+            "signalled": 48.034,
+            "cancelled": 29.649
+          },
+          "diagnostic": {
+            "phase": "wait_for_heartbeats",
+            "controller": 1,
+            "peer": null,
+            "signals": [
+              false,
+              false,
+              false
+            ],
+            "failure": "RuntimeError"
+          },
+          "stage": "cancelled",
+          "result": "FAIL",
+          "checks": {
+            "pre_cancelled": true,
+            "normal": true,
+            "signalled": true,
+            "cancelled": false
+          }
+        }
+      ]
+    }
+  ],
+  "warm_standard_library": true,
+  "outer_disposed": true,
+  "scope": "A Debian cloud kernel and selected Debian 12 libraries. Standard library bytecode caches were prepared in guest RAM with the bundled interpreter before the repeat. Only the synthetic process result uses 8x fixture startup and timeout allowances on one emulated CPU. See default_timing for the unscaled outcome. A visible window, bundled service process and database were observed together. Local service operations used the independent native smoke test. This is not a full distribution install, an end-to-end desktop walkthrough, a model provider test or a physical machine."
+}

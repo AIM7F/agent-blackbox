@@ -5,14 +5,14 @@
   "offline_start": true,
   "offline_end": true,
   "session": "guest-local-system",
-  "nonce_sha256": "22291fc956b55e58d337d3a23b1c1ed6b727b16c4e3dcfa25217ed05bf83e482",
-  "exercise_sha256": "0a8352cfd1baec120adf00763d04d5898cd1b86de6fabb205cb4a9e404b8f841",
-  "package_sha256": "d5585ee3415d5f8cbabd511aa26bc6cb899b698dcc97bdf29bb4f8a7c1542834",
+  "nonce_sha256": "380b6ab0e4ef47842988c2866168dc21a9991cd0dad22d46480535ef64003417",
+  "exercise_sha256": "67180681f01fd41e972534934881e09a742d060dad26db7248806e32f7ea7d20",
+  "package_sha256": "8fc72e9df50261450a1c00944fb7e142655bfbcb311408306acd02c1cffb7e64",
   "exit_code": 0,
-  "started": "2026-12-27T17:35:34+00:00",
-  "finished": "2026-12-27T17:38:00+00:00",
-  "job_ms": 113007,
+  "started": "2026-12-27T19:45:29+00:00",
+  "finished": "2026-12-27T19:47:43+00:00",
+  "job_ms": 97180,
   "node_sha256": "3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237",
   "driver_sha256": "8e9440f78a2f1e9cda4491aeaf3b76f0e85536872724a6cf62b181758db70d39",
-  "portable_sha256": "41798fd6b7b2490602d752caf302d29aa0b69aff6db1c439638745e53de99eb0"
+  "portable_sha256": "4953492bd13fb9296c67820a092711081e3163c9b017b99d1b2f4d906c95f1ac"
 }

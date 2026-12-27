@@ -1,6 +1,6 @@
 {
   "schema": "agent-blackbox.acceptance.v1",
-  "started_utc": "2026-12-27T17:00:02+00:00",
+  "started_utc": "2026-12-27T19:11:33+00:00",
   "mode": "source-process",
   "no_faults": false,
   "host": {
@@ -23,154 +23,154 @@
     {
       "case": "initial_capture_git_and_exclusions",
       "result": "PASS",
-      "seconds": 0.751
+      "seconds": 0.791
     },
     {
       "case": "library_lock_and_frame_recovery",
       "result": "PASS",
-      "seconds": 0.597
+      "seconds": 0.605
     },
     {
       "case": "private_directory_selection",
       "result": "PASS",
-      "seconds": 0.015
+      "seconds": 0.018
     },
     {
       "case": "concurrent_projects_pause_and_resume",
       "result": "PASS",
-      "seconds": 10.695
+      "seconds": 10.616
     },
     {
       "case": "preview_selective_restore_and_undo",
       "result": "PASS",
-      "seconds": 0.321
+      "seconds": 0.336
     },
     {
       "case": "review_required_in_the_current_process",
       "result": "PASS",
-      "seconds": 0.605
+      "seconds": 0.569
     },
     {
       "case": "argument_and_local_path_boundaries",
       "result": "PASS",
-      "seconds": 0.38
+      "seconds": 0.398
     },
     {
       "case": "directory_identity_after_replacement",
       "result": "PASS",
-      "seconds": 0.035
+      "seconds": 0.039
     },
     {
       "case": "same_folder_profile_isolation",
       "result": "PASS",
-      "seconds": 0.184
+      "seconds": 0.133
     },
     {
       "case": "archive_preferences_and_launch_consent",
       "result": "PASS",
-      "seconds": 0.034
+      "seconds": 0.029
     },
     {
       "case": "authorized_synthetic_session",
       "result": "PASS",
-      "seconds": 3.812
+      "seconds": 6.813
     },
     {
       "case": "synthetic_claude_and_gemini_sessions",
       "result": "PASS",
-      "seconds": 0.264
+      "seconds": 0.316
     },
     {
       "case": "experimental_project_and_export_only",
       "result": "PASS",
-      "seconds": 0.044
+      "seconds": 0.047
     },
     {
       "case": "bounded_history_after_detaching_transcript",
       "result": "PASS",
-      "seconds": 1.065
+      "seconds": 1.04
     },
     {
       "case": "portable_handoff_import_consent",
       "result": "PASS",
-      "seconds": 0.059
+      "seconds": 0.075
     },
     {
       "case": "private_location_export_filter",
       "result": "PASS",
-      "seconds": 0.042
+      "seconds": 0.048
     },
     {
       "case": "basic_auth_without_losing_normal_instructions",
       "result": "PASS",
-      "seconds": 0.06
+      "seconds": 0.056
     },
     {
       "case": "reject_replaced_account_directory",
       "result": "PASS",
-      "seconds": 0.013
+      "seconds": 0.011
     },
     {
       "case": "reject_replaced_default_configuration",
       "result": "PASS",
-      "seconds": 0.067
+      "seconds": 0.052
     },
     {
       "case": "rescue_snapshot_as_a_new_project",
       "result": "PASS",
-      "seconds": 0.384
+      "seconds": 0.392
     },
     {
       "case": "rescue_after_project_folder_loss",
       "result": "PASS",
-      "seconds": 0.994
+      "seconds": 1.169
     },
     {
       "case": "forced_service_exit_and_restart",
       "result": "PASS",
-      "seconds": 1.854
+      "seconds": 1.756
     },
     {
       "case": "unexpected_desktop_pipe_loss",
       "result": "PASS",
-      "seconds": 0.62
+      "seconds": 0.577
     },
     {
       "case": "windows_resume_arguments_intercepted_before_launch",
       "result": "PASS",
-      "seconds": 1.308
+      "seconds": 1.22
     },
     {
       "case": "transient_source_access_failure",
       "result": "PASS",
-      "seconds": 8.775
+      "seconds": 8.79
     },
     {
       "case": "file_locked_mid_restore",
       "result": "PASS",
-      "seconds": 0.087
+      "seconds": 0.113
     },
     {
       "case": "forced_exit_between_file_replacements",
       "result": "PASS",
-      "seconds": 0.672
+      "seconds": 0.681
     },
     {
       "case": "interrupted_restore_preserves_newer_user_edit",
       "result": "PASS",
-      "seconds": 0.663
+      "seconds": 0.703
     },
     {
       "case": "shutdown_integrity_and_secret_scan",
       "result": "PASS",
-      "seconds": 0.624
+      "seconds": 0.567
     }
   ],
   "frozen_source": true,
-  "first_protection_seconds": 0.077,
+  "first_protection_seconds": 0.123,
   "git_fixture": "empty Git repository, no commits",
   "excluded_roots": 12,
-  "both_autosaved_seconds": 1.655,
+  "both_autosaved_seconds": 1.568,
   "bounded_history": {
     "fixture_events": 4101,
     "manual_decisions": 1,
@@ -205,7 +205,7 @@
     "rows": 4568,
     "decompressed_blocks": 115
   },
-  "finished_utc": "2026-12-27T17:00:38+00:00",
+  "finished_utc": "2026-12-27T19:12:11+00:00",
   "sources_unchanged_on_disk": true,
   "result": "PASS"
 }

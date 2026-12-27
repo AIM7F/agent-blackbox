@@ -1,7 +1,7 @@
 {
   "schema": "agent-blackbox.relaunch-verification.v1",
   "result": "PASS",
-  "evidence_sha256": "6cffbebc8857f63445be298de4dd4e565c222455a79ba6c118c15f8e5b96a06c",
+  "evidence_sha256": "52530cfbbb3e91c2e852a1a5afb811f6b3e10b60438f7bd48e08c659122e74af",
   "checks": {
     "headless_install_lifecycle": true,
     "installed_and_reinstalled_match_package": true,

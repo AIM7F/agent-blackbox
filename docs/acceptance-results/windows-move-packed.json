@@ -1,6 +1,6 @@
 {
   "schema": "agent-blackbox.acceptance.v1",
-  "started_utc": "2026-12-27T17:03:07+00:00",
+  "started_utc": "2026-12-27T19:14:55+00:00",
   "mode": "packaged-interpreter",
   "no_faults": false,
   "host": {
@@ -23,87 +23,87 @@
     {
       "case": "initial_capture_git_and_exclusions",
       "result": "PASS",
-      "seconds": 0.797
+      "seconds": 0.928
     },
     {
       "case": "library_lock_and_frame_recovery",
       "result": "PASS",
-      "seconds": 0.507
+      "seconds": 0.636
     },
     {
       "case": "private_directory_selection",
       "result": "PASS",
-      "seconds": 0.018
+      "seconds": 0.025
     },
     {
       "case": "concurrent_projects_pause_and_resume",
       "result": "PASS",
-      "seconds": 10.845
+      "seconds": 11.112
     },
     {
       "case": "preview_selective_restore_and_undo",
       "result": "PASS",
-      "seconds": 0.267
+      "seconds": 0.366
     },
     {
       "case": "review_required_in_the_current_process",
       "result": "PASS",
-      "seconds": 0.531
+      "seconds": 0.584
     },
     {
       "case": "argument_and_local_path_boundaries",
       "result": "PASS",
-      "seconds": 0.346
+      "seconds": 0.402
     },
     {
       "case": "directory_identity_after_replacement",
       "result": "PASS",
-      "seconds": 0.035
+      "seconds": 0.047
     },
     {
       "case": "same_folder_profile_isolation",
       "result": "PASS",
-      "seconds": 0.177
+      "seconds": 0.169
     },
     {
       "case": "archive_preferences_and_launch_consent",
       "result": "PASS",
-      "seconds": 0.028
+      "seconds": 0.029
     },
     {
       "case": "authorized_synthetic_session",
       "result": "PASS",
-      "seconds": 3.794
+      "seconds": 6.819
     },
     {
       "case": "synthetic_claude_and_gemini_sessions",
       "result": "PASS",
-      "seconds": 0.279
+      "seconds": 0.325
     },
     {
       "case": "experimental_project_and_export_only",
       "result": "PASS",
-      "seconds": 0.053
+      "seconds": 0.052
     },
     {
       "case": "bounded_history_after_detaching_transcript",
       "result": "PASS",
-      "seconds": 1.104
+      "seconds": 0.972
     },
     {
       "case": "portable_handoff_import_consent",
       "result": "PASS",
-      "seconds": 0.08
+      "seconds": 0.084
     },
     {
       "case": "private_location_export_filter",
       "result": "PASS",
-      "seconds": 0.042
+      "seconds": 0.044
     },
     {
       "case": "basic_auth_without_losing_normal_instructions",
       "result": "PASS",
-      "seconds": 0.075
+      "seconds": 0.054
     },
     {
       "case": "reject_replaced_account_directory",
@@ -113,38 +113,38 @@
     {
       "case": "reject_replaced_default_configuration",
       "result": "PASS",
-      "seconds": 0.063
+      "seconds": 0.061
     },
     {
       "case": "rescue_snapshot_as_a_new_project",
       "result": "PASS",
-      "seconds": 0.381
+      "seconds": 0.451
     },
     {
       "case": "rescue_after_project_folder_loss",
       "result": "PASS",
-      "seconds": 0.933
+      "seconds": 1.026
     },
     {
       "case": "forced_service_exit_and_restart",
       "result": "PASS",
-      "seconds": 1.755
+      "seconds": 1.885
     },
     {
       "case": "unexpected_desktop_pipe_loss",
       "result": "PASS",
-      "seconds": 0.606
+      "seconds": 0.639
     },
     {
       "case": "shutdown_integrity_and_secret_scan",
       "result": "PASS",
-      "seconds": 0.571
+      "seconds": 0.664
     }
   ],
-  "first_protection_seconds": 0.073,
+  "first_protection_seconds": 0.153,
   "git_fixture": "empty Git repository, no commits",
   "excluded_roots": 12,
-  "both_autosaved_seconds": 1.796,
+  "both_autosaved_seconds": 2.07,
   "bounded_history": {
     "fixture_events": 4101,
     "manual_decisions": 1,
@@ -179,7 +179,7 @@
     "rows": 4498,
     "decompressed_blocks": 110
   },
-  "finished_utc": "2026-12-27T17:03:31+00:00",
+  "finished_utc": "2026-12-27T19:15:23+00:00",
   "sources_unchanged_on_disk": true,
   "result": "PASS"
 }

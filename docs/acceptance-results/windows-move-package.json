@@ -2,16 +2,16 @@
   "result": "PASS",
   "service_smoke": "passed",
   "files": 151,
-  "unpacked_bytes": 397536836,
+  "unpacked_bytes": 397544971,
   "source": "git-index",
   "version": "0.1.4",
-  "installer_bytes": 131180178,
-  "installer_sha256": "5d9ed93b82591a02025b70b4b3f04217d2f2c1f1a40d45d143483fc6bda9ae4b",
-  "desktop_sha256": "15978fbe79b485547f71bd2e29b8c548afa0cd0d28de8fd02b57fed818d089f2",
+  "installer_bytes": 131182136,
+  "installer_sha256": "fab73b81e4fd5fa1c80bdf42481f24d8e664ed7e4d64eaac61ccf71fa57f131a",
+  "desktop_sha256": "4e22a7ea4f490c4108631b230941f0f603f29db114a9761ecc29b586b0a02cd3",
   "asar_members": 10,
   "python_sources": 32,
-  "tree_digest": "602b5c900275ebc3f85c1f8a8bc62c01c56bed48316db2327d2d7f73c06f50f6",
-  "portable_bytes": 169918040,
+  "tree_digest": "65ee93b7e30bd09460deac444a755f8db59dcb4fd97041264c602b176fae32ae",
+  "portable_bytes": 169920515,
   "portable_members": 153,
-  "portable_sha256": "41798fd6b7b2490602d752caf302d29aa0b69aff6db1c439638745e53de99eb0"
+  "portable_sha256": "4953492bd13fb9296c67820a092711081e3163c9b017b99d1b2f4d906c95f1ac"
 }

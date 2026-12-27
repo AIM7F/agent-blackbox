@@ -1,6 +1,6 @@
 {
   "schema": "agent-blackbox.acceptance.v1",
-  "started_utc": "2026-12-27T17:57:12+00:00",
+  "started_utc": "2026-12-27T20:15:59+00:00",
   "mode": "source-process",
   "no_faults": false,
   "host": {
@@ -22,31 +22,27 @@
   "cases": [
     {
       "case": "repeated_restore_crashes",
-      "result": "PASS",
-      "seconds": 9.756
+      "result": "FAIL",
+      "error_type": "AssertionError",
+      "reason": "an interrupted restore left mixed files or untracked staging objects",
+      "location": "client.py:54",
+      "seconds": 5.062
     },
     {
       "case": "shutdown_integrity_and_secret_scan",
-      "result": "PASS",
-      "seconds": 0.091
+      "result": "NOT_RUN"
     }
   ],
   "frozen_source": true,
   "stress": {
     "cycles_requested": 12,
-    "cycles_checked": 12,
-    "before_state_observed": 8,
-    "after_state_observed": 4,
+    "cycles_checked": 5,
+    "before_state_observed": 3,
+    "after_state_observed": 2,
     "eligible_files": 25,
     "seed": 43627
   },
-  "storage_scan": {
-    "files": 4,
-    "databases": 2,
-    "rows": 820,
-    "decompressed_blocks": 325
-  },
-  "finished_utc": "2026-12-27T17:57:22+00:00",
+  "finished_utc": "2026-12-27T20:16:04+00:00",
   "sources_unchanged_on_disk": true,
-  "result": "PASS"
+  "result": "FAIL"
 }

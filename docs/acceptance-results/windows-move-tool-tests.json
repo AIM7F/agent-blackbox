@@ -4,9 +4,9 @@
   "environment": "Windows Sandbox, guest LocalSystem, synthetic fixtures",
   "network": "Disable",
   "stopped": true,
-  "tree": "3b7262c43765f4f16408f887b92761935454b0e1",
-  "records_sha256": "683d0b2a1f6670aaaeb91de86e1d1b26875c3c4e6bad824b816e1ffeab4ccc8a",
-  "tests": 130,
+  "tree": "cd55ed731ec6b024434f326159dc260528483da0",
+  "records_sha256": "ed2a8fb629b90d0d9d0545d6154b70ad91e3cd2b07eadcd2c9bd1b2e4d2f1579",
+  "tests": 133,
   "failures": 0,
   "errors": 0,
   "skips": 0,
@@ -26,5 +26,5 @@
     "acceptance.test_archive_pair",
     "acceptance.test_multi_receipt"
   ],
-  "scope": "Includes nine tests on isolated tiny files for staging space, receipt checks and cleanup. No live credentials, no real guest management in those tests. No power loss test."
+  "scope": "Includes twelve synthetic tests of staging space, guest identification, receipt checks and cleanup. No live credentials, no real guest management in those tests. No power loss test."
 }

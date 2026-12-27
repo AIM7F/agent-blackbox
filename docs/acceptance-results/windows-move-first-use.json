@@ -26,9 +26,9 @@
   "provider_launch_requested": false,
   "exercise": "agent-blackbox.first-use.v1",
   "context": "offline-session-zero",
-  "nonce_sha256": "cafc6662396cc62239cb29753b354fcf0066a27c094047e7249c11575d81fc11",
-  "binary_sha256": "15978fbe79b485547f71bd2e29b8c548afa0cd0d28de8fd02b57fed818d089f2",
-  "tree_digest": "602b5c900275ebc3f85c1f8a8bc62c01c56bed48316db2327d2d7f73c06f50f6",
+  "nonce_sha256": "2229eff630871b1020463d0d0becd16c7736d3ae456069d1d41dec67848fd2e8",
+  "binary_sha256": "4e22a7ea4f490c4108631b230941f0f603f29db114a9761ecc29b586b0a02cd3",
+  "tree_digest": "65ee93b7e30bd09460deac444a755f8db59dcb4fd97041264c602b176fae32ae",
   "inventory_files": 152,
   "inventory_checks": 3,
   "first_use": {
@@ -46,16 +46,16 @@
       "first_use_export_stayed_out_of_new_handoff",
       "first_use_reopened_only_test_project_and_zero_runs"
     ],
-    "first_save_ms": 8647,
+    "first_save_ms": 7531,
     "initial_files": 2,
-    "autosave_ms": 2269,
+    "autosave_ms": 2271,
     "reviewed_files": 1,
-    "restore_ms": 2723,
+    "restore_ms": 4114,
     "folder_picks": 1,
     "markdown_picks": 1,
-    "handoff_ms": 476,
-    "welcome_to_export_ms": 12122,
+    "handoff_ms": 583,
+    "welcome_to_export_ms": 12552,
     "reopened_versions": 4
   },
-  "elapsed_ms": 80381
+  "elapsed_ms": 78704
 }

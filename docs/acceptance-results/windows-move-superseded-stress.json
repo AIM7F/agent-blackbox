@@ -1,0 +1,48 @@
+{
+  "schema": "agent-blackbox.acceptance.v1",
+  "started_utc": "2026-12-27T20:15:59+00:00",
+  "mode": "source-process",
+  "no_faults": false,
+  "host": {
+    "os": "Windows",
+    "release": "11",
+    "version": "10.0.26100",
+    "machine": "AMD64",
+    "harness_python": "3.13.15"
+  },
+  "source_sha256": "e89cf1e3767d5e4b70870684721f8d6a311168b89acc9ccb6b1095acdca60ad6",
+  "network_scope": "CPython socket audit guard in the service process only, verified with a loopback probe",
+  "limits": [
+    "Generated projects and transcript fixtures. No real agent runs or account logins.",
+    "Restart means relaunching the service against its existing data, not rebooting Windows.",
+    "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+    "Sentinels cover known examples and do not establish universal secret detection."
+  ],
+  "stderr_lines": 0,
+  "cases": [
+    {
+      "case": "repeated_restore_crashes",
+      "result": "FAIL",
+      "error_type": "AssertionError",
+      "reason": "an interrupted restore left mixed files or untracked staging objects",
+      "location": "client.py:54",
+      "seconds": 5.062
+    },
+    {
+      "case": "shutdown_integrity_and_secret_scan",
+      "result": "NOT_RUN"
+    }
+  ],
+  "frozen_source": true,
+  "stress": {
+    "cycles_requested": 12,
+    "cycles_checked": 5,
+    "before_state_observed": 3,
+    "after_state_observed": 2,
+    "eligible_files": 25,
+    "seed": 43627
+  },
+  "finished_utc": "2026-12-27T20:16:04+00:00",
+  "sources_unchanged_on_disk": true,
+  "result": "FAIL"
+}

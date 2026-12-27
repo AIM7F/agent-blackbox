@@ -4,7 +4,7 @@
     "recovery": {
       "format": "agent-blackbox.renderer-recovery.v1",
       "status": "PASS",
-      "started": "2026-12-27T17:27:35.870Z",
+      "started": "2026-12-27T19:06:28.551Z",
       "fixture": "synthetic IPC",
       "checks": [
         "keyboard-setup-without-agents",
@@ -37,8 +37,8 @@
       ],
       "unexpectedRequests": 0,
       "ui_sha256": {
-        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
-        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "index.html": "ed8a0ddb4306a9fd8fc45f21ff1abc1398526c7046b197b31b54a132900b517e",
+        "assets/index-BMpXGQX7.js": "6c3e200156660f1f5b27f4db8ecc4c91da106017fb689d4c7e5116424a394ac3",
         "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
       },
       "browser": "159.0.8154.113"
@@ -46,7 +46,7 @@
     "beginner": {
       "format": "agent-blackbox.renderer-beginner.v1",
       "status": "PASS",
-      "started": "2026-12-27T17:27:55.794Z",
+      "started": "2026-12-27T19:06:48.140Z",
       "fixture": "synthetic IPC, single-use picker grants",
       "checks": [
         "welcome_picker_cancel_and_modal_change_cancel",
@@ -70,17 +70,17 @@
       "liveProvider": false,
       "source_version": "0.1.4",
       "ui_sha256": {
-        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
-        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "index.html": "ed8a0ddb4306a9fd8fc45f21ff1abc1398526c7046b197b31b54a132900b517e",
+        "assets/index-BMpXGQX7.js": "6c3e200156660f1f5b27f4db8ecc4c91da106017fb689d4c7e5116424a394ac3",
         "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
       },
       "browser": "159.0.8154.113",
       "rejected_replays": [],
-      "finished": "2026-12-27T17:28:03.875Z"
+      "finished": "2026-12-27T19:06:52.285Z"
     },
     "states": {
       "format": "agent-blackbox.renderer-states.v1",
-      "started": "2026-12-27T17:28:04.705Z",
+      "started": "2026-12-27T19:06:53.350Z",
       "fixture": "synthetic IPC",
       "status": "PASS",
       "checks": [
@@ -119,8 +119,8 @@
       "liveProvider": false,
       "startup": "not modified",
       "ui_sha256": {
-        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
-        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "index.html": "ed8a0ddb4306a9fd8fc45f21ff1abc1398526c7046b197b31b54a132900b517e",
+        "assets/index-BMpXGQX7.js": "6c3e200156660f1f5b27f4db8ecc4c91da106017fb689d4c7e5116424a394ac3",
         "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
       },
       "browser": "159.0.8154.113"
@@ -128,7 +128,7 @@
     "pending": {
       "format": "agent-blackbox.renderer-pending.v1",
       "status": "PASS",
-      "started": "2026-12-27T17:28:34.802Z",
+      "started": "2026-12-27T19:07:23.043Z",
       "fixture": "synthetic IPC and virtual clock",
       "checks": [
         "initial_busy_has_one_status_not_empty_or_error",
@@ -143,8 +143,8 @@
       ],
       "unexpectedRequests": 0,
       "ui_sha256": {
-        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
-        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "index.html": "ed8a0ddb4306a9fd8fc45f21ff1abc1398526c7046b197b31b54a132900b517e",
+        "assets/index-BMpXGQX7.js": "6c3e200156660f1f5b27f4db8ecc4c91da106017fb689d4c7e5116424a394ac3",
         "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
       },
       "browser": "159.0.8154.113",
@@ -156,7 +156,7 @@
         5000
       ],
       "peak_reads": 1,
-      "finished": "2026-12-27T17:28:37.226Z"
+      "finished": "2026-12-27T19:07:25.401Z"
     },
     "requirements": {
       "format": "agent-blackbox.renderer-requirements.v1",
@@ -175,8 +175,8 @@
       "unexpectedRequests": 0,
       "unexpectedIpc": 0,
       "ui_sha256": {
-        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
-        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "index.html": "ed8a0ddb4306a9fd8fc45f21ff1abc1398526c7046b197b31b54a132900b517e",
+        "assets/index-BMpXGQX7.js": "6c3e200156660f1f5b27f4db8ecc4c91da106017fb689d4c7e5116424a394ac3",
         "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
       },
       "browser": "159.0.8154.113"
@@ -185,7 +185,7 @@
       "format": "agent-blackbox.renderer-selection.v1",
       "status": "PASS",
       "fixture": "synthetic IPC",
-      "started": "2026-12-27T17:28:42.995Z",
+      "started": "2026-12-27T19:07:31.365Z",
       "checks": [
         "restore-only-original-selection-after-new-deletion",
         "identical-add-delete-and-replace-retained-after-explicit-select-all",
@@ -197,8 +197,8 @@
       ],
       "unexpectedRequests": 0,
       "ui_sha256": {
-        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
-        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "index.html": "ed8a0ddb4306a9fd8fc45f21ff1abc1398526c7046b197b31b54a132900b517e",
+        "assets/index-BMpXGQX7.js": "6c3e200156660f1f5b27f4db8ecc4c91da106017fb689d4c7e5116424a394ac3",
         "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
       },
       "browser": "159.0.8154.113"
@@ -206,7 +206,7 @@
     "notice": {
       "format": "agent-blackbox.renderer-notice.v1",
       "fixture": "synthetic IPC",
-      "started": "2026-12-27T17:28:48.313Z",
+      "started": "2026-12-27T19:07:36.928Z",
       "status": "PASS",
       "checks": [
         "new_project_owns_notice",
@@ -219,14 +219,39 @@
       ],
       "unexpectedRequests": 0,
       "ui_sha256": {
-        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
-        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "index.html": "ed8a0ddb4306a9fd8fc45f21ff1abc1398526c7046b197b31b54a132900b517e",
+        "assets/index-BMpXGQX7.js": "6c3e200156660f1f5b27f4db8ecc4c91da106017fb689d4c7e5116424a394ac3",
         "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
       },
       "browser": "159.0.8154.113",
-      "finished": "2026-12-27T17:28:50.564Z"
+      "finished": "2026-12-27T19:07:39.388Z"
+    },
+    "freshness": {
+      "format": "agent-blackbox.renderer-freshness.v1",
+      "fixture": "synthetic IPC",
+      "started": "2026-12-27T19:07:40.253Z",
+      "status": "PASS",
+      "checks": [
+        "new_project_failed_refresh_never_exposes_previous_controls",
+        "temporary_omission_explicit_switch_and_isolated_drafts",
+        "stale_status_keeps_editor_loses_protected_badges_and_can_retry",
+        "file_and_session_status_separate_recovery_targets_selected_project",
+        "partial_session_labels_without_claiming_a_disconnection",
+        "pause_explains_boundary_no_extra_capture",
+        "confirmed_archive_falls_back_and_clears_only_archived_draft",
+        "offline_first_use_source_and_optional_selection_no_agent",
+        "only_planned_fixture_actions_and_local_assets"
+      ],
+      "unexpectedRequests": 0,
+      "ui_sha256": {
+        "index.html": "ed8a0ddb4306a9fd8fc45f21ff1abc1398526c7046b197b31b54a132900b517e",
+        "assets/index-BMpXGQX7.js": "6c3e200156660f1f5b27f4db8ecc4c91da106017fb689d4c7e5116424a394ac3",
+        "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
+      },
+      "browser": "159.0.8154.113",
+      "finished": "2026-12-27T19:07:43.753Z"
     }
   },
-  "checks": 101,
+  "checks": 110,
   "scope": "Synthetic IPC in offline Chrome. No installed application or provider run is claimed."
 }
