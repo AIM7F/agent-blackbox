@@ -11,7 +11,7 @@ const docs = path.resolve(__dirname, '..', 'docs')
 const summary = path.join(docs, 'verification.html')
 const expected = ['package', 'first-use', 'desktop-120-review', 'guest', 'application-restart', 'multi',
   'inspection', 'merge', 'rapid', 'spaced'].map(name => {
-    const series = ['inspection', 'merge', 'desktop-120-review'].includes(name) ? 'delivery' : 'audit'
+    const series = ['inspection', 'merge'].includes(name) ? 'delivery' : 'audit'
     return 'acceptance-results/windows-' + series + '-' + name + '.json'
   })
 const result = { status: 'FAIL', checks: [], unexpected_requests: 0, errors: 0 }

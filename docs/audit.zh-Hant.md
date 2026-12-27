@@ -31,6 +31,7 @@
 | [另一個沙箱中斷安裝版](acceptance-results/windows-audit-application-restart.json) | 第 3 版後強制結束練習應用，重開報告異常退出，保留原版本，成功保存第 4 版。未強制關機。 |
 | [舊版升級驗證](acceptance-results/windows-audit-upgrade.json) | 兩個經核對的 ZIP 內置服務共用新建練習庫。舊版先儲存兩版。新版拒絕預覽舊版漏遮的敏感樣本，核對授權後只還原菜單。重開可讀恢復前備份。沒有測試個人資料，也不會自動清除舊庫裡的內容。 |
 | [中文便攜程式](acceptance-results/windows-audit-first-use-review.json)和[雙工程](acceptance-results/windows-audit-multi.json) | 自動操作實際應用，三步保存。找回遺失菜單、保留新營業時間，重開後看得到四版。暫停與歸檔時另一工程仍在保存。測試替代了原生選擇器。 |
+| [修正版托盤兩小時](acceptance-results/windows-audit-desktop-120-review.json) | 240 次逐次讀回。95% 延遲不超過 2.072 秒，最慢 2.149 秒。桌面多程序工作集峰值約 442 MiB。[測量範圍](performance.md)另列。 |
 | [原始碼](acceptance-results/windows-audit-source.json)和[內置服務](acceptance-results/windows-audit-packed.json) | 相同後端摘要，各自通過 21 項。測試標記掃描涵蓋 13 個資料庫、4,481 行與 109 個解壓資料塊。 |
 | [連續寫入](acceptance-results/windows-audit-rapid.json)和[間隔寫入](acceptance-results/windows-audit-spaced.json) | 固定時間戳與等長內容，60 次及 5 次都能讀回。每次改寫後有掃描，兩次掃描間的多次儲存仍可能合併。 |
 | [狀態](acceptance-results/windows-audit-ui-states.json)、[確認](acceptance-results/windows-audit-ui-selection.json)、[恢復](acceptance-results/windows-audit-ui-recovery.json)和[通知](acceptance-results/windows-audit-notices.json) | 62 項瀏覽器介面檢查，以合成回應驗證互動。不能代表所有原生選檔、帳號、程式啟動或服務端行為。 |

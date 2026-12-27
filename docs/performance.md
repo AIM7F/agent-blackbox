@@ -1,5 +1,21 @@
 # Windows recording performance
 
+## Post-audit desktop · ad0d2f9
+
+[This separate portable run](acceptance-results/windows-audit-desktop-120.json) left the updated program in the Windows tray for 7,200.017 seconds with one practice edit every 30 seconds. All **240 writes** matched the saved contents. The [receipt checker](acceptance-results/windows-audit-desktop-120-review.json) compared the executable and three 152-file inventories with the [revised package](acceptance-results/windows-audit-package.json). It confirmed two clean exits, reopening, canceling an operation without a write, selective restore with backup, then recovery to a new location after moving the fixture. Native folder selection was automated. No AI tool was requested.
+
+| Observation | Measured value |
+| --- | ---: |
+| Save latency, median / 95th percentile / maximum | 2.050 / 2.072 / 2.149 seconds |
+| Samples / longest gap | 481 / 15.014 seconds |
+| Mean of 480 Electron CPU intervals | 0.1783% |
+| Highest sampled sum of Electron working sets | 452,136 KiB (441.54 MiB) |
+| Growth of the test library / total UserData including the library | 1,173,144 / 7,968,935 bytes |
+
+These memory figures are working sets of multiple processes. They may count shared pages more than once and exclude the service and agents. The peak and total application-data growth were higher than in the earlier desktop run. The two observations cannot establish a cause, sustained growth or a leak.
+
+**中文。** 修正版在系统托盘连续运行两小时，240 次修改逐次回读成功。95% 的确认延迟不超过 2.072 秒，最慢 2.149 秒。桌面进程合计工作集采样峰值为 441.54 MiB，可能重复包含共享内存。此项没有计入记录服务或编程代理。
+
 ## Long service runs on 5,001 generated files
 
 Each row links the original run and its independent consistency check. The rows cover different revisions tested concurrently on a shared machine, with no provider, live user data, forced interruption or system network changes. Each run used a new service process and a separate folder. Only the Python recording process is included. Keep the results separate from the tray measurements.
