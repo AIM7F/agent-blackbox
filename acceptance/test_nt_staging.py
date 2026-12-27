@@ -7,11 +7,12 @@ Windows' extension-derived mode bits only. No fixture is imported or executed.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import sqlite3
 import stat
 import sys
 import tempfile
@@ -160,6 +161,30 @@ def inject(vault, io, subject, original, operation, evidence):
         yield
 
 
+def clean_deletion(store, root, data, committed, *, excluded=()):
+    """Check the committed view before a poll can hide an obsolete omission."""
+    history = store.history()
+    require(history[0] == committed and store.status()["pending_recovery"] is False)
+    require(type(committed["skipped"]) is int and committed["skipped"] == len(excluded))
+    require(committed["skipped_reasons"] == ({"excluded": 1, "opaque": 1} if excluded else {}))
+    # These flat fixture names are already lowercase ASCII. Compare exact
+    # coverage so a staging name cannot silently replace a genuine omission.
+    expected = sorted(sha256(name.encode("ascii")).hexdigest() for name in excluded)
+    uri = (data / "vault.sqlite3").as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA query_only=ON")
+        omitted, = db.execute(
+            "SELECT omitted FROM coverage WHERE start <= (SELECT seq FROM snapshots WHERE id=?) "
+            "ORDER BY start DESC LIMIT 1", (committed["id"],)
+        ).fetchone()
+        require(json.loads(omitted) == expected)
+    require(store.directories(committed["id"]) == [])
+    visible = files(root)
+    require(store.capture() is None)
+    require(store.history() == history and files(root) == visible)
+
+
 def exercise(vault, io, base, row):
     operation, suffix = row["case"], row["extension"]
     root, data = base / "project", base / "library"
@@ -196,7 +221,8 @@ def exercise(vault, io, base, row):
         row["stage"] = "immediate"
         row["immediate"] = check_store(store, root, initial, wanted, seed, operation)
     row["stage"] = "reopen"
-    row["reopen"] = check_store(vault.Vault(root, data), root, initial, wanted, seed, operation)
+    reopened = vault.Vault(root, data)
+    row["reopen"] = check_store(reopened, root, initial, wanted, seed, operation)
     row["stage"] = "verify"
     if operation in NATIVE:
         require(row["accepted"] and type(row["applied_files"]) is int and row["applied_files"] == 1)
@@ -212,6 +238,26 @@ def exercise(vault, io, base, row):
         result = row[key]
         require(result["exact_tree"] and result["unmodified_entries"] and result["temporary_files"] == 0
                 and result["pending"] is False and result["backup_intact"] and result["latest_matches"])
+    if operation == "delete":
+        clean_deletion(reopened, root, data, receipt["snapshot"])
+        if suffix == "txt":
+            # Also exercise restore with an unrelated staging-lookalike and
+            # another excluded file. Neither was created by the transaction.
+            excluded = (PREFIX + "a" * 32, "unrelated.log")
+            for name in excluded:
+                with (root / name).open("xb") as stream:
+                    stream.write(b"# excluded fixture\n")
+            preserved = files(root)
+            target = reopened.capture("with-exclusions", force=True)
+            require(reopened.manifest(target["id"]) == hashes(wanted))
+            with subject.open("xb") as stream:
+                stream.write(ORIGINAL)
+            reopened.capture("reviewed", force=True)
+            result = reopened.restore(target["id"], [subject.name], {subject.name: sha256(ORIGINAL).hexdigest()})
+            require(result["restored"] == 1 and files(root) == preserved)
+            again = vault.Vault(root, data)
+            require(files(root) == preserved and again.manifest(result["snapshot"]["id"]) == hashes(wanted))
+            clean_deletion(again, root, data, result["snapshot"], excluded=excluded)
     row.update(stage="complete", result="PASS")
 
 

@@ -356,7 +356,31 @@ class _Scan:
         self.files[path] = (key, mode)
 
 
-def _candidates(root: Path, rules: IgnoreRules, result: _Scan) -> Iterator[tuple[str, Path, os.stat_result]]:
+def _publishing_deletions(db, rules):
+    """Only the final Windows snapshot can see witnesses from the active write."""
+    row = db.execute("SELECT journal FROM recovery WHERE singleton=1").fetchone()
+    if not row:
+        return {}
+    log = json.loads(row[0])
+    if (log.get("protocol") != 3 or "committed" in log
+            or log.get("ignore") != _Publication.PREFIX + rules.fingerprint):
+        raise ValueError("pending_recovery")
+    parked = {}
+    for op in log["items"]:
+        if op["after"] is not None:
+            continue
+        step = _Publication(db, log["backup"], op)
+        step.load()
+        if (step.record["state"] != "published" or not step.record.get("parked")
+                or not re.fullmatch("[0-9a-f]{32}", op["nonce"])):
+            raise ValueError("pending_recovery")
+        parent = rules.check(op["path"]).rpartition("/")
+        parked[parent[0] + parent[1] + TEMP_PREFIX + op["nonce"]] = step
+    return parked
+
+
+def _candidates(root: Path, rules: IgnoreRules, result: _Scan,
+                parked: dict) -> Iterator[tuple[str, Path, os.stat_result]]:
     """Reject excluded paths and unsafe file types before scheduling any reads."""
     directory_stack = [(root, "")]
     device = directory_identity(root)[0]
@@ -368,10 +392,17 @@ def _candidates(root: Path, rules: IgnoreRules, result: _Scan) -> Iterator[tuple
             raise ValueError("The project contains a nested filesystem.")
         with os.scandir(folder) as iterator:
             for item in iterator:
+                relative = prefix + item.name
+                # A deletion holds the original until the batch commits. It
+                # belongs to neither the final tree nor its exclusion counts.
+                # Leave every unrelated lookalike under the usual policy.
+                removal = parked.pop(relative, None)
+                if removal is not None:
+                    removal.verify_parked(folder / item.name)
+                    continue
                 count += 1
                 if count > MAX_ENTRIES:
                     raise ValueError("Project exceeds the entry limit. Exclude generated directories.")
-                relative = prefix + item.name
                 try:
                     rules.check_entry(relative)
                     name_key = path_key(relative)
@@ -398,6 +429,8 @@ def _candidates(root: Path, rules: IgnoreRules, result: _Scan) -> Iterator[tuple
                     yield relative, path, info
                 except Excluded as exc:
                     result.skip(relative, exc.reason)
+    if parked:
+        raise ValueError("pending_recovery")
 
 
 def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
@@ -446,8 +479,9 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
 
     # Cold Windows opens can block for milliseconds. Keep a small amount of I/O
     # in flight while one owner validates content and writes the transaction.
+    parked = _publishing_deletions(db, rules) if os.name == "nt" and budget is not None and force else {}
     with ThreadPoolExecutor(max_workers=6, thread_name_prefix="source-read") as pool:
-        for relative, path, info in _candidates(root, rules, result):
+        for relative, path, info in _candidates(root, rules, result, parked):
             cache_key = digest(_CACHE_POLICY + relative.encode())
             prior = cache.pop(cache_key, None)
             # NTFS creation time can survive an in-place edit. Stagger byte
@@ -632,6 +666,14 @@ class _Publication:
             self._save("published")
             return
         raise ValueError("pending_recovery")
+
+    def verify_parked(self, sibling):
+        if (list(directory_identity(sibling.parent)) != self.record["parent"]
+                or windows_proof(sibling.lstat()) != self.record["parked"]):
+            raise ValueError("pending_recovery")
+        raw, info = read_regular(sibling)
+        if windows_proof(info) != self.record["parked"] or digest(raw) != self.op["before"]:
+            raise ValueError("pending_recovery")
 
     def retire(self, files: ProjectFiles, rules: IgnoreRules):
         """Post-commit cleanup may touch a verified sibling, never the final target."""
@@ -1171,7 +1213,13 @@ class Vault:
             rules = IgnoreRules(self.root)
             prefix = "" if legacy else _Publication.PREFIX
             items = journal["items"]
-            if (journal["ignore"] != prefix + rules.fingerprint
+            # Undo is still bound to the original policy. A committed batch
+            # may only retire the exact originals, each rechecked under the
+            # current rules. An unrelated policy edit must not wedge cleanup.
+            committed = os.name == "nt" and journal.get("protocol") == 3 and "committed" in journal
+            if (not isinstance(journal["ignore"], str) or not journal["ignore"].startswith(prefix)
+                    or not _HASH.fullmatch(journal["ignore"][len(prefix):])
+                    or (not committed and journal["ignore"] != prefix + rules.fingerprint)
                     or not isinstance(items, list) or not 0 < len(items) <= MAX_ENTRIES
                     or (not legacy and journal["protocol"] not in ((2, 3) if os.name == "nt" else (2,)))
                     or receipts != (0 if legacy else len(items))):
@@ -1215,6 +1263,8 @@ class Vault:
                             or not step.record["parked"] or step.op["after"] is not None
                             or step.op["before"] is None or step.op["path"] in versions):
                         return False
+                for step in steps:
+                    rules.check(step.op["path"])
                 for step in steps:
                     step.retire(self._files, rules)
                 with db:
