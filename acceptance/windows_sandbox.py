@@ -7,13 +7,16 @@ on the host. The disposable guest receives build files and test code only.
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from hashlib import file_digest, sha256
 import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import stat
 import subprocess
 import time
 import uuid
@@ -137,27 +140,251 @@ def unit_helper():
 
 
 DRILLS = ("queue", "acl")
+SYSTEM_RESERVE = 4 * 1024**3
+INPUT_RESERVE = 64 * 1024**2
+PACKAGES = ("setup.exe", "portable.zip")
+RETAINED = "Storage warning: package cleanup not confirmed. Preserve this run for local review."
 
 
-def stage(work, nonce, include_units=False, include_git=False, restart=False, drill=None):
-    if not work.is_absolute() or work.drive.startswith("\\") or ".." in work.parts:
-        raise ValueError("Use a new local folder.")
-    for parent in work.parents:
-        if parent.is_symlink() or parent.is_junction():
-            raise ValueError("Use a local path without reparse points.")
-    work.mkdir(parents=True, exist_ok=False, mode=0o700)
-    incoming = work / "input"
-    outgoing = work / "output"
-    for folder in (incoming, outgoing):
-        folder.mkdir(mode=0o700)
+def _packages():
     version = json.loads((HERE.parent / "package.json").read_text(encoding="utf-8"))["version"]
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[\w.-]+)?", version):
+        raise SandboxFailure("invalid_package_version")
     prefix = f"Agent-Blackbox-{version}-x64-"
-    names = {
-        "setup.exe": RELEASE / (prefix + "Setup.exe"),
-        "portable.zip": RELEASE / (prefix + "Portable.zip"),
-        **{name: HERE / name for name in ("guest.ps1", "guest_ui.ps1", "guest_offline.py", "guest_records.py",
-                                         "guest_payload.py")},
-    }
+    return {"setup.exe": RELEASE / (prefix + "Setup.exe"), "portable.zip": RELEASE / (prefix + "Portable.zip")}
+
+
+def _identity(info, *, folder=False):
+    # Reject reparse points, offline/recall-on-access files and aliases.
+    if (not info.st_ino or getattr(info, "st_file_attributes", 0) & (0x400 | 0x1000 | 0x40000 | 0x400000)
+            or not (stat.S_ISDIR(info.st_mode) if folder else stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
+        raise SandboxFailure("unsafe_staging_entry")
+    return info.st_dev, info.st_ino, getattr(info, "st_birthtime_ns", None)
+
+
+def _chain(folder, *, allow_missing=False):
+    if not folder.is_absolute() or folder.drive.startswith("\\") or ".." in folder.parts:
+        raise SandboxFailure("local_storage_required")
+    if os.name == "nt":
+        import ctypes
+        kind = ctypes.WinDLL("kernel32.dll", winmode=0x800).GetDriveTypeW
+        kind.argtypes, kind.restype = [ctypes.c_wchar_p], ctypes.c_uint
+        if kind(folder.anchor) not in (2, 3, 6) or os.path.isreserved(folder):
+            raise SandboxFailure("local_storage_required")
+    chain = {}
+    for part in (*reversed(folder.parents), folder):
+        try:
+            chain[part] = _identity(part.lstat(), folder=True)
+        except FileNotFoundError:
+            if allow_missing and chain:
+                break
+            raise
+    return chain
+
+
+def _stamp(info):
+    return _identity(info), info.st_size, info.st_mtime_ns
+
+
+def _reserve(work_free, system_free, package_bytes, same_volume):
+    budget = INPUT_RESERVE + package_bytes
+    if (type(work_free) is not int or type(system_free) is not int or system_free < SYSTEM_RESERVE
+            or work_free < budget or (same_volume and min(work_free, system_free) < SYSTEM_RESERVE + budget)):
+        raise SandboxFailure("insufficient_staging_space")
+
+
+def _space_check(work, sources):
+    """Do not create the work directory until both volumes have sufficient free bytes."""
+    if not work.name or work.name == ".." or (os.name == "nt" and os.path.isreserved(work)):
+        raise SandboxFailure("local_storage_required")
+    ancestors = _chain(work.parent, allow_missing=True)
+    parent = next(reversed(ancestors))
+    system = Path(os.environ["SystemRoot"]) if os.name == "nt" else Path(work.anchor)
+    system_id = _chain(system)[system][0]
+    _chain(RELEASE)
+    stamps = {name: _stamp(sources[name].lstat()) for name in PACKAGES}
+    if any(size <= 0 for _, size, _ in stamps.values()):
+        raise SandboxFailure("empty_package")
+    _reserve(shutil.disk_usage(parent).free, shutil.disk_usage(system).free,
+             sum(size for _, size, _ in stamps.values()), ancestors[parent][0] == system_id)
+    return stamps
+
+
+@contextmanager
+def _locked(path, *, folder=False, removable=False):
+    """Hold the Windows object through validation. Never remove an object by a later path lookup."""
+    if os.name != "nt":
+        raise SandboxFailure("unsupported_cleanup")
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    kernel = ctypes.WinDLL("kernel32.dll", use_last_error=True, winmode=0x800)
+    create = kernel.CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    # OPEN_EXISTING, OPEN_REPARSE_POINT. No share-delete. Files deny writers as well.
+    access = 0x80 if folder else 0x80000000 | (0x10000 if removable else 0)
+    handle = create(str(path), access, 3 if folder else 1, None, 3, 0x02200000 if folder else 0x00200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if folder:
+            yield None
+            return
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        handle = None  # The file descriptor now owns it.
+        with os.fdopen(fd, "rb") as stream:
+            yield stream
+    finally:
+        if handle is not None:
+            kernel.CloseHandle(handle)
+
+
+def _disposition(stream, remove):
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    flag = wintypes.BOOL(remove)
+    set_info = ctypes.WinDLL("kernel32.dll", use_last_error=True, winmode=0x800).SetFileInformationByHandle
+    set_info.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    set_info.restype = wintypes.BOOL
+    if not set_info(msvcrt.get_osfhandle(stream.fileno()), 4, ctypes.byref(flag), ctypes.sizeof(flag)):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+class _Copies:
+    """Deletion authority lives in memory for one staging call only, never in a guest receipt."""
+    def __init__(self, work):
+        self.work = work
+        self.incoming = work / "input"
+        self.files = {}
+
+    def prepare(self):
+        if self.files or hasattr(self, "input_dirs"):
+            raise SandboxFailure("staging_already_started")
+        sources = _packages()
+        stamps = _space_check(self.work, sources)
+        self.original_dirs = _chain(RELEASE)
+        self.work.mkdir(parents=True, exist_ok=False, mode=0o700)
+        self.parents = _chain(self.work)
+        self.incoming.mkdir(mode=0o700)
+        self.input_dirs = _chain(self.incoming)
+        (self.work / "output").mkdir(mode=0o700)
+        for name in PACKAGES:
+            original, target = sources[name], self.incoming / name
+            with original.open("rb") as src, target.open("xb") as dst:
+                if _stamp(os.fstat(src.fileno())) != stamps[name]:
+                    raise SandboxFailure("changed_package")
+                remaining = stamps[name][1]
+                hasher = sha256()
+                while remaining:
+                    block = src.read(min(remaining, 1024**2))
+                    if not block:
+                        raise SandboxFailure("truncated_package")
+                    hasher.update(block)
+                    dst.write(block)
+                    remaining -= len(block)
+                created = _identity(os.fstat(dst.fileno()))
+            staged = _stamp(target.lstat())
+            if (staged[0] != created or staged[1] != stamps[name][1] or _stamp(original.lstat()) != stamps[name]
+                    or digest(target) != hasher.hexdigest() or digest(original) != hasher.hexdigest()):
+                raise SandboxFailure("changed_staged_package")
+            self.files[name] = (original, stamps[name], staged, hasher.hexdigest())
+        return {name: self.files[name][3] for name in PACKAGES}
+
+    def _release(self, receipt, receipt_stamp, payload):
+        with ExitStack() as stack:
+            for folder, expected in ((self.work, self.parents), (self.incoming, self.input_dirs),
+                                     (RELEASE, self.original_dirs)):
+                if _chain(folder) != expected:
+                    raise SandboxFailure("changed_staging_directory")
+                stack.enter_context(_locked(folder, folder=True))
+
+            held = []
+
+            def checked(path, stamp, expected, removable=False):
+                if _stamp(path.lstat()) != stamp:
+                    raise SandboxFailure("changed_staging_file")
+                stream = stack.enter_context(_locked(path, removable=removable))
+                if (_stamp(os.fstat(stream.fileno())) != stamp or file_digest(stream, "sha256").hexdigest() != expected
+                        or _stamp(os.fstat(stream.fileno())) != stamp or _stamp(path.lstat()) != stamp):
+                    raise SandboxFailure("changed_staging_file")
+                held.append((path, stream, stamp))
+                return stream
+
+            checked(receipt, receipt_stamp, sha256(payload).hexdigest())
+            targets = []
+            for name in PACKAGES:
+                original, before, staged, expected = self.files[name]
+                checked(original, before, expected)
+                targets.append(checked(self.incoming / name, staged, expected, removable=True))
+            if _chain(self.incoming) != self.input_dirs or _chain(RELEASE) != self.original_dirs:
+                raise SandboxFailure("changed_staging_directory")
+            if any(_stamp(os.fstat(stream.fileno())) != stamp or _stamp(path.lstat()) != stamp
+                   for path, stream, stamp in held):
+                raise SandboxFailure("changed_staging_file")
+            # Mark only the two pinned copies. If marking the second fails,
+            # cancel the first request while both handles are still open.
+            _disposition(targets[0], True)
+            try:
+                _disposition(targets[1], True)
+            except BaseException:
+                _disposition(targets[0], False)
+                raise
+
+    def finish(self, proof, *, keep, complete):
+        receipt = self.work / "report.json"
+        text = json.dumps(proof, indent=2)
+        if not self.files:
+            # A custom in-memory receipt sink does not imply authority over any actual directory.
+            if isinstance(receipt, Path):
+                raise SandboxFailure("unowned_staging_directory")
+            receipt.write_text(text, encoding="utf-8")
+            return
+        try:
+            if _chain(self.work) != self.parents:
+                raise SandboxFailure("changed_receipt_directory")
+            payload = text.replace("\n", os.linesep).encode("utf-8")
+            with ExitStack() as stack:
+                if os.name == "nt":
+                    stack.enter_context(_locked(self.work, folder=True))
+                if _chain(self.work) != self.parents:
+                    raise SandboxFailure("changed_receipt_directory")
+                with receipt.open("xb") as stream:
+                    stream.write(payload)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                    created = _identity(os.fstat(stream.fileno()))
+            stamp = _stamp(receipt.lstat())
+            if stamp[0] != created or stamp[1] != len(payload):
+                raise SandboxFailure("changed_receipt_file")
+        except Exception:
+            print(RETAINED, flush=True)
+            raise
+        if keep:
+            print("Package copies retained by request.", flush=True)
+            return
+        try:
+            if (complete is not True or proof.get("stopped") is not True or proof.get("result") != "PASS"
+                    or "error" in proof or "cli_failure" in proof
+                    or any(proof["artifacts"][n] != self.files[n][3] for n in PACKAGES)):
+                raise SandboxFailure("unconfirmed_run")
+            self._release(receipt, stamp, payload)
+        except Exception:
+            # Storage diagnostics must never alter the original acceptance verdict.
+            print(RETAINED, flush=True)
+
+
+def stage(work, nonce, include_units=False, include_git=False, restart=False, drill=None, *, copies=None):
+    copies = copies if copies is not None else _Copies(work)
+    evidence = copies.prepare()
+    incoming, outgoing = work / "input", work / "output"
+    names = {name: HERE / name for name in ("guest.ps1", "guest_ui.ps1", "guest_offline.py", "guest_records.py",
+                                           "guest_payload.py")}
     if restart:
         names["guest_relaunch.py"] = HERE / "guest_relaunch.py"
     if drill is not None:
@@ -165,11 +392,11 @@ def stage(work, nonce, include_units=False, include_git=False, restart=False, dr
             raise ValueError("Unknown guest exercise.")
         helper = f"guest_{drill}.py"
         names[helper] = HERE / helper
-    evidence = {}
     for name, source in names.items():
         expected = digest(source)
         path = incoming / name
-        shutil.copyfile(source, path)
+        with source.open("rb") as src, path.open("xb") as dst:
+            shutil.copyfileobj(src, dst)
         if digest(path) != expected:
             raise ValueError("Staged input mismatch")
         evidence[name] = expected
@@ -177,8 +404,10 @@ def stage(work, nonce, include_units=False, include_git=False, restart=False, dr
     evidence["runtime"] = digest(RELEASE / "win-unpacked/resources/runtime/python.exe")
     if include_units:
         evidence.update(unit_helper().stage_inputs(incoming, include_git=include_git))
-    (incoming / "build.json").write_text(json.dumps(evidence), encoding="ascii")
-    (incoming / "nonce.txt").write_text(nonce, encoding="ascii")
+    with (incoming / "build.json").open("x", encoding="ascii") as out:
+        out.write(json.dumps(evidence))
+    with (incoming / "nonce.txt").open("x", encoding="ascii") as out:
+        out.write(nonce)
     return incoming, outgoing, evidence
 
 
@@ -324,7 +553,7 @@ def drill_complete(proof, name):
 
 
 def exercise(work, seconds, session_zero=False, include_units=False, active_desktop=False,
-             include_git=False, restart=False, memory_mb=2304, drill=None):
+             include_git=False, restart=False, memory_mb=2304, drill=None, keep_packages=False):
     if type(memory_mb) is not int or memory_mb not in (2304, 4096):
         raise ValueError("Select a supported memory size for this disposable guest.")
     if restart and (not session_zero or include_units):
@@ -337,7 +566,13 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
         raise ValueError("Run one supplemental drill in a fresh Session 0 guest.")
     nonce = uuid.uuid4().hex
     guest_id = str(uuid.uuid4())
-    incoming, outgoing, hashes = stage(work, nonce, include_units, include_git, restart, drill)
+    copies = _Copies(work)
+    try:
+        incoming, outgoing, hashes = stage(work, nonce, include_units, include_git, restart, drill, copies=copies)
+    except Exception:
+        if hasattr(copies, "input_dirs"):
+            print(RETAINED, flush=True)
+        raise
     config = configuration(incoming, outgoing, nonce, memory=memory_mb)
     if session_zero or active_desktop:
         xml = ET.fromstring(config)
@@ -351,11 +586,12 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
     proof["units_requested"] = include_units
     proof["core_result"] = "INCOMPLETE"
     proof["unit_summary"] = unit_summary(None, hashes.get("unit.zip"))
-    if is_running(guest_id):
-        raise SandboxFailure("unexpected_existing_guest")
     created = False
+    complete = False
     desktop = worker = None
     try:
+        if is_running(guest_id):
+            raise SandboxFailure("unexpected_existing_guest")
         print(now(), "Starting a new offline Windows Sandbox", flush=True)
         created = True
         raw = command("start", "--id", guest_id, "--config", config, timeout=150)
@@ -425,6 +661,7 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
             time.sleep(1)
         if proof["result"] == "INCOMPLETE":
             raise SandboxFailure("guest_timeout")
+        complete = proof["result"] == "PASS"
     except Exception as exc:
         proof["error"] = str(exc) if isinstance(exc, SandboxFailure) else cli_status(error=exc)["status"]
         if isinstance(exc, CommandExit):
@@ -438,6 +675,8 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
                     proof[label] = cli_status(process.poll())
                 except Exception as exc:
                     proof[label] = cli_status(error=exc)
+                if proof[label]["status"] not in ("zero", "running"):
+                    complete = False
         if proof["result"] == "INCOMPLETE":
             try:
                 collect_subreports(proof, outgoing, nonce)
@@ -453,12 +692,13 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
                     if proof["stopped"]:
                         break
                 except Exception:
+                    complete = False
                     proof["stopped"] = False
         proof["finished"] = now()
         if not proof["stopped"]:
             proof["result"] = "INCOMPLETE"
             print("Disposal of this test sandbox could not be verified.", flush=True)
-        (work / "report.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
+        copies.finish(proof, keep=keep_packages, complete=complete)
     print("Offline core:", proof["core_result"], "Unit suite:", json.dumps(proof["unit_summary"]), flush=True)
     print("Guest acceptance:", proof["result"], "Disposed:", proof["stopped"], flush=True)
     return 0 if proof["result"] == "PASS" else 1
@@ -468,6 +708,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline-sandbox", required=True, action="store_true")
     parser.add_argument("--work", type=Path, required=True, help="A new private path on a local volume")
+    parser.add_argument("--keep-packages", action="store_true",
+                        help="Keep both staged package copies after verification. Evidence is always retained.")
     parser.add_argument("--timeout", type=int, default=480)
     parser.add_argument("--memory-mb", type=int, choices=(2304, 4096), default=2304,
                         help="RAM requested for this guest only. All checks and deadlines stay unchanged.")
@@ -492,7 +734,12 @@ if __name__ == "__main__":
         parser.error("--unit-git requires --session-zero and --unit")
     if os.name != "nt" or not WSB.is_file():
         parser.error("Requires an existing Windows Sandbox installation and wsb CLI.")
-    if shutil.disk_usage(os.environ["SystemRoot"]).free < 4 * 1024**3:
-        parser.error("Insufficient host system drive headroom for a Windows Sandbox.")
-    raise SystemExit(exercise(args.work, args.timeout, args.session_zero, args.unit, args.existing_login,
-                              args.unit_git, args.application_restart, args.memory_mb, args.drill))
+    try:
+        raise SystemExit(exercise(args.work, args.timeout, args.session_zero, args.unit, args.existing_login,
+                                  args.unit_git, args.application_restart, args.memory_mb, args.drill,
+                                  keep_packages=args.keep_packages))
+    except SandboxFailure as exc:
+        if str(exc) == "insufficient_staging_space":
+            parser.error("Insufficient space. Reserve 4 GiB for Windows Sandbox plus both packages and 64 MiB "
+                         "on the work volume. The reserves add up on one volume.")
+        parser.error("Cannot safely stage the guest inputs or retain the receipt. Check local files and storage.")
