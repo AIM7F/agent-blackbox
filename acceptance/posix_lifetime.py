@@ -3,6 +3,10 @@
 Only new temporary fixtures run. No agent, shell, account, PID lookup, external
 program, network, system configuration or existing project is involved. The one
 forced stop targets a still-owned synthetic controller via its Popen object.
+
+--emulated allows slower fixture creation on a single software-emulated CPU.
+Production process code and the final heartbeat checks are unchanged. A scaled
+run is reported separately and must not be counted as a native timing pass.
 """
 from __future__ import annotations
 
@@ -14,6 +18,10 @@ import subprocess
 import sys
 import tempfile
 import time
+
+
+SCALE = 8 if sys.argv[1:] == ["--emulated"] else 1
+DIAG = {}
 
 
 # Keep fixture roles private to the freshly created directory. Neither this
@@ -48,7 +56,7 @@ if role in ("leader", "child"):
     subprocess.Popen([sys.executable, "-I", "-S", "-B", __file__, mode, next_role],
                      stdin=subprocess.DEVNULL, close_fds=True)
 
-deadline = time.monotonic() + 18
+deadline = time.monotonic() + 18 * SCALE
 with open(role, "xb", buffering=0) as beat:
     while not Path("stop").exists() and time.monotonic() < deadline:
         beat.write(b".")
@@ -95,7 +103,7 @@ def audit(name, args):
 sys.addaudithook(audit)
 if mode == "cancelled":
     def cancel():
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 10 * SCALE
         while not Path("finish").exists() and time.monotonic() < deadline:
             time.sleep(0.01)
         event.set()
@@ -105,7 +113,7 @@ if mode == "pre_cancelled":
 try:
     result = execute([sys.executable, "-I", "-S", "-B", str(Path("worker.py").absolute()), mode, "leader"],
                      Path.cwd(), env, "synthetic prompt" * 6000, event, started.append,
-                     timeout=2.5 if mode == "timeout" else 12)
+                     timeout=(2.5 if mode == "timeout" else 12) * SCALE)
 finally:
     os.close(fd)
 
@@ -136,22 +144,27 @@ def _beats(paths):
 
 def _check(folder: Path, mode: str) -> None:
     folder.mkdir(mode=0o700)
-    (folder / "controller.py").write_text(_CONTROLLER, encoding="utf-8")
-    (folder / "worker.py").write_text(_WORKER, encoding="utf-8")
+    settings = f"SCALE = {SCALE}\n"
+    (folder / "controller.py").write_text(settings + _CONTROLLER, encoding="utf-8")
+    (folder / "worker.py").write_text(settings + _WORKER, encoding="utf-8")
     # Running the guard with the task's working directory on sys.path would
     # load this shadow module and fail the acceptance run.
     (folder / "json.py").write_text("raise RuntimeError('unexpected project import')\n", encoding="utf-8")
     tasks = [folder / name for name in ("leader", "child", "grandchild")]
     witness = folder / "independent"
+    DIAG.clear()
+    DIAG["phase"] = "start"
     with _start(folder, "worker.py", mode, "independent") as peer:
         try:
             with _start(folder, "controller.py", mode) as controller:
                 try:
                     if mode == "pre_cancelled":
-                        if controller.wait(timeout=5) != 0 or any(_beats(tasks)):
+                        DIAG["phase"] = "pre_cancelled_wait"
+                        if controller.wait(timeout=5 * SCALE) != 0 or any(_beats(tasks)):
                             raise RuntimeError
                         return
-                    deadline = time.monotonic() + 8
+                    DIAG["phase"] = "wait_for_heartbeats"
+                    deadline = time.monotonic() + 8 * SCALE
                     while min(_beats([*tasks, witness])) < 4:
                         if (controller.poll() is not None or peer.poll() is not None
                                 or time.monotonic() >= deadline):
@@ -163,10 +176,13 @@ def _check(folder: Path, mode: str) -> None:
                     else:
                         (folder / "finish").touch(exist_ok=False)
                         expected = 0
-                    if controller.wait(timeout=7) != expected:
+                    DIAG["phase"] = "controller_exit"
+                    wait = 2.5 * (SCALE - 1) if mode == "timeout" else 0
+                    if controller.wait(timeout=7 + wait) != expected:
                         raise RuntimeError
                     # Allow EOF detection, then require every task heartbeat to
                     # stay stopped while the independent peer keeps advancing.
+                    DIAG["phase"] = "isolated_stop"
                     time.sleep(0.35)
                     initial = _beats(tasks)
                     pulse = witness.stat().st_size
@@ -175,30 +191,39 @@ def _check(folder: Path, mode: str) -> None:
                             or witness.stat().st_size <= pulse):
                         raise RuntimeError
                 finally:
+                    DIAG.update(controller=controller.poll(), peer=peer.poll(),
+                                signals=[bool(size) for size in _beats(tasks)])
                     (folder / "stop").touch()
         finally:
             (folder / "stop").touch()
-            peer.wait(timeout=3)
+            peer.wait(timeout=3 * SCALE)
 
 
 def main() -> int:
     checks = {}
+    seconds = {}
     stage = "environment"
     passed = False
     try:
-        if (sys.platform not in ("linux", "darwin") or len(sys.argv) != 1
+        if (sys.platform not in ("linux", "darwin") or sys.argv[1:] not in ([], ["--emulated"])
                 or not sys.flags.isolated or not sys.flags.no_site or not sys.dont_write_bytecode):
             raise RuntimeError
         with tempfile.TemporaryDirectory(prefix="blackbox-lifetime-") as raw:
             root = Path(raw).resolve(strict=True)
             for stage in ("pre_cancelled", "normal", "signalled", "cancelled", "timeout", "controller_killed"):
-                _check(root / stage, stage)
+                began = time.monotonic()
+                try:
+                    _check(root / stage, stage)
+                finally:
+                    seconds[stage] = round(time.monotonic() - began, 3)
                 checks[stage] = True
         stage, passed = "complete", True
-    except Exception:
+    except Exception as exc:
+        DIAG["failure"] = type(exc).__name__
         checks[stage] = False
     print(json.dumps({"schema": "agent-blackbox.posix-lifetime.v1", "platform": sys.platform,
-                      "stage": stage, "result": "PASS" if passed else "FAIL", "checks": checks}))
+                      "fixture_scale": SCALE, "elapsed_seconds": seconds,
+                      "diagnostic": {} if passed else DIAG, "stage": stage, "result": "PASS" if passed else "FAIL", "checks": checks}))
     return 0 if passed else 1
 
 
