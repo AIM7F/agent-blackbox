@@ -1,6 +1,19 @@
 # Windows recording performance
 
-## Delivery build · Windows x64
+## Long service runs on 5,001 generated files
+
+Each row links the original run and its independent consistency check. The rows cover different revisions tested concurrently on a shared machine, with no provider, live user data, forced interruption or system network changes. Each run used a new service process and a separate folder. Only the Python recording process is included. Keep the results separate from the tray measurements.
+
+| Service build | Python SHA-256 prefix | Reviewed duration | Writes confirmed by reading stored bytes | Samples | Slowest observation | Mean CPU, one core | Peak working set | Library growth in bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [09ced0c](acceptance-results/windows-verified-workday.json) | e292a55e6e | [8 h](acceptance-results/windows-verified-workday-review.json) | 1,774 | 12,382 | 12.167 s | 5.150% | 39.52 MiB | 5,519,704 |
+| [Early candidate 02](acceptance-results/windows-workday.json) | unrecorded | [8 h](acceptance-results/windows-workday-review.json) | 1,772 | 12,393 | 5.042 s | 5.156% | 38.97 MiB | 5,519,704 |
+
+The [09ced0c service](acceptance-results/windows-current-packaged.json) had 95th-percentile observation times of 2.563, 2.515 and 2.516 seconds in three successive phases. Its slowest write took 12.167 seconds to confirm. These records cannot identify the cause of this outlier. The early candidate did not record a backend source digest.
+
+The service tests write one file periodically and wait to see its new contents in history. Shorter edits between scans may coalesce. The reported high-water mark includes startup. Library growth is the final sampled size minus the initial size measured after first protection. The backend digest covers only the Python source tree. It cannot prove which installer or desktop binary produced the observation.
+
+## Earlier Windows desktop · 57c8240
 
 The [two-hour packaged desktop exercise](acceptance-results/windows-delivery-desktop-120.json) ran in the tray from 2026-12-26 23:58 UTC. All **240 of 240 edits** were present in their corresponding saved versions. In [independent receipt checks](acceptance-results/windows-delivery-desktop-120-review.json), all three 152-file inventories matched the [reviewed portable build](acceptance-results/windows-delivery-package.json). The application quit cleanly twice. After the first exit, the driver reopened the same history, canceled a proposed write, restored just the intended file, checked the safety backup, moved only the fixture and recovered the original version to a fresh destination.
 
@@ -48,7 +61,7 @@ The desktop quit cleanly twice. On reopening it found the last saved edit, resto
 | CPU | Intel Core i5-13400F, 10 cores and 16 logical processors |
 | Memory | 31.81 GiB reported physical memory |
 | Storage | Local fixed NTFS volume |
-| Runtime | CPython 3.13.15, service in its own process, process-local network probe enabled |
+| Runtime | CPython 3.13.15, service in its own process. Network controls depend on the test. The timed packaged runs inject no network restrictions. |
 | Load | Shared development machine with other test and build work. No exclusive CPU reservation, cache flush or antivirus exclusion. |
 
 The [independent runner](acceptance.md) creates a temporary source tree on the local volume. It writes 50 modules per directory and one changing file. All modules have different first lines and 100 identical short comment lines. The 5,001-file initial tree contains 5,063,900 bytes. The smaller 1,001-file tree contains 1,011,900 bytes. Neither fixture has a Git repository or linked transcript. The repeated text compresses well and understates storage requirements for less repetitive projects.
@@ -102,4 +115,4 @@ python acceptance/run.py --no-faults --soak-seconds 5400 --files 1000 --report a
 python acceptance/run.py --no-faults --soak-seconds 5400 --active-throughout --files 5000 --report acceptance/results/active.json
 ```
 
-The current checkout reproduces the workloads with its current service and harness. Each report identifies the source revision by digest. A full-day session, a multi-gigabyte repository and a machine reboot remain separate tests.
+The current checkout reproduces the workloads with its current service and harness. Some early receipts lack a service digest. A full 24-hour session, a multi-gigabyte repository and a Windows restart remain unverified.

@@ -1,0 +1,29 @@
+{
+  "schema": "agent-blackbox.soak-review.v1",
+  "result": "PASS",
+  "receipt_sha256": {
+    "service": "7a6c2c3869ef10cef05d10d2fa818b9cd24b8e058b48224db79d3ffae3ced04f"
+  },
+  "scope": "Reported measurements only. No authentication, provider run or network isolation verified.",
+  "service": {
+    "mode": "packaged-interpreter",
+    "requested_seconds": 28800,
+    "observed_seconds": 28800.002,
+    "source_digest_recorded": false,
+    "sources_unchanged_on_disk": null,
+    "active_throughout": true,
+    "initial_files": 5001,
+    "samples": 12393,
+    "saves": 1772,
+    "slowest_save_seconds": 5.042,
+    "cpu_seconds": 1484.9843,
+    "percent_one_core": 5.156,
+    "peak_sampled_rss_bytes": 40714240,
+    "peak_sampled_data_bytes": 9276896,
+    "final_data_bytes": 9276896,
+    "limitations": [
+      "No independent service artifact binding. Resource measurements cover the service process only.",
+      "No service source digest recorded."
+    ]
+  }
+}
