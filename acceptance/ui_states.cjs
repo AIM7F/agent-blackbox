@@ -233,6 +233,9 @@ async function run() {
     }
     async function confirm(action, task) {
       const count = calls('control').length
+      const selected = task && model.runs[0].tasks.find(row => row.id === task)
+      const expected = selected && { attempt:selected.attempt, status:selected.status,
+        agent:selected.agent, label:selected.label }
       await click('confirm-action')
       await expect(modal).toHaveCount(0)
       const all = calls('control')
@@ -240,6 +243,7 @@ async function run() {
       const sent = all.at(-1)
       assert.equal(sent.action, action)
       assert.equal(sent.task, task)
+      assert.deepEqual(sent.expected_task, expected)
       return sent
     }
     async function historyLocation(withWarning, portable = true) {
@@ -661,6 +665,21 @@ async function run() {
       await expect(modal.getByRole('combobox')).toHaveValue(JSON.stringify(['codex', null]))
       const sent = await confirm('reassign', 'tests')
       assert.deepEqual(sent.agent, profile('codex'))
+    })
+    await group('old-confirmation-cannot-change-a-new-owner-attempt-or-status', async () => {
+      for (const next of [{status:'done'}, {attempt:2}, {agent:'gemini'}, {label:'Changed'}]) {
+        const active = sampleRun('running', ['codex','gemini'])
+        await open(fixture(['codex','gemini']), active)
+        const impl = page.locator('.task-item').first()
+        await impl.locator('summary').click()
+        await button('Take over', impl).click()
+        await expect(id('confirm-action')).toBeVisible()
+        Object.assign(active.tasks[0], next)
+        await expect(modal.getByRole('alert')).toContainText('The task status or owner changed', {timeout:8500})
+        await expect(id('confirm-action')).toHaveCount(0)
+        await cancel()
+        assert.equal(calls('control').length, 0)
+      }
     })
     await group('reassignment-recipient-disappears-without-account-fallback', async () => {
       const interrupted = sampleRun('blocked', ['codex', 'gemini', 'antigravity'])

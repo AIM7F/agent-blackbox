@@ -28,6 +28,8 @@ from .vault_paths import Excluded, IgnoreRules, check_regular, path_key, validat
 _PENDING = {"verdict": "pending", "reviewed_files": [], "tests": "unverified", "reason": ""}
 _STALE_REVIEW = "The saved approval needs a fresh independent review before integration."
 _ACTIVE = ("running", "collecting")
+_NO_TASK_PRECONDITION = object()
+_TASK_VERSION = ("attempt", "status", "agent", "label")
 _LEGACY_HANDOFF_GOALS = {
     "根据已确认的交接材料继续未完成的工程任务。",
     "Continue the unfinished project task described in the reviewed handoff.",
@@ -61,6 +63,15 @@ def _task(run: dict, task_id: str) -> dict:
         if task["id"] == task_id:
             return task
     raise ValueError("Choose an existing task.")
+
+
+def _check_task_version(task: dict, expected: object) -> None:
+    """Compare the confirmation dialog's selection under the scheduler lock."""
+    if (type(expected) is not dict or set(expected) != set(_TASK_VERSION)
+            or type(expected["attempt"]) is not int or expected["attempt"] < 0
+            or any(type(expected[k]) is not str for k in ("status", "agent", "label"))
+            or any(expected[k] != task[k] for k in _TASK_VERSION)):
+        raise ValueError("task_changed")
 
 
 def _eligible(run: dict, task: dict) -> bool:
@@ -1185,6 +1196,7 @@ class Scheduler:
 
     def control(
         self, run_id: str, action: str, task_id: str | None = None, agent: dict | None = None,
+        *, expected_task: object = _NO_TASK_PRECONDITION,
     ) -> dict:
         """Pause drains owned processes. Continuing creates a fresh, sanitized attempt."""
         if action not in ("pause", "resume", "stop", "retry", "reassign", "takeover", "complete"):
@@ -1240,6 +1252,12 @@ class Scheduler:
                                        if a["id"] == selected["id"] and a["identity"] == selected["identity"]), None)
                         if choice is None:
                             raise ValueError("Choose one of the environments authorized at the start.")
+                    # The task can finish or retry between a UI preview and the
+                    # call above. Do this before pausing, signalling, or writing.
+                    # Only trusted direct callers can omit the precondition.
+                    if expected_task is not _NO_TASK_PRECONDITION:
+                        _check_task_version(task, expected_task)
+                    if action == "reassign":
                         if task.get("error") == "quota" and selected["id"] == task["agent"] and choice != task["_choice"]:
                             raise ValueError("Do not switch accounts to bypass a provider's quota.")
                     if action == "complete" and task["status"] != "manual":

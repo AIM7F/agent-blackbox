@@ -293,7 +293,10 @@ class Service:
             if self._providers(run).intersection(self.blocked):
                 raise ValueError("agent_blocked")
         agent = self._selected([params["agent"]])[0] if params.get("agent") else None
-        return scheduler.control(params["run"], action, params.get("task"), agent)
+        # Forward the caller's exact selection, including missing values.
+        # Reading a replacement version here would silently renew stale consent.
+        return scheduler.control(params["run"], action, params.get("task"), agent,
+                                 expected_task=params.get("expected_task"))
 
     def request(self, method: str, params: dict):
         if not isinstance(params, dict) or not isinstance(method, str):

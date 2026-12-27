@@ -106,6 +106,30 @@ class FinalizationTests(unittest.TestCase):
         self.assertEqual(task["attempts"][0]["pid"], 123)
         self.assertIsNone(task["pid"])
 
+    def test_old_confirmation_cannot_interrupt_a_replacement_or_invalidate_new_review(self):
+        def seen():
+            task = self.q.get(self.run_id)["tasks"][0]
+            return {k: task[k] for k in ("attempt", "status", "agent", "label")}
+
+        first = seen()
+        self.complete(result={"status": "failed", "error": "interrupted"})
+        replacement = self.q._active[(self.run_id, "implementation")]
+        current = seen()
+        self.assertEqual(current, {**first, "attempt": first["attempt"] + 1})
+        with self.assertRaisesRegex(ValueError, "^task_changed$"):
+            self.q.control(self.run_id, "retry", "implementation", expected_task=first)
+        self.assertFalse(replacement.cancel.is_set())
+        self.assertEqual(seen(), current)
+        self.complete()
+        self.complete("tests")
+        reviewer = self.q._active[(self.run_id, "review")]
+        before = self.q.get(self.run_id)
+        with self.assertRaisesRegex(ValueError, "^task_changed$"):
+            self.q.control(self.run_id, "takeover", "implementation", expected_task=current)
+        self.assertFalse(reviewer.cancel.is_set())
+        self.assertEqual(self.q.get(self.run_id), before)
+        self.assertEqual(self.dispatched, ["implementation", "tests", "implementation", "review"])
+
     def test_failed_saves_keep_ownership_preserve_siblings_and_do_not_dispatch_on_poll(self):
         with patch.object(self.q, "_save", side_effect=sqlite3.OperationalError()):
             first = self.complete()
