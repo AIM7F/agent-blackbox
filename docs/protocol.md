@@ -22,6 +22,8 @@ Encode a single JSON object in UTF-8, at most 262,144 bytes. The writer emits co
 | `coverage` | Counts for omitted events, snapshots and collaborations, clipped fields and privacy-filtered values. These describe the supplied history, which may itself be partial. |
 | `extensions` | Up to 12 namespaced fields. Example name `org.example.feature`. Each value is a single filtered string of at most 240 characters. Renderers omit extensions from agent input. |
 
+The optional extension `org.agentblackbox.history` with value `saved-only` describes a saved-records brief. Imported metadata is a claim, never proof of its origin. The desktop saved view leaves `runs` empty and sets `target` to `null`. The absence of run entries means that current progress is unknown. The user sees this limitation even after importing the JSON. The separate desktop response flag `saved_only` belongs to IPC. A file never grants permission to run a tool.
+
 ### Interpretation
 
 - `request` and `constraint` record intended behavior. `claim` preserves an agent statement. `decision`, `task` and `note` preserve explicit context.

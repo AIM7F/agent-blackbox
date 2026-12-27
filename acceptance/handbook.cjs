@@ -47,7 +47,9 @@ async function run() {
           await page.screenshot({path:path.join(dir,name + '-' + width + '.png'), fullPage:true})
         }
         const toggles = guide.locator('details')
-        await expect(toggles).toHaveCount(5)
+        await expect(toggles).toHaveCount(6)
+        await expect(toggles.nth(3).locator('summary')).toHaveText(
+          name === 'zh' ? '工程資料夾移走了' : 'The project folder moved')
         for (const d of await toggles.all()) {
           await d.locator('summary').focus()
           await page.keyboard.press('Enter')

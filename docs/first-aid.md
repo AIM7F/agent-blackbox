@@ -9,7 +9,8 @@
 ### 找不到工程
 
 - **列表空了** → 核对 Windows 用户和打开的程序。安装版和便携版各有记录库。已归档的工程可在 **设置 → 工程管理 → 取消归档** 找回。
-- **原目录没了** → 在时间线选一个版本，点 **浏览全部文件** 核对。点 **另存为新工程副本**，选工程、账号目录和记录库之外的私人文件夹，点 **确认创建副本**。看到 **已保存工程副本** 后，用 **添加工程** 保护新副本。跳过的文件需从其他备份找回。
+- **原目录没了** → 在**恢复工作**里核对最后保存的摘要。若只剩存档，先复制文本，当前文件和任务进度需要另行确认。无法核实存档时，请保留记录库，查找配套的备份。
+- **需要找回代码** → 在时间线选一个版本，点 **浏览全部文件** 核对。点 **另存为新工程副本**，选工程、账号目录和记录库之外的私人文件夹，点 **确认创建副本**。看到 **已保存工程副本** 后，用 **添加工程** 保护新副本。跳过的文件需从其他备份找回。
 
 ### 恢复错了文件，或想退回上一个工程版本
 
@@ -49,6 +50,8 @@
 
 - **Empty list** → Check the Windows user and which app you opened. Setup and portable have separate libraries. For an archived project, use **Settings → Manage projects → Unarchive**.
 - **Missing folder** → In **Timeline**, pick a version and **Browse all files**. Choose **Save a new project copy** and select a private folder outside projects, account folders and the library. Click **Create copy**. After **Project copy saved**, use **Add project** to protect it. Recover skipped files from another backup.
+
+If the project has moved, open **Recovery & handoff → Recover work**. A saved brief shows the last recorded context when it can be verified. Check the goal, copy the text, and save a separate project copy if needed. Current files and team progress are unknown. If the archive cannot be verified, preserve it and use a matching backup.
 
 ### I restored the wrong file or need an earlier project version
 

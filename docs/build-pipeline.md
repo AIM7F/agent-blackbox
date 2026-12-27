@@ -48,7 +48,7 @@ The job requests read access to repository contents. Checkout credentials are di
 ### Prepare a release candidate
 
 1. Obtain the owner's approval for the repository name, license, public scope and exact source revision before any public push or tag. Inspect the complete proposed Git history and index for private files.
-2. On an approved repository, use an existing version tag such as `v0.1.2`. The manual [release workflow](../.github/workflows/release.yml) requires that tag as both the run ref and the confirmation input. A branch, mismatched version or wrong commit fails validation. From a trusted GitHub CLI session, an equivalent dispatch is `gh workflow run release.yml --ref v0.1.2 -f confirm_tag=v0.1.2`.
+2. On an approved repository, use an existing version tag such as `v0.1.3`. The manual [release workflow](../.github/workflows/release.yml) requires that tag as both the run ref and the confirmation input. A branch, mismatched version or wrong commit fails validation. From a trusted GitHub CLI session, an equivalent dispatch is `gh workflow run release.yml --ref v0.1.3 -f confirm_tag=v0.1.3`.
 3. A successful dispatch stores a seven-day review artifact inside the workflow run, subject to repository access controls. It contains the installer, portable ZIP, tracked-source ZIP, source and embedded-service acceptance reports, `BUILD.json` and `SHA256SUMS`. Review artifacts on public repositories can be accessible to other users. Keep review builds in a private repository until disclosure has been approved.
 4. Match the commit in `BUILD.json` against the approved tag. Verify each SHA-256 after extraction and repeat installation, launch, recovery and uninstallation checks in a disposable Windows VM. Review any unverified acceptance items separately.
 
@@ -60,15 +60,15 @@ Start with the clean, complete `main` checkout used to produce the installer and
 
 ~~~powershell
 python -I -B scripts/deliver.py --guest-receipt <path-to-the-guest-report>
-python -I -B acceptance/verify_delivery.py release/Agent-Blackbox-0.1.2 --commit <trusted-commit> --sums-sha256 <trusted-sha256sums-digest>
+python -I -B acceptance/verify_delivery.py release/Agent-Blackbox-0.1.3 --commit <trusted-commit> --sums-sha256 <trusted-sha256sums-digest>
 ~~~
 
-The first command reruns package, notice, secret and source checks. It exports the source ZIP and the reachable main-branch history. It also fetches the local bundle into a new empty bare repository, runs Git's full object and reference checks and compares its tip and revision count. A build without `--guest-receipt` records that package installation was not verified by this command. An existing delivery directory is never replaced.
+The first command reruns package, notice, secret and source checks. It exports the source ZIP and the reachable main-branch history. It also fetches the local bundle into a new empty bare repository, runs Git's full object and reference checks and compares its tip and revision count. An explicit guest receipt requires a complete Git-enabled unit suite with no skipped cases. A build without `--guest-receipt` records that package installation was not verified by this command. An existing delivery directory is never replaced.
 
 To check a second build, unpack the **delivered** source ZIP into a fresh directory. Follow the source build steps there and preserve the original `SOURCE-MANIFEST.json`. Save a UTF-8 report for each build using `acceptance/check_package.py --portable` without `--static-only`. Run the [offline comparison](../acceptance/verify_rebuild.py) from the trusted checkout.
 
 ~~~powershell
-python -I -B acceptance/verify_rebuild.py --package-report original.json --rebuilt rebuilt.json --delivery release/Agent-Blackbox-0.1.2 --rebuilt-manifest <extracted-SOURCE-MANIFEST.json>
+python -I -B acceptance/verify_rebuild.py --package-report original.json --rebuilt rebuilt.json --delivery release/Agent-Blackbox-0.1.3 --rebuilt-manifest <extracted-SOURCE-MANIFEST.json>
 ~~~
 
 It compares the delivered ZIP with the manifest from the second build and verifies every file in the portable application against both reports. The installer digests are shown separately. The manifests and reports are local evidence and cannot authenticate a publisher. A package identity check still needs the independently retained commit and checksum digest above.
@@ -77,7 +77,7 @@ For a copy of the introduction that works offline without the rest of the checko
 
 ## 中文说明
 
-本地交付可使用上述 `scripts/deliver.py`。它核对程序与许可证、导出已提交的源码，在全新的本地空仓库中导入 Git 历史包，复查对象、版本和提交数。提供 `--guest-receipt` 时，必须同时通过离线安装和重装核验。核验最终源码重建时，请使用交付目录内的 ZIP，在空目录构建。保留解压时的源码清单，用 `verify_rebuild.py` 核对两份带服务启动检查的包报告和便携版完整内容，另看安装器摘要有无差异。校验表不提供发行人身份证明。没有任何上传和公开操作。
+本地交付可使用上述 `scripts/deliver.py`。它核对程序与许可证、导出已提交的源码，在全新的本地空仓库中导入 Git 历史包，复查对象、版本和提交数。提供 `--guest-receipt` 时，须同时通过禁网安装、重装和带 Git 的完整单元测试，且没有跳过项。核验最终源码重建时，请使用交付目录内的 ZIP，在空目录构建。保留解压时的源码清单，用 `verify_rebuild.py` 核对两份带服务启动检查的包报告和便携版完整内容，另看安装器摘要有无差异。校验表不提供发行人身份证明。没有任何上传和公开操作。
 
 在干净的 Windows x64 工程目录中使用 Git、Node.js 24.19.0 和 Python 3.13.15，依次执行上面的构建命令。只需要从源码压缩包生成安装程序时，运行 `npm ci --no-audit --no-fund` 和 `npm run build` 即可。检查完整历史需要包含 `.git` 的完整仓库。构建阶段会下载依赖和工具，安装版内置独立的 Python 运行时。
 

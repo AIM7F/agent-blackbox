@@ -1,12 +1,27 @@
 # Agent Blackbox 原始目標驗收對照
 
+## Windows 0.1.3 本機預覽 · 2026-12-27
+
+[安裝包和便攜版校驗值](acceptance-results/windows-archive-package.json) · [本次變更](release-notes-0.1.3.md) · [圖解入門](start.html)
+
+| 目標 | 當前證據 | 仍有限制 |
+| --- | --- | --- |
+| 第一次保護工程 | [中文介面測試](acceptance-results/windows-archive-first-use.json)在三個主要操作後存下第一版，用時 11.374 秒。恢復菜單後保留了新營業時間，重開時可讀四版。[獨立核對](acceptance-results/windows-archive-window-review.json) | 禁網沙箱內以系統帳戶操作，兩個路徑由測試程式代選。真人五分鐘上手仍待驗證。 |
+| 原始資料夾遺失 | [實際桌面操作](acceptance-results/windows-archive-moved.json)成功匯出歷史摘要、取消復原預覽、另存新副本。[升級演練](acceptance-results/windows-archive-upgrade.json)保留決策和歷史。 | 只涵蓋已收錄資料，原會話和即時佇列不會從摘要重建。 |
+| 多工程、多帳號 | [兩工程測試](acceptance-results/windows-archive-multi-project.json)分別驗證暫停、封存、取消匯入和確認新增一則備註。同一目錄兩個登記的存檔調換由合成用例驗證。 | 未使用真實多帳號，也未遷移登入狀態。 |
+| 中斷和備份 | [兩輪禁網安裝](acceptance-results/windows-archive-pair.json)各通過 360 項單測，沒有跳過。[強制中斷](acceptance-results/windows-archive-restart.json)後可讀歷史並存下第四版。[12 輪復原中斷](acceptance-results/windows-archive-stress.json)均讀到完整狀態。 | 沒有重啟 Windows 或切斷主機網路。 |
+| 多代理協作 | [離線佇列演練](acceptance-results/windows-archive-queue.json)驗證並行工作、中斷後接續、審查及合併的控制流程。 | 本輪只使用合成工作程序。真實 Codex 和 Antigravity 的合作證據屬於 0.1.0，不能抵作本版驗收。 |
+| 發布 | [本機套件](acceptance-results/windows-archive-package.json)檢查完成。 | 未簽章、未公開上架。名稱、授權與公開範圍仍待所有者決定。 |
+
+以下各節是過往版本的測試快照。
+
 ## Windows 0.1.2 本機預覽 · 2026-12-27
 
 **可以先用練習專案試做一次復原。** [中文免安裝版](acceptance-results/windows-consent-first-use.json)在三個主要動作後保存第一版。測試移走菜單、修改營業時間，再只選菜單復原。程式先備份，保留了新營業時間，重開後可查看四版。這次由工具操作真實桌面介面，並代選資料夾與匯出位置。[紀錄複核](acceptance-results/windows-consent-first-use-review.json)不含安裝、閱讀或真人操作時間。新手能否在五分鐘內獨立完成，仍待實測。
 
 [圖解入門](start.html) · [練習專案](practice/README.md) · [本版說明](release-notes-0.1.2.md) · [套件核對](acceptance-results/windows-consent-package.json)
 
-**先確認版本。** 本頁上半部只列 0.1.2。安裝程式的 SHA-256 開頭為 `8adc308d`，免安裝 ZIP 為 `f4fd7eed`。程式未簽章，尚未公開發行。下方 0.1.1 及 0.1.0 的協作、長時間測試與歷史評分只適用於各自版本。
+**先確認版本。** 本節只列 0.1.2。安裝程式的 SHA-256 開頭為 `8adc308d`，免安裝 ZIP 為 `f4fd7eed`。程式未簽章，尚未公開發行。下方 0.1.1 及 0.1.0 的協作、長時間測試與歷史評分只適用於各自版本。
 
 | 原始驗收項目 | 0.1.2 的證據和限制 |
 | --- | --- |

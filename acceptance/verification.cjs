@@ -9,10 +9,15 @@ const { pathToFileURL } = require('node:url')
 const { chromium, expect } = require('@playwright/test')
 const docs = path.resolve(__dirname, '..', 'docs')
 const summary = path.join(docs, 'verification.html')
-const expected = ['package', 'first-use', 'desktop-120-review', 'service-interrupted', 'guest', 'application-restart', 'multi',
-  'mixed', 'mixed-build', 'rapid', 'spaced'].map(name => {
-    return 'acceptance-results/windows-audit-' + name + '.json'
-  })
+const receipts = {
+  archive: ['first-use', 'moved', 'multi-project', 'package', 'packed', 'pair', 'renderer', 'restart', 'soak', 'soak-review', 'stress', 'queue', 'upgrade', 'window-review'],
+  consent: ['guest-failures', 'guest-incomplete', 'guest-precheck', 'guest-repeat', 'guest-timeout', 'rapid', 'spaced'],
+  patch: ['beginner-incomplete', 'service-interrupted', 'tray-interrupted'],
+  audit: ['package', 'first-use', 'desktop-120-review', 'service-interrupted', 'guest', 'application-restart', 'multi',
+    'mixed', 'mixed-build', 'mixed-interruption', 'rapid', 'spaced'],
+}
+const expected = Object.entries(receipts).flatMap(([prefix, files]) =>
+  files.map(name => 'acceptance-results/windows-' + prefix + '-' + name + '.json'))
 const result = { status: 'FAIL', checks: [], unexpected_requests: 0, errors: 0 }
 
 function regular(item) {
@@ -23,6 +28,12 @@ function regular(item) {
 
 async function trial() {
   for (const item of ['verification.html', 'start.html', ...expected]) regular(path.join(docs, item))
+  const proof = path.join(docs, 'acceptance-results', 'windows-archive-soak')
+  const service = JSON.parse(fs.readFileSync(proof + '-review.json', 'utf8'))
+  assert.equal(service.result, 'PASS')
+  assert.equal(service.receipt_sha256.service, crypto.createHash('sha256').update(fs.readFileSync(proof + '.json')).digest('hex'))
+  assert.equal(service.service.requested_seconds, 3600)
+  assert.equal(service.service.initial_files, 5001)
   const link = pathToFileURL(summary).href
   result.page_sha256 = crypto.createHash('sha256').update(fs.readFileSync(summary)).digest('hex')
   const preview = process.argv.includes('--preview') && fs.mkdtempSync(path.join(os.tmpdir(), 'abx-qa-'))
@@ -52,7 +63,12 @@ async function trial() {
         await expect(article).toBeVisible()
         await expect(page.locator('article:visible')).toHaveCount(1)
         await expect(article.getByRole('heading',{level:1})).toHaveCount(1)
-        await expect(article.locator('.facts strong')).toHaveText(['240 / 240', '331 / 331'])
+        await expect(article.locator('.facts strong')).toHaveText(id === 'zh' ? ['2 個專案', '2 次'] : ['2 projects', '2 runs'])
+        await expect(article.locator('.eyebrow a')).toContainText('0.1.3')
+        await expect(article.locator('.facts a[href$="archive-pair.json"]')).toContainText('360')
+        await expect(article.locator('a[href$="archive-moved.json"]')).toBeVisible()
+        await expect(article.locator('a[href$="archive-soak.json"]')).toContainText(String(service.service.saves))
+        await expect(article.locator('a[href$="archive-soak.json"]').locator('..')).toContainText(service.service.slowest_save_seconds.toFixed(3))
         const hrefs = await article.locator('a').evaluateAll(links => links.map(el => el.getAttribute('href')))
         assert.deepEqual(new Set(hrefs), new Set(['start.html', ...expected]))
         assert(await page.locator('header a').evaluateAll(links => links.every(el => el.getAttribute('href') === 'start.html')))
@@ -60,13 +76,16 @@ async function trial() {
         if (preview && [390,1280].includes(width)) {
           await page.screenshot({path:path.join(preview, id + '-' + width + '.png'),fullPage:true})
         }
-        const question = article.locator('details summary').first()
-        await question.focus()
-        await page.keyboard.press('Enter')
-        await expect(article.locator('details p').first()).toBeVisible()
-        await fit()
-        await page.keyboard.press('Space')
-        await expect(article.locator('details p').first()).toBeHidden()
+        const methods = article.locator('details')
+        await expect(methods).toHaveCount(2)
+        for (const section of await methods.all()) {
+          await section.locator('summary').focus()
+          await page.keyboard.press('Enter')
+          await expect(section.locator('p').first()).toBeVisible()
+          await fit()
+          await page.keyboard.press('Space')
+          await expect(section.locator('p').first()).toBeHidden()
+        }
         result.checks.push(id + '-' + width)
       }
     }

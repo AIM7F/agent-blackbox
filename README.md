@@ -6,11 +6,11 @@
 
 只想保护文件时，无需登录、联网或购买 API。软件没有项目内容上传服务。你主动启动编程代理时，代理可以使用现有账号额度，并将选定的工程内容发送给相应的服务商。
 
-**Windows x64 本地预览 0.1.2。** 安装包的 SHA-256 以 `8adc308d` 开头，便携 ZIP 以 `f4fd7eed` 开头。[校验值](docs/acceptance-results/windows-consent-package.json) · [新版说明](docs/release-notes-0.1.2.md)
+**Windows x64 本地预览 0.1.3。** 安装包的 SHA-256 以 `69ea17ec` 开头，便携 ZIP 以 `b3d26ffe` 开头。[校验值](docs/acceptance-results/windows-archive-package.json) · [新版说明](docs/release-notes-0.1.3.md)
 
-**使用过旧版的用户请注意**，升级会重新检查文件，不会清除过去的快照或已经发出的摘要。重新分享前请核对内容。此前在合成样例中发现部分凭据格式未被过滤，另有普通源码被跳过。[旧版复现](docs/acceptance-results/windows-patch-boundaries-incomplete.json)与[本版检查](docs/acceptance-results/windows-consent-boundaries.json)提供可对比的测试结果。
+**升级后请先核对一版。** 暂停或归档的工程会保留原来的状态。准备好后继续保护，手动保存，检查关键文件和跳过项。新版本会在保存时按现行规则检查，旧快照、工作副本和已经发出的摘要仍会保留。分享前请检查内容。[历史遗漏示例](docs/acceptance-results/windows-patch-boundaries-incomplete.json) · [0.1.2 复测](docs/acceptance-results/windows-consent-boundaries.json)
 
-[真实的 Codex 和反重力协作](docs/acceptance-results/windows-audit-mixed.json)完成于 0.1.0。另一轮中途替换工作者的试验在审查时受阻，未合并。0.1.2 使用合成输入和本地程序集成测试，尚未重跑真实模型。
+[真实的 Codex 和反重力协作](docs/acceptance-results/windows-audit-mixed.json)完成于 0.1.0。另一轮中途替换工作者的试验在审查时受阻，未合并。0.1.3 使用合成输入和本地程序集成测试，尚未重跑真实模型。
 
 ## 第一次使用
 
@@ -27,7 +27,7 @@
 | 遇到的情况 | 下一步 |
 | --- | --- |
 | 代码被改坏或误删 | 从**时间线**选较早版本，点**比较与恢复**。默认全选，筛选不会取消隐藏项。只勾选需要的文件，点**恢复**，核对替换和删除项后点**备份并恢复**。 |
-| 原工程目录丢失或被替换 | 从**时间线**选择版本，点**另存为新工程副本**。选保存位置，核对范围后确认。只会恢复当时受保护的文件。 |
+| 原工程目录丢失或被替换 | 打开**恢复工作**，可从已核对的本地历史中复制摘要。要找回文件，从**时间线**选择一个版本，点**另存为新工程副本**。 |
 | 原来的会话不见了 | 点**恢复工作**，检查原目标、限制、记录与下一步。只有匹配工程和环境的已授权会话才会提供原生恢复入口。缺少原记录时可以复制摘要，无法凭空找回聊天。 |
 | 换一种模型接手 | 在**恢复与交接 → 交接任务**核对接收方。编辑后的摘要可以复制、**保存文本**或授权交接。需要[完整 JSON](docs/protocol.zh-CN.md) 时，先保存编辑稿，再点**撤销编辑**。导出前请另行核对全文。 |
 | 想让多个代理一起做 | 在**工程总览**输入需求，核对成员和分工。需要历史摘要时，先检查再附上。点**启动协作**即授权向所选代理分享需求、受保护的文件副本和所附摘要。合并前由你确认。 |
@@ -36,10 +36,10 @@
 
 ## 可以连接哪些代理
 
-| 本地工具 | 适配范围 | 本版本验证范围 |
+| 本地工具 | 适配范围 | 历史验收与本版限制 |
 | --- | --- | --- |
-| Codex CLI | 可选的本地记录关联、原生恢复入口、新任务与审查 | 已在 Windows 真实运行并行、异常接续、审查和合并。未确认所有账号的原生恢复。 |
-| 反重力命令行工具 Google Antigravity CLI（`agy`） | 默认环境的新任务与摘要交接，实验功能 | 已与 Codex 并行开发。自身工具事件缺少可靠测试退出码，建议配合 Codex 审查。暂不读取旧对话。 |
+| Codex CLI | 可选的本地记录关联、原生恢复入口、新任务与审查 | 0.1.0 在 Windows 测过真实协作。0.1.3 用合成进程做队列演练，未核验真实账号恢复。 |
+| 反重力命令行工具 Google Antigravity CLI（`agy`） | 默认环境的新任务与摘要交接，实验功能 | 0.1.0 曾与 Codex 并行开发。0.1.3 尚未用真实模型重测。自身工具事件缺少可靠测试退出码，建议配合 Codex 审查。暂不读取旧对话。 |
 | Claude Code | 本地记录适配、原生恢复入口和受限工具启动 | 只用合成数据验证协议。本次验收未连接真实账号。 |
 | Gemini CLI | 旧版 JSON 和 JSONL 记录适配、原生恢复入口、新任务 | 只用合成数据验证协议。与 Antigravity 分别识别。 |
 
@@ -66,4 +66,4 @@ npm run portable
 
 [架构](docs/architecture.zh-CN.md) · [构建与发布审核](docs/build-pipeline.md) · [独立验收](docs/acceptance.md) · [性能数据](docs/performance.md) · [项目调研](docs/research.md) · [版本变更](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 
-源代码使用 [Apache License 2.0](LICENSE)。随包组件保留各自的[许可证和声明](docs/dependencies.md)。对外分发前请查看[二进制分发审核](docs/distribution-review.md)和[本版说明](docs/release-notes-0.1.2.md)。
+源代码使用 [Apache License 2.0](LICENSE)。随包组件保留各自的[许可证和声明](docs/dependencies.md)。对外分发前请查看[二进制分发审核](docs/distribution-review.md)和[本版说明](docs/release-notes-0.1.3.md)。

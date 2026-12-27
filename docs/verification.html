@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Agent Blackbox 0.1.2 · 驗收摘要 / Test results</title>
+<title>Agent Blackbox 0.1.3 · 驗收摘要 / Test results</title>
 <style>
 :root{font-family:"Segoe UI Variable","Microsoft JhengHei UI","Microsoft YaHei UI",system-ui,sans-serif;color:#1a2a23;background:#f5f6f1;line-height:1.65;--green:#0b664b;--ink:#1c392d;--muted:#475e52;--line:#cdd9cf}
 *{box-sizing:border-box}
@@ -117,46 +117,50 @@ footer a{font-weight:600}
 <article lang="zh-Hant">
   <div class="lead">
     <div class="story">
-      <p class="eyebrow">Windows 本機預覽 <a href="acceptance-results/windows-consent-package.json">0.1.2 套件紀錄</a></p>
+      <p class="eyebrow">Windows 本機預覽 <a href="acceptance-results/windows-archive-package.json">0.1.3 套件紀錄</a></p>
       <h1>找回誤刪的菜單，<br>保留新的營業時間</h1>
       <p>在中文便攜版的練習專案中，<b>選資料夾、確認位置、開始保護</b>，三步就存好第一版。接著移走菜單檔，修改營業時間。</p>
-      <p>從時間線只選菜單復原。程式先備份，再放回菜單，新的營業時間也保留了。重開後仍能查看四個版本。<a href="acceptance-results/windows-consent-first-use.json">首次使用紀錄</a></p>
-      <p class="method">測試工具操作真實桌面程式並代選路徑，未計時真人操作。<a href="acceptance-results/windows-consent-first-use-review.json">核對方法</a>。<a href="#history-zh">舊版 0.1.0 和 0.1.1 的結果</a>另列於下方。</p>
+      <p>從時間線只選菜單復原。程式先備份，再放回菜單，新的營業時間也保留了。重開後仍能查看四個版本。<a href="acceptance-results/windows-archive-first-use.json">首次使用紀錄</a></p>
+      <p class="method">測試在禁網沙箱操作真實程式，代選兩個路徑。第一版用時 11.374 秒，不含安裝與真人操作。<a href="acceptance-results/windows-archive-window-review.json">核對測試範圍</a></p>
     </div>
     <dl class="facts">
       <div>
         <dt><strong>2 個專案</strong> 各自保存</dt>
-        <dd>暫停或封存其中一個，另一個仍會儲存。取消匯入沒有寫入。確認後只新增一則備註，檔案和版本仍各自獨立。<a href="acceptance-results/windows-consent-multi.json">雙專案紀錄</a></dd>
+        <dd>暫停或封存其中一個，另一個仍會儲存。取消匯入沒有寫入。確認後只新增一則備註，檔案和版本仍各自獨立。<a href="acceptance-results/windows-archive-multi-project.json">雙專案紀錄</a></dd>
       </div>
       <div>
-        <dt class="caution">離線沙箱的結果不一致</dt>
-        <dd>一次安裝、移除、重裝測試通過 <a href="acceptance-results/windows-consent-guest.json">349 / 349 項單元測試</a>。另一次<a href="acceptance-results/windows-consent-guest-repeat.json">重測只通過 348 / 349 項</a>，檔案權限繼承檢查逾時，該輪失敗。</dd>
+        <dt><strong>2 次</strong> 全新離線安裝</dt>
+        <dd>兩次都通過 <a href="acceptance-results/windows-archive-pair.json">360 項單元測試</a>，移除後重新安裝仍可讀歷史。使用系統帳戶和指定目錄。<a href="acceptance-results/windows-consent-guest-repeat.json">舊版超時紀錄</a>單獨保留。</dd>
       </div>
     </dl>
   </div>
   <div class="body">
     <section>
-      <h2>0.1.2 還驗證了什麼？</h2>
+      <h2>0.1.3 還驗證了什麼？</h2>
       <div class="case">
         <h3>程式突然退出</h3>
-        <p>在另一次離線沙箱測試中，第三版存好後強制結束主程式。重開可讀回歷史，接著存下第四版。這次沒有重新啟動 Windows。<a href="acceptance-results/windows-consent-application-restart.json">中斷與重開</a></p>
+        <p>在另一次離線沙箱測試中，第三版存好後強制結束主程式。重開可讀回歷史，接著存下第四版。這次沒有重新啟動 Windows。<a href="acceptance-results/windows-archive-restart.json">中斷與重開</a> · <a href="acceptance-results/windows-archive-stress.json">12 次復原中斷測試</a></p>
       </div>
       <div class="case">
-        <h3>操作失敗後重新選取</h3>
-        <p>保護工程、關聯會話或新增環境失敗後，可以重選檔案或資料夾。必須再次確認才會提交。<a href="acceptance-results/windows-consent-ui-beginner.json">介面測試</a>使用模擬回應。</p>
+        <h3>工程資料夾移走了</h3>
+        <p>從已保存的紀錄匯出摘要，再另存一份工程副本。原有檔案保持不變。<a href="acceptance-results/windows-archive-moved.json">資料夾移動測試</a>與<a href="acceptance-results/windows-archive-renderer.json">模擬介面測試</a>分開記錄。</p>
+      </div>
+      <div class="case">
+        <h3>連續記錄一小時</h3>
+        <p>用 5,001 個測試檔案，逐次核對 <a href="acceptance-results/windows-archive-soak.json">221 次自動儲存</a>。最慢一次等了 29.882 秒。<a href="acceptance-results/windows-archive-soak-review.json">資源用量</a>只計入記錄服務。</p>
       </div>
       <div class="case">
         <h3>升級後還能復原嗎？</h3>
-        <p>從 <a href="acceptance-results/windows-consent-upgrade-audit.json">0.1.0</a> 和 <a href="acceptance-results/windows-consent-upgrade-patch.json">0.1.1</a> 分別升級後，暫停狀態和歷史都還在，也能用備份還原。這兩次只用了練習資料。</p>
+        <p>從 <a href="acceptance-results/windows-archive-upgrade.json">0.1.2 升級</a>後仍能讀取備份、決策和暫停狀態。使用的是練習工程，沒有碰觸你的記錄庫。</p>
       </div>
     </section>
     <aside>
       <h2>使用前請留意</h2>
       <ul>
         <li><b>先確認檔案已收錄。</b> 主要保護每份不超過 <a href="start.html">4 MiB 的文字與原始碼</a>。尚未存檔的內容、影片和跳過的檔案請另行備份。</li>
-        <li><b>保護本機紀錄。</b> 記錄庫沒有額外加密。<a href="acceptance-results/windows-consent-privacy.json">敏感內容測試</a>只涵蓋已知範例。升級不會清除舊副本，分享前請核對。</li>
-        <li><b>先試用，再授權。</b> 首次使用測試只匯出文字交接稿。授權啟動代理後，檔案和摘要可能送往服務商並使用額度。本版尚未完成真實多代理協作驗收。</li>
-        <li><b>尚未簽章。</b> 請確認安裝來源。本版尚未驗證一般帳戶的互動安裝、實際斷電或長時間穩定性。</li>
+        <li><b>保護本機紀錄。</b> 記錄庫沒有額外加密。<a href="acceptance-results/windows-archive-packed.json">資料儲存測試</a>只涵蓋已知範例。升級不會清除舊副本，分享前請核對。</li>
+        <li><b>先試用，再授權。</b> 首次使用測試只匯出文字交接稿。授權啟動代理後，檔案和摘要可能送往服務商並使用額度。<a href="acceptance-results/windows-archive-queue.json">佇列測試</a>使用合成程序，尚未驗證本版的真實代理協作。</li>
+        <li><b>尚未簽章。</b> 請確認安裝來源。一般帳戶的互動安裝、整機重啟與實際斷電尚未驗證。</li>
       </ul>
     </aside>
   </div>
@@ -177,46 +181,50 @@ footer a{font-weight:600}
 <article lang="en">
   <div class="lead">
     <div class="story">
-      <p class="eyebrow">Windows local preview <a href="acceptance-results/windows-consent-package.json">0.1.2 package record</a></p>
+      <p class="eyebrow">Windows local preview <a href="acceptance-results/windows-archive-package.json">0.1.3 package record</a></p>
       <h1>Restore the menu.<br>Keep the new hours.</h1>
       <p>In a practice project, three actions saved the first version. <b>Choose the folder, confirm it and start protection.</b> The test then moved the menu file out of the project and changed the opening hours.</p>
-      <p>Only the menu was selected for recovery. The app made a backup, restored the menu and kept the new hours. All four versions remained available after reopening. <a href="acceptance-results/windows-consent-first-use.json">First-use record</a></p>
-      <p class="method">Automation operated the Chinese portable app and supplied the paths. We have no timing data from first-time users. <a href="acceptance-results/windows-consent-first-use-review.json">How we checked</a> · <a href="#history-en">Earlier 0.1.0 and 0.1.1 results</a></p>
+      <p>Only the menu was selected for recovery. The app made a backup, restored the menu and kept the new hours. All four versions remained available after reopening. <a href="acceptance-results/windows-archive-first-use.json">First-use record</a></p>
+      <p class="method">Automation drove the Chinese app in an offline sandbox and supplied two paths. The first save took 11.374 seconds, excluding setup and human selection time. <a href="acceptance-results/windows-archive-window-review.json">Review the scope</a>.</p>
     </div>
     <dl class="facts">
       <div>
         <dt><strong>2 projects</strong> Separate histories</dt>
-        <dd>While one project was paused or archived, the other kept saving. Canceling an import left the destination untouched. Approval added one note. Files and versions stayed separate. <a href="acceptance-results/windows-consent-multi.json">Project record</a></dd>
+        <dd>While one project was paused or archived, the other kept saving. Canceling an import left the destination untouched. Approval added one note. Files and versions stayed separate. <a href="acceptance-results/windows-archive-multi-project.json">Project record</a></dd>
       </div>
       <div>
-        <dt class="caution">Mixed results in an offline sandbox</dt>
-        <dd>One installation, removal and reinstall trial passed <a href="acceptance-results/windows-consent-guest.json">349 of 349 unit tests</a>. A <a href="acceptance-results/windows-consent-guest-repeat.json">repeat passed 348 of 349</a>. A file permission inheritance check timed out, so that run failed.</dd>
+        <dt><strong>2 runs</strong> Fresh offline installs</dt>
+        <dd>Both runs passed <a href="acceptance-results/windows-archive-pair.json">360 unit tests</a> and reopened history after reinstallation. Tests used a system account and a custom location. The <a href="acceptance-results/windows-consent-guest-repeat.json">earlier timeout</a> remains on record.</dd>
       </div>
     </dl>
   </div>
   <div class="body">
     <section>
-      <h2>What else was tested in 0.1.2?</h2>
+      <h2>What else was tested in 0.1.3?</h2>
       <div class="case">
         <h3>An unexpected exit</h3>
-        <p>In a separate offline sandbox trial, the test forcibly closed the app after its third save. On reopening, the app could read the history and save a fourth version. Windows stayed running. <a href="acceptance-results/windows-consent-application-restart.json">Relaunch record</a></p>
+        <p>In a separate offline sandbox trial, the test forcibly closed the app after its third save. On reopening, the app could read the history and save a fourth version. Windows stayed running. <a href="acceptance-results/windows-archive-restart.json">Relaunch record</a> · <a href="acceptance-results/windows-archive-stress.json">12 interrupted restores</a></p>
       </div>
       <div class="case">
-        <h3>Trying again after an error</h3>
-        <p>If protection, session linking or adding an environment fails, you can select the file or folder again. You must confirm before resubmitting. The <a href="acceptance-results/windows-consent-ui-beginner.json">interface test</a> used simulated replies.</p>
+        <h3>The project folder moved</h3>
+        <p>Exported a saved brief and recovered files to a new folder. The original files stayed intact. See the <a href="acceptance-results/windows-archive-moved.json">desktop exercise</a> and the separate <a href="acceptance-results/windows-archive-renderer.json">synthetic renderer checks</a>.</p>
+      </div>
+      <div class="case">
+        <h3>One hour of continuous edits</h3>
+        <p>With 5,001 test files, the harness verified <a href="acceptance-results/windows-archive-soak.json">221 saves</a>. The longest observed wait was 29.882 seconds. <a href="acceptance-results/windows-archive-soak-review.json">Resource measurements</a> cover only the recording service.</p>
       </div>
       <div class="case">
         <h3>Restoring after an upgrade</h3>
-        <p>Test libraries upgraded from <a href="acceptance-results/windows-consent-upgrade-audit.json">0.1.0</a> and <a href="acceptance-results/windows-consent-upgrade-patch.json">0.1.1</a> kept their paused state and history. Restoring from a backup also worked. These trials used synthetic data.</p>
+        <p>A <a href="acceptance-results/windows-archive-upgrade.json">0.1.2 test library</a> kept its backups, decisions and pause state. The test used a dedicated practice project.</p>
       </div>
     </section>
     <aside>
       <h2>Before you start</h2>
       <ul>
         <li><b>Check what was saved.</b> Coverage focuses on eligible <a href="start.html">text and source files up to 4 MiB each</a>. Save your edits first. Back up media and skipped files separately.</li>
-        <li><b>Keep records private.</b> The app adds no database encryption. <a href="acceptance-results/windows-consent-privacy.json">Privacy checks</a> cover known examples. An upgrade leaves old copies intact. Review them before sharing.</li>
-        <li><b>Check before authorizing agents.</b> The first-use trial exported a text summary. Launching agents may share files and summaries with providers and use your quota. Live teamwork remains unverified in this version.</li>
-        <li><b>This build is unsigned.</b> Verify the source before installing. Interactive installation by a regular user, power loss and long-term stability remain unverified for this build.</li>
+        <li><b>Keep records private.</b> Libraries have no added encryption. <a href="acceptance-results/windows-archive-packed.json">Storage tests</a> cover known examples. Upgrading keeps old copies. Review before sharing.</li>
+        <li><b>Check before authorizing agents.</b> The first-use trial exported a text summary. Launching agents may share files and summaries with providers and use your quota. The <a href="acceptance-results/windows-archive-queue.json">queue test</a> used synthetic workers. Live teamwork remains unverified in this version.</li>
+        <li><b>This build is unsigned.</b> Verify its source. Interactive installation by a regular user, reboot and power loss remain unverified.</li>
       </ul>
     </aside>
   </div>

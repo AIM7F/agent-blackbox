@@ -1,0 +1,61 @@
+{
+  "format": "agent-blackbox.sandbox-window.v1",
+  "status": "PASS",
+  "stage": "complete",
+  "checks": [
+    "fresh_extraction_and_binary",
+    "first_portable_paths",
+    "two_projects_protected_and_switched",
+    "pause_isolated_peer_autosave_and_resume",
+    "archive_isolated_peer_autosave_and_unarchive",
+    "local_note_visible_only_in_source",
+    "json_export_cancel_then_exact_reviewed_copy",
+    "json_import_cancel_preserved_destination",
+    "json_import_added_one_note_without_file_or_version_changes",
+    "first_clean_quit_and_stored_databases",
+    "reopen_portable_paths",
+    "reopened_both_projects_with_distinct_histories_and_zero_runs",
+    "reopened_separate_note_and_authorized_import",
+    "reopen_clean_quit_and_stored_databases"
+  ],
+  "quit_count": 2,
+  "substitutions": [
+    "native folder selection",
+    "native JSON save selection",
+    "native JSON open selection"
+  ],
+  "provider_launch_requested": false,
+  "exercise": "agent-blackbox.multi-project.v1",
+  "context": "offline-session-zero",
+  "nonce_sha256": "f39614b58134ce82e1dcd02a0987a426f15282ab34e33f273ade3abc7b2f1da5",
+  "binary_sha256": "c44efd07e4e99849ee9cedf9c4a91bea89a0f4859cb098b5bd4d20342120086c",
+  "tree_digest": "aa4e224b389c537f24cf116d714b5cf62b215371c8eb399702822280043c6aa7",
+  "inventory_files": 152,
+  "inventory_checks": 3,
+  "multi_project": {
+    "automated": true,
+    "chinese_ui": true,
+    "checks": [
+      "two_projects_protected_and_switched",
+      "pause_isolated_peer_autosave_and_resume",
+      "archive_isolated_peer_autosave_and_unarchive",
+      "local_note_visible_only_in_source",
+      "json_export_cancel_then_exact_reviewed_copy",
+      "json_import_cancel_preserved_destination",
+      "json_import_added_one_note_without_file_or_version_changes",
+      "reopened_both_projects_with_distinct_histories_and_zero_runs",
+      "reopened_separate_note_and_authorized_import"
+    ],
+    "paused_observation_ms": 1468,
+    "archived_observation_ms": 1451,
+    "folder_picks": 2,
+    "json_saves": 1,
+    "json_opens": 2,
+    "projects": 2,
+    "source_versions": 3,
+    "destination_versions": 3,
+    "reopened_projects": 2,
+    "imported_events": 1
+  },
+  "elapsed_ms": 61378
+}

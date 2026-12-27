@@ -57,7 +57,7 @@ Antigravity CLI 仅允许当前默认环境执行新任务。软件不导入它�
 
 关闭窗口通常会保留托盘运行。停止协作后可暂停保护，归档也会停止监控。要完全退出，请使用托盘中的 **完全退出**。独立打开的原生会话需要单独管理。
 
-记录没有自动到期时间。暂停、归档、解除关联或移除环境不会清除历史。若要移除整个本地记录库，先确认已保存所需资料并检查是否有待恢复的操作。完全退出后，仅处理设置中显示的应用 `Library` 目录。删除整个目录会失去所有工程的历史和恢复能力。请勿删除原工程或工具配置目录。导出文件、原始会话、备份和服务商记录需要分别管理。
+记录没有自动到期时间。暂停、归档、解除关联或移除环境不会清除历史。若要移除整个本地记录库，先确认已保存所需资料并检查是否有待恢复的操作。完全退出后，仅处理设置中显示的应用 `Library` 目录。删除整个目录会失去所有工程的历史和恢复能力，也会丢失存在该库中的私有代理线路配置和强制预检标志。切换便携版、安装版或重建记录库后，重新允许代理启动前，请核实使用的是正确的记录库和线路策略。请勿删除原工程或工具配置目录。导出文件、原始会话、备份和服务商记录需要分别管理。
 
 ## English
 
@@ -105,6 +105,6 @@ Find the actual location under **Settings → Privacy & coverage**. The Windows 
 
 Closing the window usually leaves protection running in the tray. Stop an active run before pausing protection. Archiving also stops observation. Use **Quit** from the tray to exit. Independently opened native sessions have their own lifetime.
 
-There is no automatic expiry. Pausing, archiving, unlinking or removing a profile preserves history. Before removing the entire local library, preserve the records you need and check for unfinished recovery. Fully quit the app and identify the exact `Library` folder shown in Settings. Removing it loses history and recovery for all projects. Leave original projects and provider profiles alone. Manage exported files, original sessions, backups and provider records separately.
+There is no automatic expiry. Pausing, archiving, unlinking or removing a profile preserves history. Before removing the entire local library, preserve the records you need and check for unfinished recovery. Fully quit the app and identify the exact `Library` folder shown in Settings. Removing it loses history and recovery for all projects, including the library’s private routing settings and its required preflight flag. After switching editions or rebuilding the library, verify the selected library and route policy before enabling agent launches. Leave original projects and provider profiles alone. Manage exported files, original sessions, backups and provider records separately.
 
 [Report a security concern](../SECURITY.md) · [Threat model](threat-model.md) · [Agent support](agent-support.md)

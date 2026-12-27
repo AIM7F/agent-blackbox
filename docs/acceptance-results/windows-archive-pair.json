@@ -1,0 +1,46 @@
+{
+  "schema": "agent-blackbox.archive-pair.v1",
+  "result": "PASS",
+  "package_report_sha256": "bcde25eff9e2a674edfa5a3cdfe9c372a7022f7d3e86c103d6f9437040b31452",
+  "version": "0.1.3",
+  "tree_digest": "aa4e224b389c537f24cf116d714b5cf62b215371c8eb399702822280043c6aa7",
+  "desktop_sha256": "c44efd07e4e99849ee9cedf9c4a91bea89a0f4859cb098b5bd4d20342120086c",
+  "portable_sha256": "b3d26ffea36a247cb1e2d99ac7c1e69631a9fc913f060256f071f60fed8d24b5",
+  "installer_sha256": "69ea17ec45a9ee06acf53b915007a6c1226e4f880161e923b148ae7b6ef36559",
+  "runtime_sha256": "85b71d8c6ec1905935f74be0c9869aae198d00e98f39df699ec66f9c5a84cecd",
+  "uninstaller_sha256": "277f7f1b4b62fb4d3f26ba8a35594f2cbb33c344d8432548a76a4b3a6d70261c",
+  "entry": "session-zero",
+  "session": "guest-local-system",
+  "requested_memory_mb": 4096,
+  "network": "Disable",
+  "runs": [
+    {
+      "receipt_sha256": "9e20cee28f64b2903a7926747f7d570ae4492fdceac88139f7e9bef2ec849b48",
+      "unit_zip_sha256": "baf6671da11320889631ecffbe986eea879d43c93e6d0f4524ba19132017be4d",
+      "nonce_sha256": "c471a78b05bbd59d0a73175c892c1cdfd0fdb063854ee95c0cb1d21a1afd027d",
+      "service_checks": 14,
+      "passed": 360,
+      "skipped": 0,
+      "disposed": true
+    },
+    {
+      "receipt_sha256": "8923db30c647c3a3608c6382e993bc6ff58b885451a7a27098c2c4c662ffdf96",
+      "unit_zip_sha256": "e2a82297c9f9d2015c70a6cc35fc6caad15a51c8282b0c5702f6ee7ee28bf238",
+      "nonce_sha256": "5d7601b7130b2b31ff473284482ff37399ef28296ce2b78441dc8400b4ead07a",
+      "service_checks": 14,
+      "passed": 360,
+      "skipped": 0,
+      "disposed": true
+    }
+  ],
+  "unit_entries": 52,
+  "unit_content_sha256": "d5db2215bcd749c186811ac60ed461681647e8eb81e2b2992f3c9f4bd55f8e5c",
+  "helper_content_sha256": "0a333d195087ad33d1e1af8b433615855b39d392721115bdb5237a1c0b554ced",
+  "backend_sha256": "d3539725fb0465701585ac5b8d22b4d6dfc04d7107a44fb3a49d3bf7161e86f6",
+  "fixture_sha256": "0acac79ad9da287913994aa32282aeba0aca17811257a713130b23d509f9f267",
+  "git_fixture": "0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd",
+  "distinct_runs": true,
+  "non_overlapping": true,
+  "same_unit_contents": true,
+  "scope": "Two reported offline Session 0 runs only. Earlier failures stand. No proof of origin, measured RAM, continuous isolation, interactive UX or live providers."
+}

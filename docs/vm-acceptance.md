@@ -148,3 +148,42 @@ For the optional Sandbox test, supply only the reviewed test kit in a dedicated 
 Adding `--unit-git` to `--unit --session-zero` stages the reviewed local Git for Windows 2.55.0.windows.5 x64 executable and four libraries. This optional fixture is bound to a fixed digest. Only the local Git test may run the approved arguments. Its temporary profile is empty, with no credential helpers or copied settings. The verifier's `--headless --require-git` combination requires the exact local operations, modified and staged observations, unchanged tools and zero skipped tests. Never redistribute the private test input directory or unit archive. Other builds can use the ordinary suite without these binaries and report the missing Git case explicitly.
 
 Use `--session-zero` for an explicitly headless installation lifecycle and `--headless` to verify its saved report. The optional controller flag `--unit` adds indexed test fixtures. A headless receipt automatically includes unit verification when requested. The default verifier still requires both installed and portable UI evidence. Use `--service-only` exclusively to describe a partial result, never as a release gate.
+
+## Repeat the 0.1.3 offline checks
+
+The [0.1.3 package record](acceptance-results/windows-archive-package.json) identifies the tested build. Its SHA-256 is `bcde25eff9e2a674edfa5a3cdfe9c372a7022f7d3e86c103d6f9437040b31452` for the exact UTF-8 file with LF line endings. Keep a trusted copy of the checkout and the original local packages. A fresh build can have different byte hashes. Pinned checks will refuse a different build.
+
+### Two installation runs
+
+Use the reviewed setup, portable ZIP and unpacked directory under `release`. The unit suite requires the pinned Windows Git fixture described in [Guest unit tests](guest-unit-tests.md). Use two new directories on a local disk. Run one guest at a time. Keep the original reports and read-only inputs private. Do not upload the Git or Python executables as test evidence.
+
+```powershell
+python -I -B acceptance/windows_sandbox.py --offline-sandbox --session-zero --memory-mb 4096 --unit --unit-git --timeout 900 --work C:\ABX-Lab\unit-A
+python -I -B acceptance/windows_sandbox.py --offline-sandbox --session-zero --memory-mb 4096 --unit --unit-git --timeout 900 --work C:\ABX-Lab\unit-B
+python -I -B acceptance/verify_archive_pair.py --package-report docs/acceptance-results/windows-archive-package.json --run C:\ABX-Lab\unit-A\report.json C:\ABX-Lab\unit-A\input\unit.zip --run C:\ABX-Lab\unit-B\report.json C:\ABX-Lab\unit-B\input\unit.zip
+```
+
+The [recorded pair](acceptance-results/windows-archive-pair.json) has two distinct controller receipts, two run markers and non-overlapping start and finish times. Each run required 360 passed tests, no skips, 14 service checks, the pinned Git tools and a match between installed and portable files. Requests for 4096 MB describe the configuration. They do not measure the guest's peak working set. The earlier [0.1.2 failure](acceptance-results/windows-consent-guest-repeat.json) is retained separately.
+
+### Reproduce first use from a private local ZIP
+
+The host launcher stages only the pinned Node executable, 196 files from three Playwright packages, two exercise scripts, a guest entry script, digests, a one-time run marker and the verified ZIP. It maps this new input read-only and a separate empty output directory writable. It requests disabled networking, graphics acceleration, clipboard, printer and audio/video redirection. It starts a new Sandbox using its own identifier and disposes only that guest. No installer, browser, AI provider or project is launched on the host.
+
+Use the reviewed CPython 3.13 installation and a locally available Windows Sandbox CLI. Ensure `C:\ABX-Lab` already exists as a private fixed-disk directory. Supply the original 0.1.3 portable ZIP, Node for Windows x64 24.19.0 and locked Playwright 1.66.1 dependencies. `--modules` defaults to the repository's `node_modules`. A copied clean Windows dependency directory is valid. No download or account access is part of the command.
+
+```powershell
+python -I -B acceptance/windows_portable.py --offline-sandbox --work C:\ABX-Lab\first-A --portable C:\ABX-Lab\Agent-Blackbox-0.1.3-x64-Portable.zip
+python -I -B acceptance/verify_sandbox_window.py --package-report docs/acceptance-results/windows-archive-package.json --lab C:\ABX-Lab\first-A\window-lab.json C:\ABX-Lab\first-A\output\first-use.json
+```
+
+The ordinary desktop check still requires an interactive standard user. This separate test runs the portable Electron app in an offline LocalSystem Session 0 guest. Native folder and Markdown path selection are supplied by the harness. The [exercise](acceptance-results/windows-archive-first-use.json), [lab boundaries](acceptance-results/windows-archive-window-lab.json) and [independent review](acceptance-results/windows-archive-window-review.json) are kept as separate records. Review of the three JSON files alone cannot prove their origin or real-world usability. Never infer that a different application was stopped, that a person's account was tested, or that network isolation was monitored continuously.
+
+### Historical library and interruption tests
+
+Inside a separate disposable guest, run the following with copies of the two checked portable ZIPs. It opens an artificial library with each embedded service. The test leaves the installed user's data alone and does not install over an earlier program.
+
+```powershell
+python -I -B acceptance/upgrade_library.py --transition consent-to-summary --before C:\ABX-Lab\Agent-Blackbox-0.1.2-x64-Portable.zip --after C:\ABX-Lab\Agent-Blackbox-0.1.3-x64-Portable.zip
+```
+
+The standalone service runner supports `--stress-cycles 12` on source. Its interruption targets are its own child processes. The [interruption receipt](acceptance-results/windows-archive-stress.json) covers the files in that generated project. See the earlier guest instructions for the separate application-restart and synthetic queue drills. Real account logins and host-network changes are outside this procedure.

@@ -85,7 +85,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Archive and guest verifier tests failed." }
           python -B -m unittest acceptance.test_delivery_checks acceptance.test_multi_receipt acceptance.test_recovered_mixed acceptance.test_upgrade_library acceptance.test_privacy_roundtrip acceptance.test_verify_patch
           if ($LASTEXITCODE -ne 0) { throw "Delivery evidence tests failed." }
-          python -B -m unittest acceptance.test_verify_consent acceptance.test_guest_repeats acceptance.test_archive_pair acceptance.test_sandbox_window
+          python -B -m unittest acceptance.test_verify_consent acceptance.test_guest_repeats acceptance.test_archive_pair acceptance.test_sandbox_window acceptance.test_windows_portable
 
       - name: Test account binding, queue state, export safety and re-import
         run: |

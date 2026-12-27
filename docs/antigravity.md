@@ -4,7 +4,7 @@
 
 ## 中文
 
-第一次使用，建议让 **Antigravity CLI 写功能，Codex 写测试，再由另一个 Codex 进程审查**。这是 Windows 便携版已验证过的分工。Antigravity 接入仍属实验性功能。
+第一次使用，建议让 **Antigravity CLI 写功能，Codex 写测试，再由另一个 Codex 进程审查**。这是 0.1.0 的 Windows 便携版实测过的分工，0.1.3 未用真实模型重测。Antigravity 接入仍属实验性功能。
 
 **为什么要选 Codex 审查？** Antigravity CLI 的测试记录缺少可核验的退出码。由它审查时，改动保留在副本中，无法在应用内合并。
 
@@ -42,7 +42,7 @@
 
 ## English
 
-For a first run, let **Antigravity CLI implement the feature, Codex write tests and a separate Codex process review**. This combination was verified in the Windows portable app. Antigravity support remains experimental.
+For a first run, let **Antigravity CLI implement the feature, Codex write tests and a separate Codex process review**. This combination was verified in the 0.1.0 Windows portable app. The 0.1.3 trials used local fixtures. Antigravity support remains experimental.
 
 **Why choose Codex for review?** Antigravity CLI does not report a verifiable test exit code. When it reviews the work, changes stay in copies and the app cannot merge them.
 
@@ -78,11 +78,11 @@ Development and testing use separate copies. At **Ready to integrate**, choose *
 
 **Accounts, models and routing.** Antigravity uses its existing default environment. Account switching and native chat recovery are unavailable here. Use **Recovery & handoff** to send a reviewed brief to a new task. Without an explicit model, Antigravity CLI may choose a model other than Gemini. If a fixed exit is required, confirm the [private policy](threat-model.md#optional-antigravity-preflight) and an explicit Gemini model before starting. The check covers one connection before an Antigravity launch. It cannot guarantee later traffic or Codex's route. Codex uses its own environment.
 
-## 交付包验证 · Delivery build
+## 早期 0.1.0 便携版实测 · Earlier 0.1.0 portable build
 
 反重力编写时长转换程序，Codex 同时编写测试。两方使用不同工作目录，第三个进程随后审查。完成[并行开发](acceptance-results/windows-delivery-inspection.json)和[备份合并](acceptance-results/windows-delivery-integrated.json)后，[独立验证](acceptance-results/windows-delivery-merge.json)编译了最终文件，重跑 10 项生成测试，另查 24 个输入和命令行输出。没有把其他轮次的测试累加。本轮没有故意中断运行中的服务商代理。
 
-The delivered portable app ran Antigravity and Codex in parallel, then launched a separate Codex reviewer. After approval the merged files passed 10 generated tests, 24 additional inputs and a command-line check. The following links describe an earlier build.
+The earlier 0.1.0 portable app ran Antigravity and Codex in parallel, then launched a separate Codex reviewer. After approval the merged files passed 10 generated tests, 24 additional inputs and a command-line check. The following links describe an earlier build.
 
 ## 早期验收记录与官方资料 · Earlier evidence and references
 

@@ -1,0 +1,24 @@
+{
+  "schema": "agent-blackbox.upgrade.v1",
+  "result": "PASS",
+  "stage": "complete",
+  "checks": [
+    "earlier_runtime_saved_two_versions",
+    "paused_edit_and_decision_survive_earlier_reopen",
+    "upgrade_preserves_pause_history_and_decision",
+    "prior_versions_read_excluded_note_stays_hidden",
+    "explicit_resume_captures_paused_edit",
+    "consent_backup_and_one_file_restore",
+    "reopened_library_backup_and_untouched_hours",
+    "restored_backup_and_reopened_paused_library",
+    "moved_project_saved_summary_round_trip_without_live_or_team_access"
+  ],
+  "transition": "consent-to-summary",
+  "previous_version": "0.1.2",
+  "updated_version": "0.1.3",
+  "previous_zip": "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434dd9b5755a8",
+  "updated_zip": "b3d26ffea36a247cb1e2d99ac7c1e69631a9fc913f060256f071f60fed8d24b5",
+  "previous_source": "d591cbb934f94e1890912d04270ea6df4767364b488bb0c0493ab25cbf465887",
+  "updated_source": "39435cf41af52ad6cb6be65e6a773e221fee0b5312d4ef6078bfa8ed43f11d90",
+  "scope": "Synthetic library and private IPC with packaged runtimes. No user database or provider. Older records remain on disk. This is not a retroactive secret purge."
+}

@@ -25,7 +25,7 @@ React views and ui/src/api.ts
 
 With the tray enabled, closing the window hides it. Opening the app again brings the existing instance forward. The two main processes compare a digest of the allowed launch environment. If it differs or cannot be compared, the running instance warns that it still uses the original environment. To load changed proxy or profile settings, quit from the tray and relaunch. A second launch never replaces an active service's environment.
 
-## Private IPC for app release 0.1.2
+## Private IPC for app release 0.1.3
 
 The desktop and service ship together. **`state.version` is the application release.** The internal IPC has no independent version negotiation or external compatibility guarantee. Each SQLite schema currently uses `user_version = 1`. The portable [continuity protocol 1.0](protocol.md) has its own explicit format and version.
 
@@ -68,7 +68,11 @@ Windows directory notifications trigger a scan after a quiet interval or sustain
 
 ## Recovery with and without the original folder
 
-**Read saved history.** Timeline reads versions and file lists through `RescueVault`, which checks the library's recorded folder identity without opening the checkout or replaying pending writes. It uses a private temporary copy when SQLite sidecar files require one. A missing or replaced project folder can still have readable history. Unarchiving a project whose folder or profile cannot be verified makes it visible with observation paused. Live comparisons, in-place writes, fresh project briefs and new work still require the original verified root.
+**Read saved history.** Timeline reads versions and file lists through `RescueVault`, which checks the library's recorded folder identity without opening the checkout or replaying pending writes. It uses a private temporary copy when SQLite sidecar files require one. A missing or replaced project folder can still have readable history. Unarchiving a project whose folder or profile cannot be verified makes it visible with observation paused. Live comparisons, in-place writes, current queue information and new work require the original verified root.
+
+**Read a saved brief.** An explicit `packet` call with `saved: true` uses project-scoped events and saved snapshot metadata. It never opens the checkout, account folder or team queue. Missing and replaced folders are a normal reason to use this path. Within one read transaction, `RescueVault` checks the directory binding and the registered snapshot ID and metadata. Two registrations may legitimately share a checkout. A conflicting snapshot registered to another scope, or a missing checkpoint, stops the read. A newer capture whose registry update was interrupted can still be read if the index points to a valid older checkpoint in the same history. This detects accidental swaps and does not authenticate a rewritten database.
+
+The renderer checks the saved-only extension, empty runs, recipient and JSON against the object it received. It discards prior context when the source changes and offers local copy and export only. Saving checks both the registered paths and the directory identities above the chosen destination, including renamed project and named account directories. A move across file systems creates a new identity.
 
 **Save a separate copy.** Main picks a local parent folder. The service checks space and verifies the selected snapshot's complete manifest and content. The preview shows the proposed destination, counts, size, skipped items and a sample of paths. A short-lived, single-use confirmation binds the project, version, manifest and destination. Saving rechecks them, writes the covered files and directories to a fresh staging folder, then verifies the tree before publishing it under a new name. It cannot overwrite a project or redirect into a registered profile or the library. A leftover `.incomplete` folder may contain partial data. The new copy needs its own registration for protection.
 

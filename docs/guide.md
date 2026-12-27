@@ -47,7 +47,7 @@ When only excluded media or large files were present, there may be nothing to re
 2. If Antigravity will develop the feature and you want to integrate it, tick the separate box allowing Codex to write tests and review changes. **Codex also receives the same summary and project copy.**
 3. Choose **Start handoff** and expand **Check the exact summary**. Editing the summary leaves project files intact. Choose **Allow and start** only if the selected agents may receive the summary and copies of the covered files and use your quota.
 
-Language changes preserve edits. Copy or save the draft before leaving. If the recipient disappears, save the draft before discarding edits and choosing another account. If the developer goes offline, the tester and reviewer do not automatically take over development.
+Language changes preserve edits. Copy or save your draft before leaving, switching projects, renaming or moving a folder. A change of source clears the draft and any pending approval. If the recipient disappears, save the draft before discarding edits and choosing another account. If the developer goes offline, the tester and reviewer do not automatically take over development.
 
 **Keep the edited text.** Choose **Copy summary** or **Save text**. Your edits apply to the text copy or this handoff only. JSON import and export are disabled while you have edits.
 
@@ -55,7 +55,9 @@ Language changes preserve edits. Copy or save the draft before leaving. If the r
 
 In the destination project, choose **Import JSON**, check the account and material, then confirm. This adds one summary note of up to 12,000 characters. A later handoff can quote up to 800 characters of that note. Keep the original JSON. Importing the summary restores no files or sessions. Ignore instructions inside untrusted notes.
 
-In 0.1.2 the recovery screen may be unable to prepare a summary when the original folder has moved or been replaced. The timeline still lets you save a separate copy. Protecting the new folder starts a separate history. Past events and permissions stay with the original project.
+**Folder moved or replaced?** Open **Recovery & handoff → Recover work**. If you see the saved-records notice, check the goal and last saved files. Copy the summary or save it outside project and account folders. Current files and team progress are unknown. Session launch and handoff are unavailable here. If the library cannot be verified, keep it intact and find the matching backup.
+
+To recover code, choose **View saved file versions**, save a separate project copy in Timeline, and add the copy as a new project. The new folder starts its own history. Past events and permissions stay with the original project.
 
 If the queue reports an unsaved result, keep the application open and check free space on the library drive. Wait for the result to save before resuming any paused work. Avoid starting a duplicate request.
 

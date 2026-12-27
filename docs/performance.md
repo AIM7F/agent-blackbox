@@ -1,5 +1,24 @@
 # Windows recording performance
 
+## 0.1.3 · Packaged service under continuous edits
+
+[Raw observations](acceptance-results/windows-archive-soak.json) · [Independent checks](acceptance-results/windows-archive-soak-review.json)
+
+A disconnected 4 GiB Windows Sandbox ran the recording service extracted from the 0.1.3 portable release. Each of the three phases used a synthetic directory with 5,000 files plus one changing file. The harness waited between edits, requested history and compared the saved version to the expected contents. The initial scan is separate. No editor, renderer, agent account or external service participated.
+
+| Observation | Result |
+| --- | ---: |
+| Requested duration / observed phases | 3,600 / 3,603.047 seconds |
+| Verified writes / service samples | 221 / 1449 |
+| Slowest recorded save observation | 29.882 seconds |
+| Service CPU time as a share of one logical core | 11.711% |
+| Highest sampled working set | 37.69 MiB |
+| Final test data on disk | 5,220,696 bytes |
+
+A readback includes polling and scheduling delays. Sampled memory can miss peaks. The CPU figure uses one core, excluding the desktop, the test client and the OS. The test does not exercise rapid concurrent edits, a full workday, power loss or a real provider. Earlier interrupted and successful trials below remain independent.
+
+**中文说明**　在断网沙盒中，0.1.3 便携版的记录服务对 5,001 个测试文件持续运行一小时，逐次核对了 221 次自动保存。最慢一次从写入到观察到保存用时 29.882 秒。采样工作集最高 37.69 MiB，平均约占一个逻辑核心的 11.711%。没有计入桌面窗口和测试工具，也未测整日运行或真实断电。
+
 ## Additional interrupted trials · retained for comparison
 
 The desktop harness samples a live portable process. The service harness requests blocking history and file previews over private pipes. Those requests differ from the optional short-wait timeline polls in the renderer. The 125 ms lock wait applies only to an opted-in history or event request. It does not guarantee a full response, a completed scan or a file preview within that time.

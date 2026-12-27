@@ -4,6 +4,21 @@
 
 **以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
 
+## 0.1.3 本地预览 · 0bf8090
+
+本轮全部测试在关闭网络的 Windows Sandbox 中执行。源码树 `f2221742b84e7d5091d7f6161bf36ab754ae4d9a` 对应应用提交 `0bf8090`。验收脚本与文档由后续提交完善。下列数字来自独立运行，覆盖范围有重叠。
+
+| 场景 | 结果与复核入口 |
+| --- | --- |
+| 包和服务 | [打包检查](acceptance-results/windows-archive-package.json)核对 151 个文件、32 个 Python 源文件和 9 项 ASAR 内容。[服务源码](acceptance-results/windows-archive-source.json)通过 29 项，[打包服务](acceptance-results/windows-archive-packed.json)通过 24 项。二者记录的 Python 源码摘要一致。 |
+| 连续记录 | [一小时持续修改](acceptance-results/windows-archive-soak.json)核对 221 次保存，另有[独立复核](acceptance-results/windows-archive-soak-review.json)。[性能数据](performance.md)只涉及便携版后台服务。 |
+| 安装、卸载、重装 | [两次独立运行](acceptance-results/windows-archive-pair.json)各 360 项单测通过，零跳过。每次包含 Git 状态检查、14 项服务检查和重装后历史核对。使用 LocalSystem、Session 0 和指定目录。 |
+| 实际 GUI | [中文新手路径](acceptance-results/windows-archive-first-use.json)与[独立核验](acceptance-results/windows-archive-window-review.json)、[双工程](acceptance-results/windows-archive-multi-project.json)、[选择性恢复](acceptance-results/windows-archive-timeline.json)和[工程移走后的摘要与副本](acceptance-results/windows-archive-moved.json)。测试驱动操作已打包的 Electron 窗口，原生路径选择由驱动提供。 |
+| 升级和中断 | [旧版记录库迁移](acceptance-results/windows-archive-upgrade.json)用两个版本的便携服务读取同一份合成记录库，完成 9 项检查。[强制结束再启动](acceptance-results/windows-archive-restart.json)保留版本和决策。[随机中断](acceptance-results/windows-archive-stress.json)在合成目录中检查 12 轮，8 次回到写入前、4 次为写入后状态。没有观察到文件混合状态。 |
+| 模拟输入 | [浏览器渲染层](acceptance-results/windows-archive-renderer.json)覆盖 7 组脚本、93 项检查。[任务队列](acceptance-results/windows-archive-queue.json)包含中断、其他工作继续和受控合并。均未调用真实模型。 |
+
+[发布说明](release-notes-0.1.3.md)列出了用户能恢复什么、未测项目和重新验收的方法。此版没有使用真人账号、真实供应商服务、常规桌面安装、整机断电或系统重启。
+
 ## 0.1.2 本地预览 · 286206d
 
 [安装包与免安装版](acceptance-results/windows-consent-package.json)对应 [0.1.2 发行说明](release-notes-0.1.2.md)。以下结果区分已安装程序、便携桌面、服务进程和合成测试。各组数据不相加。

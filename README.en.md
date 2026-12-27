@@ -6,11 +6,11 @@ Agent Blackbox is a Windows x64 desktop app that helps you pick up a coding proj
 
 **File protection and recovery summaries work offline.** You can start without a coding agent, account or API key.
 
-**Local Windows x64 preview 0.1.2.** The installer SHA-256 starts with `8adc308d` and the portable ZIP starts with `f4fd7eed`. [Complete digests](docs/acceptance-results/windows-consent-package.json) · [Release notes](docs/release-notes-0.1.2.md)
+**Local Windows x64 preview 0.1.3.** The installer SHA-256 starts with `69ea17ec` and the portable ZIP starts with `b3d26ffe`. [Complete digests](docs/acceptance-results/windows-archive-package.json) · [Release notes](docs/release-notes-0.1.3.md)
 
-Check earlier exports before sharing. Upgrading rechecks eligible project files but retains past snapshots and copies. Some credential formats in synthetic examples were missed, and certain symbolic references were excluded from backups. Compare the [earlier failures](docs/acceptance-results/windows-patch-boundaries-incomplete.json) with the [current checks](docs/acceptance-results/windows-consent-boundaries.json).
+**After upgrading, check a fresh save.** Paused and archived projects keep their state. When ready, resume protection and save a version manually. Check the included files and exclusions. New saves use the current checks. Earlier snapshots, working copies and exports remain. Review them before sharing. [Earlier findings](docs/acceptance-results/windows-patch-boundaries-incomplete.json) · [0.1.2 retest](docs/acceptance-results/windows-consent-boundaries.json)
 
-The [live Codex and Antigravity collaboration](docs/acceptance-results/windows-audit-mixed.json) ran on 0.1.0. Another attempt replaced an interrupted worker but the reviewer could not verify the tests, so the changes were held for inspection. Testing on 0.1.2 covers local integration and synthetic fixtures. A live-provider rerun remains outstanding.
+The [live Codex and Antigravity collaboration](docs/acceptance-results/windows-audit-mixed.json) ran on 0.1.0. Another attempt replaced an interrupted worker but the reviewer could not verify the tests, so the changes were held for inspection. Testing on 0.1.3 covers local integration and synthetic fixtures. A live-provider rerun remains outstanding.
 
 ## Protect your first project
 
@@ -27,7 +27,7 @@ Save edits in your editor as usual. Closing the window normally keeps protection
 | What happened? | What to do |
 | --- | --- |
 | A file was overwritten | In **Timeline**, pick an earlier version and choose **Compare & restore**. All changes start selected, even those hidden by a filter. Select only the files you need, click **Restore**, then check replacements and deletions before **Back up and restore**. |
-| The entire folder moved or was lost | In **Timeline**, select the version and **Save a new project copy**. Review the destination and included files, then confirm. Only protected files can be recovered. |
+| The entire folder moved or was lost | Open **Recover work** to copy a brief from verified local records. To recover files, select the version in **Timeline** and choose **Save a new project copy**. |
 | A conversation disappeared | Choose **Recover work**. Link a matching local log if available. Try **Resume session** when offered, or paste the reviewed summary into a new conversation. A summary cannot recover missing messages. |
 | A different agent needs to continue | In **Recovery & handoff → Hand off**, check the recipient. You can copy the edited summary, choose **Save text**, or authorize a handoff. To export the [full JSON packet](docs/protocol.md) after editing, save your draft first, select **Discard edits**, then review the full export. |
 | A task needs multiple workers | In **Overview**, describe the goal and check the team and assignments. Review and attach a history summary only if needed. **Start collaboration** authorizes sharing your request, covered file copies and any attached summary with the team. You approve integration. |
@@ -38,7 +38,7 @@ The app has adapters for Codex CLI, Claude Code, Gemini CLI and Google's officia
 
 **Antigravity support is experimental.** It requires `agy.exe` on the Windows PATH and uses only the default environment. Installing the IDE alone is insufficient. Transcript import and native resume are unavailable. Choose Codex for review because Antigravity lacks the test exit codes needed for integration. Conflicts or missing test evidence block integration. If a required connection check fails, Blackbox stops that launch. A successful check cannot guarantee subsequent network traffic.
 
-In a [live handoff](docs/acceptance-results.md), Codex wrote the first module. After a service restart, Antigravity used that module to finish the feature while a separate Codex worker wrote tests. Another Codex process reviewed the changes before approval. A Codex-only run also checked interrupted work. Native session recovery for every provider remains unverified. Claude Code and Gemini CLI checks used synthetic records. See [agent support](docs/agent-support.md).
+In a 0.1.0 [live handoff](docs/acceptance-results.md), Codex wrote the first module. After a service restart, Antigravity used that module to finish the feature while a separate Codex worker wrote tests. Another Codex process reviewed the changes before approval. A Codex-only run also checked interrupted work. Native session recovery for every provider remains unverified. Claude Code and Gemini CLI checks used synthetic records. See [agent support](docs/agent-support.md).
 
 - Back up media, large files and other [excluded content](docs/vault.md) separately. Unsaved editor buffers are outside coverage.
 - Keep your library private. Preserve the standalone edition's entire `UserData` folder during upgrades. Never include it in a shared copy.

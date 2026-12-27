@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3 · Windows x64 local preview · 2026-12-27
+
+- Recover a local text or JSON brief after the original folder moves or is replaced. The brief labels current files and team progress as unknown. Starting an agent still requires a verified working folder.
+- Bind saved reads to the registered snapshot as well as the directory identity. Refuse an archive swapped between two registrations of one checkout. Detect export destinations inside renamed project and named profile folders.
+- Drop stale drafts on a source change and reject inconsistent saved-only responses. Preserve ordinary selection and backup requirements for writes.
+- Use a read-only Windows ACL query for a scheduler regression test. Retain the earlier timeout, diagnostic and failed trial. The product's access controls are unchanged.
+- Record two independent 360-test offline installation runs, a test library upgrade from 0.1.2 using packaged services and isolated desktop recovery. Strengthen evidence checks for delivery, guest test inputs and the first-use exercise. [Results and limits](docs/release-notes-0.1.3.md).
+
 ## 0.1.2 · Windows x64 local preview · 2026-12-27
 
 ### Privacy and recovery
