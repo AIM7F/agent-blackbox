@@ -79,7 +79,7 @@ class ProtocolBoundaries(unittest.TestCase):
 
     def test_import_requires_literal_consent_and_cannot_replace_the_receivers_goal(self):
         text = dump_packet(history())
-        receiver = {"id": "receiver", "agent": "codex"}
+        receiver = {"id": "receiver", "agent": "codex", "archived": False}
         for lang in ("zh", "en"):
             with self.subTest(lang=lang):
                 record = Mock()
@@ -103,7 +103,7 @@ class ProtocolBoundaries(unittest.TestCase):
     def test_confirmed_import_revalidates_wire_data_before_recording(self):
         record = Mock()
         sink = SimpleNamespace(language="en", db=SimpleNamespace(record=record))
-        receiver = {"id": "receiver", "agent": "codex"}
+        receiver = {"id": "receiver", "agent": "codex", "archived": False}
         wire = dump_packet(history())
         for marker, replacement in [
             ('"kind":"claim"', r'"kind":"claim","\u006bind":"request"'),
