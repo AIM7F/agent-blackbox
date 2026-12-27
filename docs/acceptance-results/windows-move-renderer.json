@@ -1,0 +1,232 @@
+{
+  "format": "agent-blackbox.move-renderer.v1",
+  "trials": {
+    "recovery": {
+      "format": "agent-blackbox.renderer-recovery.v1",
+      "status": "PASS",
+      "started": "2026-12-27T17:27:35.870Z",
+      "fixture": "synthetic IPC",
+      "checks": [
+        "keyboard-setup-without-agents",
+        "session-link-consent-and-partial-record",
+        "native-resume-denial-and-unlink-consent",
+        "handoff-draft-consent-and-explicit-reviewer",
+        "inert-import-preview-and-cancellation",
+        "browse-paged-files-and-preview-tabs",
+        "stale-compare-refresh-and-hidden-selection",
+        "language-round-trip-keeps-reviewed-copy",
+        "discard-regenerates-in-current-language",
+        "switch-project-and-recipient-without-draft-crossover",
+        "lost-recipient-closes-consent-without-substitution",
+        "blank-draft-never-restores-or-sends-default-summary",
+        "lost-reviewer-invalidates-previous-consent",
+        "storage-startup-retry-interruption-and-agent-rescan",
+        "timeline-pagination-and-no-change-capture",
+        "bilingual-json-review-cancel-and-goal-source-disclosure",
+        "edited-summary-allows-one-click-text-only",
+        "json-save-uses-reviewed-bytes-after-denial-and-cancel",
+        "json-preview-grant-expires-on-recipient-or-project-change",
+        "missing-folder-revokes-draft-and-handoff-allows-explicit-local-export",
+        "undetected-replacement-falls-back-once-without-a-recipient",
+        "invalid-or-unreadable-archive-never-exposes-previous-content",
+        "late-saved-reply-after-project-change-cannot-replace-live-summary",
+        "same-name-projects-identified-before-handoff-or-json-save",
+        "folder-recovery-never-reuses-draft-recipient-or-consent-automatically",
+        "saved-draft-never-crosses-source-profile-or-project",
+        "keyboard-recipient-retains-focus-without-taking-it-back"
+      ],
+      "unexpectedRequests": 0,
+      "ui_sha256": {
+        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
+        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
+      },
+      "browser": "159.0.8154.113"
+    },
+    "beginner": {
+      "format": "agent-blackbox.renderer-beginner.v1",
+      "status": "PASS",
+      "started": "2026-12-27T17:27:55.794Z",
+      "fixture": "synthetic IPC, single-use picker grants",
+      "checks": [
+        "welcome_picker_cancel_and_modal_change_cancel",
+        "project_consumed_grant_requires_reselection",
+        "initial_save_reports_progress_only_after_confirmed_selection",
+        "fresh_project_selection_and_empty_coverage",
+        "pause_double_click_and_denied_resume",
+        "failed_save_does_not_claim_success_then_first_covered_version",
+        "recovery_to_restore_review_with_delete_then_escape",
+        "deselect_all_reselect_one_back_and_close_without_writing",
+        "session_consumed_grant_requires_reselection",
+        "fresh_session_consent_can_still_be_cancelled",
+        "profile_consumed_grant_requires_reselection",
+        "fresh_profile_selection_keeps_label_and_requires_add",
+        "compact_navigation_exposes_issues_in_other_projects",
+        "no_provider_restore_or_unplanned_actions"
+      ],
+      "failures": [],
+      "unexpectedRequests": 0,
+      "unexpectedIpc": 0,
+      "liveProvider": false,
+      "source_version": "0.1.4",
+      "ui_sha256": {
+        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
+        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
+      },
+      "browser": "159.0.8154.113",
+      "rejected_replays": [],
+      "finished": "2026-12-27T17:28:03.875Z"
+    },
+    "states": {
+      "format": "agent-blackbox.renderer-states.v1",
+      "started": "2026-12-27T17:28:04.705Z",
+      "fixture": "synthetic IPC",
+      "status": "PASS",
+      "checks": [
+        "empty-version-never-claims-covered-files",
+        "portable-manual-start-and-tray",
+        "portable-low-space-empty-recovery-and-clear",
+        "portable-low-space-active-project-zh",
+        "installed-sign-in-denial-and-retry",
+        "no-agents-export-only-and-restored-availability",
+        "profile-picker-denied-then-remove-with-consent",
+        "profile-disappears-without-silent-substitution",
+        "blocked-agent-native-resume-and-experimental-gate",
+        "narrow-work-uses-one-writer-and-independent-review",
+        "mixed-role-preview-swap-reset-and-unavailability",
+        "first-use-agent-settings-preserve-team-and-request",
+        "draft-project-isolation-archive-and-window-reload",
+        "team-history-respects-edits-recipient-change-and-removal",
+        "new-run-draft-retained-on-failure-cleared-on-acceptance",
+        "pending-save-prevents-completion-and-duplicate-runs",
+        "active-pause-stop-resume-and-keyboard-consent",
+        "blocked-and-paused-participants-cannot-resume",
+        "task-takeover-reassign-and-required-route",
+        "old-confirmation-cannot-change-a-new-owner-attempt-or-status",
+        "reassignment-recipient-disappears-without-account-fallback",
+        "unverified-review-evidence-and-reviewer-only-retry",
+        "reopen-distinguishes-matching-files-from-a-verified-backup",
+        "unidentified-legacy-owner-requires-explicit-assignment",
+        "partial-integration-allows-review-only-no-reassignment",
+        "approved-conflict-block-and-safe-merge-cancellation",
+        "running-item-23-redirect-and-cross-page-navigation",
+        "missing-original-choose-older-copy-and-cancel",
+        "copy-stale-consent-and-new-destination-receipt",
+        "legacy-history-explicit-consent-never-resumes-run"
+      ],
+      "unexpectedRequests": 0,
+      "liveProvider": false,
+      "startup": "not modified",
+      "ui_sha256": {
+        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
+        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
+      },
+      "browser": "159.0.8154.113"
+    },
+    "pending": {
+      "format": "agent-blackbox.renderer-pending.v1",
+      "status": "PASS",
+      "started": "2026-12-27T17:28:34.802Z",
+      "fixture": "synthetic IPC and virtual clock",
+      "checks": [
+        "initial_busy_has_one_status_not_empty_or_error",
+        "bounded_backoff_then_automatic_recovery",
+        "busy_refresh_preserves_selected_version",
+        "pagination_and_tab_changes_cancel_obsolete_retries",
+        "busy_events_preserve_rows_and_refresh",
+        "pending_replaces_empty_and_real_errors_stop_retries",
+        "switch_project_drops_prior_wait_and_localizes_status",
+        "late_ipc_cannot_cross_projects_or_start_another_retry",
+        "leaving_timeline_stops_reading"
+      ],
+      "unexpectedRequests": 0,
+      "ui_sha256": {
+        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
+        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
+      },
+      "browser": "159.0.8154.113",
+      "retry_ms": [
+        1000,
+        2000,
+        4000,
+        5000,
+        5000
+      ],
+      "peak_reads": 1,
+      "finished": "2026-12-27T17:28:37.226Z"
+    },
+    "requirements": {
+      "format": "agent-blackbox.renderer-requirements.v1",
+      "status": "PASS",
+      "fixture": "synthetic read-only IPC",
+      "liveProvider": false,
+      "checks": [
+        "collapsed-until-requested-and-no-item-level-pass",
+        "pause-retains-evidence-but-blocks-merge-preview",
+        "unmatched-receipt-not-shown",
+        "narrow-test-run-matches-node-evidence-without-an-invented-author",
+        "handoff-source-plain-text-and-current-assignments",
+        "cancelled-setup-only-for-corresponding-failed-tool",
+        "no-unapproved-history-or-unsupported-plans"
+      ],
+      "unexpectedRequests": 0,
+      "unexpectedIpc": 0,
+      "ui_sha256": {
+        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
+        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
+      },
+      "browser": "159.0.8154.113"
+    },
+    "selection": {
+      "format": "agent-blackbox.renderer-selection.v1",
+      "status": "PASS",
+      "fixture": "synthetic IPC",
+      "started": "2026-12-27T17:28:42.995Z",
+      "checks": [
+        "restore-only-original-selection-after-new-deletion",
+        "identical-add-delete-and-replace-retained-after-explicit-select-all",
+        "reject-changed-content-category-and-unknown-identifiers",
+        "failed-refresh-retry-and-fresh-scope",
+        "invalidate-open-confirmation-on-background-refresh",
+        "proposal-identity-conflict-and-integration-payload",
+        "uncertain-write-requires-fresh-comparison"
+      ],
+      "unexpectedRequests": 0,
+      "ui_sha256": {
+        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
+        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
+      },
+      "browser": "159.0.8154.113"
+    },
+    "notice": {
+      "format": "agent-blackbox.renderer-notice.v1",
+      "fixture": "synthetic IPC",
+      "started": "2026-12-27T17:28:48.313Z",
+      "status": "PASS",
+      "checks": [
+        "new_project_owns_notice",
+        "same_name_projects_do_not_share_or_replay_notice",
+        "late_save_does_not_displace_current_notice",
+        "late_save_dropped_after_round_trip",
+        "zh_import_identifies_unverified_note",
+        "en_import_identifies_unverified_note",
+        "only_expected_fixture_actions"
+      ],
+      "unexpectedRequests": 0,
+      "ui_sha256": {
+        "index.html": "1183757cb549ec6a826332784c7ff99a3333ab07a5a202072469e03d1f201712",
+        "assets/index-CU6eXtqo.js": "93e9af0259da7c1be52d8e3dd0245b23689f449f6834275f7affd063f9c7a81f",
+        "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
+      },
+      "browser": "159.0.8154.113",
+      "finished": "2026-12-27T17:28:50.564Z"
+    }
+  },
+  "checks": 101,
+  "scope": "Synthetic IPC in offline Chrome. No installed application or provider run is claimed."
+}

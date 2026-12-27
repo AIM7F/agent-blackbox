@@ -1,0 +1,113 @@
+{
+  "attempts": [
+    {
+      "error": null,
+      "exit_code": 0,
+      "finished_at": "2026-12-27T17:23:16.152Z",
+      "launched_at": "2026-12-27T17:23:15.431Z",
+      "role": "implementation-1",
+      "status": "done"
+    },
+    {
+      "error": "interrupted",
+      "exit_code": 9,
+      "finished_at": "2026-12-27T17:23:15.714Z",
+      "launched_at": "2026-12-27T17:23:15.436Z",
+      "role": "tests-1",
+      "status": "failed"
+    },
+    {
+      "error": null,
+      "exit_code": 0,
+      "finished_at": "2026-12-27T17:23:16.154Z",
+      "launched_at": "2026-12-27T17:23:15.821Z",
+      "role": "tests-2",
+      "status": "done"
+    },
+    {
+      "error": null,
+      "exit_code": 0,
+      "finished_at": "2026-12-27T17:23:16.705Z",
+      "launched_at": "2026-12-27T17:23:16.241Z",
+      "role": "review-1",
+      "status": "done"
+    }
+  ],
+  "checks": {
+    "approved_files_only": true,
+    "backup_verified": true,
+    "distinct_processes": true,
+    "distinct_scratch": true,
+    "guest_identity": true,
+    "installed_payload": true,
+    "isolated_workspaces": true,
+    "merged_suite": true,
+    "missing_preview_rejected": true,
+    "offline_end": true,
+    "offline_start": true,
+    "one_self_interruption": true,
+    "original_unchanged": true,
+    "parallel_workers": true,
+    "peer_continued": true,
+    "preview_bound": true,
+    "ready_persisted": true,
+    "retained_draft": true,
+    "review_bound": true,
+    "single_retry": true,
+    "wrong_digest_rejected": true
+  },
+  "desktop_sha256": "15978fbe79b485547f71bd2e29b8c548afa0cd0d28de8fd02b57fed818d089f2",
+  "elapsed_us": {
+    "finish": 754008,
+    "implementation-1": 302993,
+    "interrupt": 354339,
+    "review-1": 1350166,
+    "self-exit": 385941,
+    "sibling-continued": 712539,
+    "tests-1": 303541,
+    "tests-2": 695169
+  },
+  "merge": {
+    "after": {
+      "duration.py": "b6151570ef5ac5fda75e7e8dd02f5c7e0ad55097e6870e7d0f748441dd1bd361",
+      "tests/test_duration.py": "6e122112b8405a035439a17b687fac4c05e355c46fd9b72a874beb785b1d156f"
+    },
+    "backup": {
+      "SPEC.md": "7c3931409d3c61235035e7dee389e5a3aa72b22c72612a119d356bb7ff10142a",
+      "duration.py": "1135218c2ce44507ddcbabfb4214106228c925b77cf5f3e738b88916951d71ca"
+    },
+    "before": {
+      "duration.py": "1135218c2ce44507ddcbabfb4214106228c925b77cf5f3e738b88916951d71ca",
+      "tests/test_duration.py": null
+    },
+    "confirmation": "fixture_allowlist",
+    "executed": 6,
+    "exit_code": 0,
+    "status": "integrated"
+  },
+  "nonce_sha256": "50c9e54e88f65af1762aba88cd730d4dd9352d2e48b08f9eb791d9c3bc62d433",
+  "result": "PASS",
+  "review": {
+    "conflict_count": 0,
+    "reviewed_files": [
+      "duration.py",
+      "tests/test_duration.py"
+    ],
+    "test_receipt": {
+      "binding": "listed",
+      "executed": 6,
+      "matched_files": [
+        "tests/test_duration.py"
+      ],
+      "runner": "unittest"
+    },
+    "tests": "passed",
+    "verdict": "approve"
+  },
+  "runtime_sha256": "85b71d8c6ec1905935f74be0c9869aae198d00e98f39df699ec66f9c5a84cecd",
+  "schema": "agent-blackbox.guest-queue.v1",
+  "script_sha256": "7ea9974675ec70ed271614404a1809f560293758060bc9eb9c92d9abb67347ab",
+  "stage": "complete",
+  "synthetic_only": true,
+  "tree_digest": "602b5c900275ebc3f85c1f8a8bc62c01c56bed48316db2327d2d7f73c06f50f6"
+}

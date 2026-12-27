@@ -1,0 +1,32 @@
+{
+  "schema": "agent-blackbox.relaunch.v1",
+  "nonce_sha256": "1a0e8caf1152970ba983e9c376daaad254a31020c423a95d2217362da76037c0",
+  "result": "PASS",
+  "stage": "complete",
+  "checks": {
+    "identity": true,
+    "offline_start": true,
+    "artifact": true,
+    "seeded": true,
+    "first_open": true,
+    "first_saved": true,
+    "parent_interrupted": true,
+    "distinct_relaunch": true,
+    "interruption_reported": true,
+    "original_versions_retained": true,
+    "second_saved": true,
+    "decision_retained": true,
+    "integrity": true,
+    "offline_end": true
+  },
+  "versions": [
+    2,
+    3,
+    4
+  ],
+  "launches": 2,
+  "forced_exits": 1,
+  "desktop_sha256": "15978fbe79b485547f71bd2e29b8c548afa0cd0d28de8fd02b57fed818d089f2",
+  "script_sha256": "e5c0d41b0c7e4e4cf1685147d01a4fab3f2b91480984669eddcb5eccefdd3997",
+  "binding": "cb90e5c391909845493806c0a0e058afd59b057f5021d7116755eed8b9c8285b"
+}

@@ -94,7 +94,8 @@ class UpgradeContracts(unittest.TestCase):
             (sub / "Hours.md").read_bytes.return_value = content
             menu = Mock()
             menu.read_bytes.return_value = b"Tea 5"
-            target.__truediv__.side_effect = {"Menu.md": menu, "empty": empty, "sub": sub}.__getitem__
+            children = {"Menu.md": menu, "empty": empty, "sub": sub, "sub/Hours.md": sub / "Hours.md"}
+            target.__truediv__.side_effect = children.__getitem__
             plan = dict(destination="output", snapshot="first", files=2, paths=["Menu.md", "sub/Hours.md"],
                         bytes=6, skipped=1, proof="new-proof") | (changes or {})
             app = Mock()

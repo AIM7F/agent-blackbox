@@ -1,0 +1,90 @@
+{
+  "format": "agent-blackbox.ui-inventory.v1",
+  "summary": {
+    "files": 12,
+    "nativeSites": 163,
+    "nativeKinds": {
+      "choice": 13,
+      "container": 1,
+      "control": 137,
+      "focus-region": 10,
+      "read-only": 2
+    },
+    "controlTags": {
+      "button": 114,
+      "input": 6,
+      "select": 2,
+      "summary": 10,
+      "textarea": 5
+    },
+    "controlBindings": {
+      "field-handler": 13,
+      "handler": 114,
+      "native-disclosure": 10
+    },
+    "componentSites": 71,
+    "linkedSites": 71,
+    "repeatedSites": 22,
+    "conditionalSites": 139,
+    "gatedSites": 91,
+    "reviewSites": 3
+  },
+  "scope": "Static JSX sites in ui/src. No controls were operated. A binding does not prove a result.",
+  "sources": [
+    {
+      "file": "api.ts",
+      "sha256": "0af6d1251d6767db193d0098d844139ef5f7d2ec29a690ee8c48479259c131b6"
+    },
+    {
+      "file": "app-context.ts",
+      "sha256": "dae15bdbdace7a4d2b3341bff557140717c14ebdd3aa81971c9903a5bc343808"
+    },
+    {
+      "file": "changes.tsx",
+      "sha256": "bf6e22766c869514c9d5e736e9e10fa89489830acc5fb9a854b819cd4d67c6e4"
+    },
+    {
+      "file": "collaboration.tsx",
+      "sha256": "74e82ded2866794cda2420308d7e204d67e819822b50791a7c9111a6096e1774"
+    },
+    {
+      "file": "diff.ts",
+      "sha256": "5be0c57f86e2ec57626107299cdab5ed4a1b9f6a5ebcfdec4c03536f4a0b30bf"
+    },
+    {
+      "file": "locale.ts",
+      "sha256": "18b28f160976897110fea22b0587f5056a2f4af14449ea5ea80a9bb51f530aaa"
+    },
+    {
+      "file": "main.tsx",
+      "sha256": "9181f704e00447ee23dd188a39dbf34df3cde445ea31c10fdffbc28fbe60872f"
+    },
+    {
+      "file": "overview.tsx",
+      "sha256": "83eed7ddd2dd05910c9a1e519797ecb56637698f0eb9812cd5b418921521e2ba"
+    },
+    {
+      "file": "recovery.tsx",
+      "sha256": "f6142f5128c3817af99a9dfe94c25ff970f64787a8450ad6fda527e0af4a778a"
+    },
+    {
+      "file": "settings.tsx",
+      "sha256": "4d95b1abe5c0919014d3ee8ba5c532806f8811e52bfebb65ec4f0ad8265d97fe"
+    },
+    {
+      "file": "shared.tsx",
+      "sha256": "23f2b89ebc7368a72b5dfb576c218257baa7681b662043ec65aaaeeebee7a055"
+    },
+    {
+      "file": "timeline.tsx",
+      "sha256": "1b32c59880a444c3f8e2919ffb4f479c5b1bc543914e1c70516787479427bd03"
+    }
+  ],
+  "limits": [
+    "Native sites and component call sites overlap. Counts are source locations, not rendered instances or test coverage.",
+    "Exercise repeated items, conditional states, permissions, busy/disabled transitions and keyboard access in the running app.",
+    "Only direct local component definitions and ordinary relative imports are linked. Computed props, aliases, wrappers, generated DOM and external components may require inspection.",
+    "No type checking, backend verification, build, Electron menus or native dialog testing is performed."
+  ],
+  "typescript": "5.9.3"
+}
