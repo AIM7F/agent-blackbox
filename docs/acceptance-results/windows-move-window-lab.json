@@ -1,0 +1,14 @@
+{
+  "schema": "agent-blackbox.window-lab.v1",
+  "network": "Disable",
+  "stopped": true,
+  "offline_start": true,
+  "offline_end": true,
+  "session": "guest-local-system",
+  "nonce_sha256": "cafc6662396cc62239cb29753b354fcf0066a27c094047e7249c11575d81fc11",
+  "exercise_sha256": "a86f48fd5f53732bc56f28b4d8110c5d699ffcafef6308ee2670a4239cf4a03b",
+  "package_sha256": "d5585ee3415d5f8cbabd511aa26bc6cb899b698dcc97bdf29bb4f8a7c1542834",
+  "exit_code": 0,
+  "started": "2026-12-27T17:15:02+00:00",
+  "finished": "2026-12-27T17:19:32+00:00"
+}

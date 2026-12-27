@@ -1,0 +1,18 @@
+{
+  "schema": "agent-blackbox.relocated-lab.v1",
+  "network": "Disable",
+  "stopped": true,
+  "offline_start": true,
+  "offline_end": true,
+  "session": "guest-local-system",
+  "nonce_sha256": "c096d0814275bc77781c95c624cf96d89103b169884ba6f70a7dbd434afa2710",
+  "exercise_sha256": "d0c2426a18f95000917f7de5b20086ea42c9f3df76c638714a9c6372057f07ea",
+  "package_sha256": "d5585ee3415d5f8cbabd511aa26bc6cb899b698dcc97bdf29bb4f8a7c1542834",
+  "exit_code": 0,
+  "started": "2026-12-27T17:11:33+00:00",
+  "finished": "2026-12-27T17:14:44+00:00",
+  "job_ms": 160816,
+  "node_sha256": "3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237",
+  "driver_sha256": "a4fb631619ea73e215eb99453e01d4b6f00a9d776f8794c483c97bc93a65e857",
+  "portable_sha256": "41798fd6b7b2490602d752caf302d29aa0b69aff6db1c439638745e53de99eb0"
+}
