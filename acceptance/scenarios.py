@@ -4,16 +4,21 @@ from __future__ import annotations
 
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from hashlib import sha256
 import json
 import math
 import os
 from pathlib import Path
 import random
+import re
 import secrets
 import shutil
+import sqlite3
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -47,6 +52,109 @@ def selection(changes: list[dict]) -> dict:
         "paths": [change["path"] for change in changes],
         "expected": {change["path"]: change["before"] for change in changes},
     }
+
+
+def _churn_counts(before: dict, after: dict, actual: dict) -> dict:
+    """Count the 26 planned paths, including the two where absence is expected."""
+    missing = object()
+    counts = {op: dict(before=0, after=0, other=0) for op in ("create", "replace", "delete")}
+    for name in before.keys() | after.keys():
+        op = "create" if name not in before else "delete" if name not in after else "replace"
+        value = actual.get(name, missing)
+        match = ("before" if value == before.get(name, missing) else
+                 "after" if value == after.get(name, missing) else "other")
+        counts[op][match] += 1
+    extra = actual.keys() - before.keys() - after.keys()
+    # Classification only. A staging-like name proves no ownership and is never ignored.
+    staged = [name for name in extra if Path(name).name.startswith(".agent-blackbox-write-")]
+    return dict(actions=counts, temporary_names=len(staged), unknown_files=len(extra) - len(staged))
+
+
+def _churn_tree(project: Path, before: dict, after: dict) -> dict:
+    """Observe the synthetic fixture without opening any unplanned files."""
+    try:
+        known = before.keys() | after.keys()
+        actual = {}
+        for path in project.rglob("*"):
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                continue
+            name = path.relative_to(project).as_posix()
+            actual[name] = None
+            if (name in known and stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                    and not (getattr(info, "st_file_attributes", 0) & 0x400) and info.st_size <= 256):
+                with path.open("rb") as stream:
+                    actual[name] = stream.read(257).decode("utf-8", errors="replace")
+        return _churn_counts(before, after, actual)
+    except Exception:
+        return {"observation": "unavailable"}
+
+
+def _churn_copy(data: Path, key: str) -> dict[str, bytes] | None:
+    """Never open the original SQLite store with a driver ahead of service replay."""
+    try:
+        if not re.fullmatch("[0-9a-f]{32}", key):
+            return None
+        folder = data
+        for part in ("", "projects", key, "history"):
+            folder /= part
+            info = folder.lstat()
+            if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+                return None
+
+        def inventory():
+            files = {}
+            for name in ("vault.sqlite3", "vault.sqlite3-wal", "vault.sqlite3-journal"):
+                try:
+                    info = (folder / name).lstat()
+                except FileNotFoundError:
+                    continue
+                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                        or getattr(info, "st_file_attributes", 0) & 0x400):
+                    return {}
+                files[name] = (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size)
+            return files
+
+        rows = inventory()
+        if ("vault.sqlite3" not in rows or "vault.sqlite3-journal" in rows
+                or sum(v[-1] for v in rows.values()) > 16 * 1024**2):
+            return None
+        image = {}
+        for name, stamp in rows.items():
+            with (folder / name).open("rb") as stream:
+                saved = os.fstat(stream.fileno())
+                if (saved.st_dev, saved.st_ino, saved.st_size) != (*stamp[:2], stamp[-1]):
+                    return None
+                image[name] = stream.read(stamp[-1] + 1)
+            if len(image[name]) != stamp[-1]:
+                return None
+        return image if inventory() == rows else None
+    except Exception:
+        return None
+
+
+def _churn_pending(base: Path, image: dict[str, bytes] | None) -> dict:
+    """Failure-only observation, never a pass criterion. Unknown layouts stay unknown."""
+    if image:
+        try:
+            with tempfile.TemporaryDirectory(dir=base, prefix="churn-observe-") as tmp:
+                for name, raw in image.items():
+                    (Path(tmp) / name).write_bytes(raw)
+                uri = (Path(tmp) / "vault.sqlite3").absolute().as_uri() + "?mode=ro"
+                with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
+                    db.execute("PRAGMA trusted_schema=OFF")
+                    db.execute("PRAGMA query_only=ON")
+                    journals, = db.execute("SELECT count(*) FROM recovery").fetchone()
+                    totals = dict(planned=0, prepared=0, published=0, collision=0, settled=0, unknown=0)
+                    for value, in db.execute("SELECT value FROM metadata WHERE key GLOB 'publication-*'"):
+                        payload = json.loads(value)
+                        state = payload[1]["state"]
+                        totals[state if state in totals else "unknown"] += 1
+                    return dict(pending=bool(journals or sum(totals.values())),
+                                journal_rows=journals, receipt_states=totals)
+        except Exception:
+            pass
+    return {"pending": None}
 
 
 class Scenarios:
@@ -1051,21 +1159,50 @@ class Scenarios:
                         "restore plan hash diverged from independently tracked source")
             self.client.send("restore", project=project_id, snapshot=initial_id,
                              **selection(diff), confirmed=True)
+            sent = time.monotonic_ns()
             # A bounded, reproducible spread of interruption *requests*. Actual
             # scheduling remains nondeterministic, so both atomic outcomes count.
             seconds = (0, 0.25, rng.uniform(0.002, 0.100))[cycle % 3]
             time.sleep(seconds)
+            requested = time.monotonic_ns()
             self.close(crash=True)
-            require(self.boot()["interrupted"], "a stress interruption was not detected")
-            history = self.call("history", project=project_id, limit=1000)
-            require(any(item["id"] == receipt["id"] for item in history),
-                    "an acknowledged checkpoint vanished after interruption")
-            latest = self.call("events", project=project_id, limit=1)
-            require(latest and latest[0]["id"] == event["id"], "a durable event was lost")
-            actual = {p.relative_to(project).as_posix(): contents(p)
-                      for p in project.rglob("*") if p.is_file()}
-            require(actual == current or actual == baseline,
-                    "an interrupted restore left mixed files or untracked staging objects")
+            # No SQL against the original database, no wait for an eventual repair.
+            stopped = _churn_tree(project, current, baseline)
+            image = _churn_copy(self.data, project_id)
+            phase = "boot"
+            actual = None
+            try:
+                require(self.boot()["interrupted"], "a stress interruption was not detected")
+                phase = "history"
+                history = self.call("history", project=project_id, limit=1000)
+                require(any(item["id"] == receipt["id"] for item in history),
+                        "an acknowledged checkpoint vanished after interruption")
+                phase = "events"
+                latest = self.call("events", project=project_id, limit=1)
+                require(latest and latest[0]["id"] == event["id"], "a durable event was lost")
+                phase = "tree"
+                actual = {p.relative_to(project).as_posix(): contents(p)
+                          for p in project.rglob("*") if p.is_file()}
+                require(actual == current or actual == baseline,
+                        "an interrupted restore left mixed files or untracked staging objects")
+            except Exception:
+                # Record only fixed labels, counts and timings. Preserve the original
+                # exception even if the optional evidence itself is unreadable.
+                failure = stats["failure_diagnostic"] = {
+                    "cycle_1based": cycle + 1, "phase": phase, "requested_delay_us": round(seconds * 1e6),
+                    "flush_to_kill_request_us": (requested - sent) // 1000, "after_kill": stopped,
+                }
+                try:
+                    replayed = (_churn_counts(current, baseline, actual) if actual is not None else
+                                _churn_tree(project, current, baseline))
+                    failure["after_restart_attempt"] = replayed
+                    later = _churn_copy(self.data, project_id)
+                    stopped["journal"] = _churn_pending(self.base, image)
+                    replayed["journal"] = _churn_pending(self.base, later)
+                except Exception:
+                    failure["observation"] = "incomplete"
+                raise
+            del image
             outcome = "before_state_observed" if actual == current else "after_state_observed"
             stats[outcome] += 1
             stats["cycles_checked"] += 1
