@@ -15,6 +15,14 @@ python -I -B acceptance/verify_evidence.py --self-test
 
 The [post-audit checker](../acceptance/verify_audit.py) requires the 331-test record, four offline renderer exercises, desktop evidence and backend reports. The [audit account](audit.zh-Hant.md) distinguishes this candidate from the one that ran live agents. The second command verifies earlier evidence. It compares the packaged and rebuilt application inventories with the desktop tests, source and packaged service reports, two different guest summaries, the CLI collaboration, the timed tray run and their recorded checks. It also detects substitutions on copies held in memory. The source comparison is for the recorded version. Omit `--match-source` to review the same observations from a newer checkout. The checker cannot authenticate the author or reconstruct private evidence. To verify the delivered bytes, follow the [build and distribution checks](build-pipeline.md).
 
+To check a library transition, the maintainer needs both original portable archives recorded in [the upgrade test](acceptance-results/windows-audit-upgrade.json). On an isolated Windows test account run
+
+~~~powershell
+python -I -B acceptance/upgrade_library.py --before "<earlier portable ZIP>" --after "<audited portable ZIP>"
+~~~
+
+The runner verifies the embedded digests before unpacking the two service runtimes. It uses one fresh synthetic library and no personal project or agent. It verifies reading older history, refusing an older sensitive file, consent before selective restore, preserving another edit and reopening a safety backup. It does not remove secrets from the older library. Do not use private history as a fixture.
+
 ## Run individual checks
 
 The [control coverage table](interaction-coverage.md) separates synthetic renderer checks from operations observed in a real process. Run the following checks without provider login. The browser checks require a local Chromium installation compatible with Playwright or a local Chrome installation. They use fresh offline contexts.

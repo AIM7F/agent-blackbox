@@ -1,10 +1,25 @@
 # 独立验收记录 / Independent acceptance record
 
-2026-12-26 · Windows 11 x64 · CPython 3.13.15
+2026-12-26 至 27 · Windows 11 x64 · CPython 3.13.15
 
 **以下记录按独立运行分别列示。** 开发期间代码在变化。每份本地验收报告的 `source_sha256` 标识所测 Python 源码，`frozen_source` 表示每次重启使用同一份已校验副本。不同运行的用例有重叠，不能相加当作单个最终安装包的通过数。
 
-## 交付程序 · 57c8240
+## 审计修正版 · ad0d2f9
+
+[缺陷与修正](audit.zh-Hant.md)逐项列出触发条件、原始目标和限制。两次内部构建均为 0.1.0，以摘要辨认。下表对应新程序，旧版真实模型数据单列在后。新版本没有新增真实模型调用。
+
+| 独立证据 | 结果与范围 |
+| --- | --- |
+| [修正版](acceptance-results/windows-audit-package.json)与[源码包独立重建](acceptance-results/windows-audit-rebuild.json) | 安装程序 `e1520897…`、程序文件树 `b40fd88a…`、免安装 ZIP `fc853e22…`。重建后文件树和便携 ZIP 完全相同。安装程序摘要不同，未证实原因。 |
+| [离线安装与测试](acceptance-results/windows-audit-guest.json) | 331 项测试全部通过，0 跳过。14 项离线服务检查，安装和重装清单各 151 个文件。仅覆盖沙箱的系统身份、会话 0、指定目录。 |
+| [强制中断与重开](acceptance-results/windows-audit-application-restart.json) | 另一台新建的禁网 Windows 沙箱在第 3 版后中断新安装的应用。重开看到前三版，继续保存第 4 版。没有对主机实施断网或中断。 |
+| [首次使用](acceptance-results/windows-audit-first-use.json)与[双工程](acceptance-results/windows-audit-multi.json) | 自动操作中文便携版，原生选择器由工具代选。三步保护，找回菜单并保留新的营业时间，重开能查四版。另一次独立测试验证了暂停、归档、恢复与只导入一条备注的边界。 |
+| [服务](acceptance-results/windows-audit-packed.json)与[源码](acceptance-results/windows-audit-source.json) | 分别通过 21 项，后端摘要同为 `5626b34c…`。未启动真实代理。反复等长改写的[快速](acceptance-results/windows-audit-rapid.json)与[间隔](acceptance-results/windows-audit-spaced.json)试验分别通过 60 次和 5 次。 |
+| [状态](acceptance-results/windows-audit-ui-states.json)、[恢复](acceptance-results/windows-audit-ui-recovery.json)、[选择](acceptance-results/windows-audit-ui-selection.json)、[消息](acceptance-results/windows-audit-notices.json) | 共 62 项浏览器界面检查，使用合成进程间通信回执。验证弹窗过期、切换工程、导入和复核，无意外页面请求。 |
+
+The revised Windows candidate passed 331 tests in a network-disabled guest, including the new privacy cases. The public [post-audit verifier](../acceptance/verify_audit.py) keeps the original agent runs separate. A full OS reboot, an ordinary user's default installation and interruption of a mixed-provider team remain unverified.
+
+## 较早的试用版 · 57c8240
 
 **Windows x64。** [主构建](acceptance-results/windows-delivery-package.json)的安装程序 SHA-256 以 `0907a444` 开头。便携程序文件树为 `8b4fe96b…`，与[从独立源码包重建](acceptance-results/windows-delivery-rebuild.json)的文件树和便携 ZIP 完全一致。安装器摘要不同，不能宣称两份安装器逐字节相同。此次安装及强制中断采用主构建，未对宿主机实施断网或强退。
 

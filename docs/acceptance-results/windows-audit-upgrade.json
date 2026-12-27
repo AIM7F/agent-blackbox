@@ -1,0 +1,16 @@
+{
+  "schema": "agent-blackbox.upgrade.v1",
+  "result": "PASS",
+  "stage": "complete",
+  "checks": [
+    "earlier_runtime_saved_two_versions",
+    "old_versions_read_newly_sensitive_note_rejected",
+    "consent_backup_and_one_file_restore",
+    "reopened_library_backup_and_untouched_hours"
+  ],
+  "previous_zip": "67d295712ec1c22db6434a841a68e9a1d9369edcd3a24ad90232453b836290d2",
+  "updated_zip": "fc853e22d13acee22c6070d0cb6a940212ebe3e5e567c26c6a638b6583cca892",
+  "previous_source": "2b41a043c3d7f28e5322bfae6ba2ffdeea24cca194e4b0d4802021848c73566c",
+  "updated_source": "5626b34c963c4d698db135556b2ecab6b900d7a06fce2fad83596ea0ff8695b6",
+  "scope": "Synthetic library and private IPC with packaged runtimes. No user database or provider. Older records remain on disk. This is not a retroactive secret purge."
+}

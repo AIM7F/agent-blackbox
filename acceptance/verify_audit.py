@@ -24,7 +24,7 @@ UI = {
     "notices": ("notice", 7, "40a88c1ce73688a47e0f6557808a48ad463968121fbfa2bd6f3c292f4d7b6812"),
 }
 FIXED = ("package", "rebuild", "guest", "application-restart", "source", "packed", "rapid", "spaced",
-         "first-use", "first-use-review", "multi", *UI)
+         "first-use", "first-use-review", "multi", "upgrade", *UI)
 SOAK = ("desktop-120", "desktop-120-review", "workday", "workday-review")
 PACKAGE = "e1520897012167617cd7eb265ef0e65a79f70c129aa30f7c8a462fa691a4cfc1"
 SOURCE = "5626b34c963c4d698db135556b2ecab6b900d7a06fce2fad83596ea0ff8695b6"
@@ -56,6 +56,15 @@ def verify(rows, hashes, *, soak=False, match_source=False):
     first["receipt_sha256"] = {"package_report": hashes["package"], "first_use": hashes["first-use"]}
     equal(first, rows["first-use-review"])
     prior.multi_receipt.inspect_multi(rows["multi"], package)
+    upgrade = rows["upgrade"]
+    require(upgrade["schema"] == "agent-blackbox.upgrade.v1" and upgrade["result"] == "PASS"
+            and upgrade["stage"] == "complete")
+    equal(upgrade["previous_zip"], "67d295712ec1c22db6434a841a68e9a1d9369edcd3a24ad90232453b836290d2")
+    equal(upgrade["previous_source"], "2b41a043c3d7f28e5322bfae6ba2ffdeea24cca194e4b0d4802021848c73566c")
+    equal(upgrade["updated_zip"], package["portable_sha256"])
+    equal(upgrade["updated_source"], SOURCE)
+    equal(upgrade["checks"], ["earlier_runtime_saved_two_versions", "old_versions_read_newly_sensitive_note_rejected",
+                              "consent_backup_and_one_file_restore", "reopened_library_backup_and_untouched_hours"])
     resources = rows["notices"]["ui_sha256"]
     require(len(resources) == 3 and "index.html" in resources)
     require(all(prior.verify_soak.digest(h) for h in resources.values()))
@@ -100,6 +109,7 @@ def reject_changes(rows, hashes, soak):
         ("package", "installer_sha256", "0" * 64), ("packed", "source_sha256", "1" * 64),
         ("guest", "unit_counts", dict(rows["guest"]["unit_counts"], successful=316)),
         ("first-use-review", "receipt_sha256", {}), ("ui-states", "liveProvider", True),
+        ("upgrade", "updated_zip", rows["upgrade"]["previous_zip"]),
         ("notices", "checks", ["reported"] * 7), ("ui-recovery", "unexpectedRequests", False),
         ("ui-selection", "ui_sha256", {}), ("multi", "quit_count", 1),
     ]
