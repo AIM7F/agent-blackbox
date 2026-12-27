@@ -12,6 +12,8 @@ class CodexReader(Reader):
     def __init__(self, *args):
         super().__init__(*args)
         self.mirrors: Counter = Counter()
+        self.turn_id: str | None = None
+        self.mirror_kind: str | None = None
         self.completed: set[str] = set()
 
     def _message(self, line: int, kind: str, text: str, at: object, record: str) -> None:
@@ -22,6 +24,9 @@ class CodexReader(Reader):
             return
         # Modern rollouts often duplicate a message in response_item and event_msg.
         # Only collapse a corresponding provider mirror, never repeated user turns.
+        if self.mirror_kind != kind:
+            self.mirrors.clear()
+            self.mirror_kind = kind
         other = "event_msg" if record == "response_item" else "response_item"
         # Retain only a small fingerprint while looking for a duplicate record.
         key = (kind, sha256(text.encode("utf-8", errors="replace")).digest())
@@ -36,6 +41,22 @@ class CodexReader(Reader):
         payload = row.get("payload")
         if not isinstance(payload, dict):
             return
+        # Older rollouts can lack turn IDs. Do not match a missing mirror
+        # across a new task, an aborted task, or an unlabelled turn context.
+        turn = payload.get("turn_id") or row.get("turn_id")
+        if not isinstance(turn, str) or not turn:
+            turn = None
+        boundary = record == "event_msg" and payload.get("type") in (
+            "task_started", "task_complete", "turn_started", "turn_complete", "turn_aborted",
+        )
+        new_context = record == "turn_context" and (turn is None or turn != self.turn_id)
+        if record == "session_meta" or boundary or new_context:
+            self.mirrors.clear()
+            self.turn_id = turn
+        elif turn is not None:
+            if self.turn_id is not None and turn != self.turn_id:
+                self.mirrors.clear()
+            self.turn_id = turn
         if record == "session_meta":
             self.match_root(payload.get("cwd"))
             self.identify(payload.get("id"))

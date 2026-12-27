@@ -26,7 +26,8 @@ class GeminiReader(Reader):
         self.delta_line = 0
         self.delta_at = None
 
-    def _metadata(self, line: int, row: dict) -> None:
+    def _check_scope(self, row: dict) -> None:
+        """Validate identity independently of how this record changes the chat."""
         if row.get("kind") == "subagent" or row.get("subagentMetadata"):
             raise ValueError("unverified_session_project")
         if "sessionId" in row:
@@ -41,6 +42,9 @@ class GeminiReader(Reader):
             self.verified = True
         for folder in row.get("directories", []):
             self.match_root(folder, within=True)
+
+    def _metadata(self, line: int, row: dict) -> None:
+        self._check_scope(row)
         if "messages" in row:
             if not isinstance(row["messages"], list) or len(row["messages"]) > MAX_RECORDS:
                 raise ValueError("invalid_session_record")
@@ -49,14 +53,11 @@ class GeminiReader(Reader):
                 self._insert(index if line == 1 else line, message)
 
     def _insert(self, line: int, message: dict) -> None:
-        if not self.verified or not self.session_id:
-            raise ValueError("unverified_session_project")
         if not isinstance(message, dict) or not isinstance(message.get("id"), str):
             raise ValueError("invalid_session_record")
-        if "sessionId" in message:
-            self.identify(message["sessionId"])
-        if "projectHash" in message:
-            self._metadata(line, {"projectHash": message["projectHash"]})
+        self._check_scope(message)
+        if not self.verified or not self.session_id:
+            raise ValueError("unverified_session_project")
         # Gemini can replay a patch against an older message. Keep the fields
         # it can affect, dropping private thoughts, large read-file results,
         # and unrelated tool metadata as soon as each JSONL line is decoded.
@@ -70,9 +71,12 @@ class GeminiReader(Reader):
         self.messages[message["id"]] = (line, public)
 
     def _patch(self, line: int, patch: dict) -> None:
+        if not isinstance(patch.get("updates", []), list):
+            raise ValueError("invalid_session_record")
         for change in (patch, *patch.get("updates", [])):
             if not isinstance(change, dict):
                 raise ValueError("invalid_session_record")
+            self._check_scope(change)
             current = self.messages.get(change.get("id"))
             if current:
                 message = current[1]
@@ -92,8 +96,13 @@ class GeminiReader(Reader):
                 self.messages[key] = self.messages.pop(key)
 
     def read(self, line: int, row: dict) -> None:
-        if "$set" in row or "projectHash" in row or "sessionId" in row:
-            metadata = row.get("$set", row)
+        controls = row.keys() & {"$set", "$patch", "$rewindTo"}
+        if controls:
+            if len(controls) != 1 or "messages" in row or ("id" in row and "type" in row):
+                raise ValueError("invalid_session_record")
+            self._check_scope(row)
+        if "$set" in row:
+            metadata = row["$set"]
             if not isinstance(metadata, dict):
                 raise ValueError("invalid_session_record")
             self._metadata(line, metadata)
@@ -107,8 +116,11 @@ class GeminiReader(Reader):
             if not isinstance(row["$patch"], dict):
                 raise ValueError("invalid_session_record")
             self._patch(line, row["$patch"])
-        elif "id" in row:
+        elif "id" in row and "messages" not in row:
+            # A JSONL message may carry the same scope fields as the header.
             self._insert(line, row)
+        else:
+            self._metadata(line, row)
 
     def finish(self) -> None:
         for line, row in self.messages.values():
