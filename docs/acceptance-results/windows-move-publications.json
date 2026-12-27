@@ -1,0 +1,2382 @@
+{
+  "schema": "agent-blackbox.publication-suite.v1",
+  "result": "PASS",
+  "tree": "55db04b93f2e3e629b550554dee6926646218481",
+  "source_sha256": "f82c33d5d3c30ec2a6e25227e646515caeef3f550302a336c64603ef08867f1c",
+  "started": "2026-12-27T20:55:55+00:00",
+  "finished": "2026-12-27T20:59:23+00:00",
+  "network": "Disable",
+  "stopped": true,
+  "offline_start": true,
+  "offline_end": true,
+  "prior_tree": "9a98120612e7e979b3671090b84dac46aefb4f8e",
+  "prior_archive_input_sha256": "924ec57953879c5056bc441ad0b44481f2babdb721dcb7a523977973a0143505",
+  "previous_fixed_point_trial_sha256": "38b2909cdbe03691dc192f002edcd78e6f1070862c8825fcbb4e70ab8ce00415",
+  "drivers_sha256": {
+    "acceptance/test_crash_publication.py": "e0bdeb71277d26aea60b4e0a159421f269b0e154b1d99a9769cf53b48274f0a4",
+    "acceptance/test_crash_undo.py": "e2e5b274027b353040cf9ae5baf92fa1fb6cff42ee1cda81b9a680fb48bd9741",
+    "acceptance/test_publication_retirement.py": "f780a226c8006c19d35958d3962665839ac8c1890c3083061b5d31aef25470d4",
+    "acceptance/test_publication_conflicts.py": "64c1dd0565c8fd5319ad378fc03c8cba742902f45fe5a2b5a70a55ea82f3fbb0",
+    "acceptance/test_nt_staging.py": "2717b21659c9faccab6d4bde56909a35a067d806a54b3dc43b1b25f53c7ca2e3",
+    "acceptance/test_cleanup_accounting.py": "e8962832814356f8cf8aa9ddc5cb2b40327b4acaacbadd017ee3aac134183918"
+  },
+  "groups": {
+    "boundaries": {
+      "cases": [
+        {
+          "action": "replace",
+          "killed_owned_child": true,
+          "point": "before_prepared",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1
+        },
+        {
+          "action": "add",
+          "killed_owned_child": true,
+          "point": "before_prepared",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1
+        },
+        {
+          "action": "delete",
+          "killed_owned_child": true,
+          "point": "before_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1
+        },
+        {
+          "action": "replace",
+          "killed_owned_child": true,
+          "point": "before_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 0
+        },
+        {
+          "action": "add",
+          "killed_owned_child": true,
+          "point": "before_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 0
+        },
+        {
+          "action": "delete",
+          "killed_owned_child": true,
+          "point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1
+        },
+        {
+          "action": "replace",
+          "killed_owned_child": true,
+          "point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 0
+        },
+        {
+          "action": "add",
+          "killed_owned_child": true,
+          "point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 0
+        }
+      ],
+      "checked": 8,
+      "passed": 8,
+      "platform": "win32",
+      "result": "PASS",
+      "schema": "agent-blackbox.crash-publication.v1"
+    },
+    "undo": {
+      "cases": [
+        {
+          "action": "replace",
+          "point": "before_prepared",
+          "publication_killed": true,
+          "publication_point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_publication": 0,
+          "temporary_at_undo": 1,
+          "undo_hook": "_undo_check",
+          "undo_killed": true
+        },
+        {
+          "action": "add",
+          "point": "before_prepared",
+          "publication_killed": true,
+          "publication_point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_publication": 0,
+          "temporary_at_undo": 0,
+          "undo_hook": "_undo_check",
+          "undo_killed": true
+        },
+        {
+          "action": "replace",
+          "point": "after_prepared",
+          "publication_killed": true,
+          "publication_point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_publication": 0,
+          "temporary_at_undo": 1,
+          "undo_hook": "_undo_check",
+          "undo_killed": true
+        },
+        {
+          "action": "add",
+          "point": "after_prepared",
+          "publication_killed": true,
+          "publication_point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_publication": 0,
+          "temporary_at_undo": 0,
+          "undo_hook": "_undo_check",
+          "undo_killed": true
+        },
+        {
+          "action": "replace",
+          "point": "before_published",
+          "publication_killed": true,
+          "publication_point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_publication": 0,
+          "temporary_at_undo": 0,
+          "undo_hook": "_undo_check",
+          "undo_killed": true
+        },
+        {
+          "action": "add",
+          "point": "before_published",
+          "publication_killed": true,
+          "publication_point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_publication": 0,
+          "temporary_at_undo": 1,
+          "undo_hook": "_undo_check",
+          "undo_killed": true
+        },
+        {
+          "action": "replace",
+          "point": "after_published",
+          "publication_killed": true,
+          "publication_point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_publication": 0,
+          "temporary_at_undo": 0,
+          "undo_hook": "_undo_check",
+          "undo_killed": true
+        },
+        {
+          "action": "add",
+          "point": "after_published",
+          "publication_killed": true,
+          "publication_point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": null,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_publication": 0,
+          "temporary_at_undo": 1,
+          "undo_hook": "_undo_check",
+          "undo_killed": true
+        },
+        {
+          "action": "delete",
+          "point": "before_undo_removal",
+          "publication_killed": true,
+          "publication_point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_publication": 1,
+          "temporary_at_undo": 1,
+          "undo_hook": "undo_removal",
+          "undo_killed": true
+        },
+        {
+          "action": "delete",
+          "point": "after_undo_removal",
+          "publication_killed": true,
+          "publication_point": "after_published",
+          "reopen": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "all_before": true,
+            "changed_or_missing": 0,
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "original_identity": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unexpected_files": 0,
+            "unexpected_library_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_publication": 1,
+          "temporary_at_undo": 0,
+          "undo_hook": "undo_removal",
+          "undo_killed": true
+        }
+      ],
+      "checked": 10,
+      "passed": 10,
+      "platform": "win32",
+      "result": "PASS",
+      "schema": "agent-blackbox.crash-undo.v1"
+    },
+    "tomb": {
+      "cases": [
+        {
+          "killed": true,
+          "point": "before_reserved",
+          "reopen": {
+            "pending": false,
+            "staged": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "pending": false,
+            "staged": 0
+          },
+          "stage": "complete",
+          "staged_at_cut": 2
+        },
+        {
+          "killed": true,
+          "point": "after_reserved",
+          "reopen": {
+            "pending": false,
+            "staged": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "pending": false,
+            "staged": 0
+          },
+          "stage": "complete",
+          "staged_at_cut": 2
+        },
+        {
+          "killed": true,
+          "point": "after_prepared",
+          "reopen": {
+            "pending": false,
+            "staged": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "pending": false,
+            "staged": 0
+          },
+          "stage": "complete",
+          "staged_at_cut": 3
+        },
+        {
+          "killed": true,
+          "point": "before_retire",
+          "reopen": {
+            "pending": false,
+            "staged": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "pending": false,
+            "staged": 0
+          },
+          "stage": "complete",
+          "staged_at_cut": 2
+        },
+        {
+          "killed": true,
+          "point": "after_first",
+          "reopen": {
+            "pending": false,
+            "staged": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "pending": false,
+            "staged": 0
+          },
+          "stage": "complete",
+          "staged_at_cut": 1
+        },
+        {
+          "killed": true,
+          "point": "after_last",
+          "reopen": {
+            "pending": false,
+            "staged": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "pending": false,
+            "staged": 0
+          },
+          "stage": "complete",
+          "staged_at_cut": 0
+        },
+        {
+          "killed": true,
+          "point": "reuse_name",
+          "reopen": {
+            "pending": true,
+            "staged": 2
+          },
+          "result": "PASS",
+          "second_open": {
+            "pending": true,
+            "staged": 2
+          },
+          "stage": "complete",
+          "staged_at_cut": 2
+        },
+        {
+          "killed": true,
+          "point": "changed_contents",
+          "reopen": {
+            "pending": true,
+            "staged": 2
+          },
+          "result": "PASS",
+          "second_open": {
+            "pending": true,
+            "staged": 2
+          },
+          "stage": "complete",
+          "staged_at_cut": 2
+        }
+      ],
+      "checked": 8,
+      "passed": 8,
+      "result": "PASS",
+      "schema": "agent-blackbox.retirement.v1"
+    },
+    "conflicts": {
+      "cases": [
+        {
+          "action": "add",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "staging",
+          "point": "before_prepared",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1,
+          "variant": "identical"
+        },
+        {
+          "action": "add",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "staging",
+          "point": "before_prepared",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1,
+          "variant": "different"
+        },
+        {
+          "action": "replace",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "staging",
+          "point": "before_prepared",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1,
+          "variant": "identical"
+        },
+        {
+          "action": "replace",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "staging",
+          "point": "before_prepared",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1,
+          "variant": "different"
+        },
+        {
+          "action": "add",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "target",
+          "point": "before_published",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 0,
+          "variant": "identical"
+        },
+        {
+          "action": "add",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "target",
+          "point": "before_published",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 0,
+          "variant": "different"
+        },
+        {
+          "action": "replace",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "target",
+          "point": "before_published",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 0,
+          "variant": "identical"
+        },
+        {
+          "action": "replace",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "target",
+          "point": "before_published",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 0,
+          "variant": "different"
+        },
+        {
+          "action": "delete",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "quarantine",
+          "point": "before_published",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1,
+          "variant": "identical"
+        },
+        {
+          "action": "delete",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "quarantine",
+          "point": "before_published",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1,
+          "variant": "different"
+        },
+        {
+          "action": "add",
+          "killed_owned_child": true,
+          "must_remain_pending": false,
+          "object": "new_target",
+          "point": "before_prepared",
+          "reopen": {
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1,
+          "variant": "identical"
+        },
+        {
+          "action": "add",
+          "killed_owned_child": true,
+          "must_remain_pending": false,
+          "object": "new_target",
+          "point": "before_prepared",
+          "reopen": {
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "history_and_backup_intact": true,
+            "journal_present": false,
+            "pending": false,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1,
+          "variant": "different"
+        },
+        {
+          "action": "delete",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "new_target",
+          "point": "before_published",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1,
+          "variant": "identical"
+        },
+        {
+          "action": "delete",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "new_target",
+          "point": "before_published",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 3,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 1
+          },
+          "stage": "complete",
+          "temporary_at_cut": 1,
+          "variant": "different"
+        },
+        {
+          "action": "add",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "legacy",
+          "point": "before_published",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 2,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 2,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 0,
+          "variant": "no_interference"
+        },
+        {
+          "action": "replace",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "legacy",
+          "point": "before_published",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 2,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 2,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 0,
+          "variant": "no_interference"
+        },
+        {
+          "action": "delete",
+          "killed_owned_child": true,
+          "must_remain_pending": true,
+          "object": "legacy",
+          "point": "before_published",
+          "reopen": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 2,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "result": "PASS",
+          "second_open": {
+            "capture_refused": true,
+            "history_and_backup_intact": true,
+            "journal_present": true,
+            "journal_protocol": 2,
+            "pending": true,
+            "protected_entry_intact": true,
+            "temporary_files": 0
+          },
+          "stage": "complete",
+          "temporary_at_cut": 0,
+          "variant": "no_interference"
+        }
+      ],
+      "checked": 17,
+      "legacy": "PASS",
+      "passed": 17,
+      "platform": "win32",
+      "result": "PASS",
+      "schema": "agent-blackbox.publication-conflicts.v1"
+    },
+    "witness": {
+      "cases": [
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "add",
+          "extension": "cmd",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "replace",
+          "extension": "cmd",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "delete",
+          "extension": "cmd",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "abort_add",
+          "extension": "cmd",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "added_before_error": true,
+            "forced_errors": 1,
+            "verify_calls": 2
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "delete_then_reserve_failure",
+          "extension": "cmd",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "original_name_absent": true,
+            "original_parked": true,
+            "reserve_calls": 1
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "disposition_lost",
+          "extension": "cmd",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "FileNotFoundError",
+          "probe": {
+            "disposition_calls": 1,
+            "missing_after_close": true
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "disposition_unsupported",
+          "extension": "cmd",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "disposition_calls": 1,
+            "missing_after_close": true
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "add",
+          "extension": "bat",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "replace",
+          "extension": "bat",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "delete",
+          "extension": "bat",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "abort_add",
+          "extension": "bat",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "added_before_error": true,
+            "forced_errors": 1,
+            "verify_calls": 2
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "delete_then_reserve_failure",
+          "extension": "bat",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "original_name_absent": true,
+            "original_parked": true,
+            "reserve_calls": 1
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "disposition_lost",
+          "extension": "bat",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "FileNotFoundError",
+          "probe": {
+            "disposition_calls": 1,
+            "missing_after_close": true
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "disposition_unsupported",
+          "extension": "bat",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "disposition_calls": 1,
+            "missing_after_close": true
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "add",
+          "extension": "com",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "replace",
+          "extension": "com",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "delete",
+          "extension": "com",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "abort_add",
+          "extension": "com",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "added_before_error": true,
+            "forced_errors": 1,
+            "verify_calls": 2
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "delete_then_reserve_failure",
+          "extension": "com",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "original_name_absent": true,
+            "original_parked": true,
+            "reserve_calls": 1
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "disposition_lost",
+          "extension": "com",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "FileNotFoundError",
+          "probe": {
+            "disposition_calls": 1,
+            "missing_after_close": true
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "disposition_unsupported",
+          "extension": "com",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "disposition_calls": 1,
+            "missing_after_close": true
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "add",
+          "extension": "txt",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "replace",
+          "extension": "txt",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "delete",
+          "extension": "txt",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "abort_add",
+          "extension": "txt",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "added_before_error": true,
+            "forced_errors": 1,
+            "verify_calls": 2
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "delete_then_reserve_failure",
+          "extension": "txt",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "original_name_absent": true,
+            "original_parked": true,
+            "reserve_calls": 1
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "disposition_lost",
+          "extension": "txt",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "FileNotFoundError",
+          "probe": {
+            "disposition_calls": 1,
+            "missing_after_close": true
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "disposition_unsupported",
+          "extension": "txt",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "disposition_calls": 1,
+            "missing_after_close": true
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "add",
+          "extension": "py",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "replace",
+          "extension": "py",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": true,
+          "applied_files": 1,
+          "case": "delete",
+          "extension": "py",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "probe": {},
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "abort_add",
+          "extension": "py",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "added_before_error": true,
+            "forced_errors": 1,
+            "verify_calls": 2
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "delete_then_reserve_failure",
+          "extension": "py",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "original_name_absent": true,
+            "original_parked": true,
+            "reserve_calls": 1
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "disposition_lost",
+          "extension": "py",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "FileNotFoundError",
+          "probe": {
+            "disposition_calls": 1,
+            "missing_after_close": true
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "disposition_unsupported",
+          "extension": "py",
+          "immediate": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "operation_error": "OSError",
+          "probe": {
+            "disposition_calls": 1,
+            "missing_after_close": true
+          },
+          "reopen": {
+            "backup_intact": true,
+            "exact_tree": true,
+            "latest_matches": true,
+            "pending": false,
+            "temporary_files": 0,
+            "unmodified_entries": true
+          },
+          "reported_pending": false,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "readonly_delete",
+          "extension": "cmd",
+          "immediate": {
+            "exact_tree": true,
+            "pending": false,
+            "same_attributes": true,
+            "temporary_files": 0,
+            "unchanged_history": true
+          },
+          "operation_error": "PermissionError",
+          "project_mutation_attempts": 0,
+          "readonly_refusal": true,
+          "reopen": {
+            "exact_tree": true,
+            "pending": false,
+            "same_attributes": true,
+            "temporary_files": 0,
+            "unchanged_history": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "readonly_delete",
+          "extension": "bat",
+          "immediate": {
+            "exact_tree": true,
+            "pending": false,
+            "same_attributes": true,
+            "temporary_files": 0,
+            "unchanged_history": true
+          },
+          "operation_error": "PermissionError",
+          "project_mutation_attempts": 0,
+          "readonly_refusal": true,
+          "reopen": {
+            "exact_tree": true,
+            "pending": false,
+            "same_attributes": true,
+            "temporary_files": 0,
+            "unchanged_history": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "readonly_delete",
+          "extension": "com",
+          "immediate": {
+            "exact_tree": true,
+            "pending": false,
+            "same_attributes": true,
+            "temporary_files": 0,
+            "unchanged_history": true
+          },
+          "operation_error": "PermissionError",
+          "project_mutation_attempts": 0,
+          "readonly_refusal": true,
+          "reopen": {
+            "exact_tree": true,
+            "pending": false,
+            "same_attributes": true,
+            "temporary_files": 0,
+            "unchanged_history": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "readonly_delete",
+          "extension": "txt",
+          "immediate": {
+            "exact_tree": true,
+            "pending": false,
+            "same_attributes": true,
+            "temporary_files": 0,
+            "unchanged_history": true
+          },
+          "operation_error": "PermissionError",
+          "project_mutation_attempts": 0,
+          "readonly_refusal": true,
+          "reopen": {
+            "exact_tree": true,
+            "pending": false,
+            "same_attributes": true,
+            "temporary_files": 0,
+            "unchanged_history": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "accepted": false,
+          "case": "readonly_delete",
+          "extension": "py",
+          "immediate": {
+            "exact_tree": true,
+            "pending": false,
+            "same_attributes": true,
+            "temporary_files": 0,
+            "unchanged_history": true
+          },
+          "operation_error": "PermissionError",
+          "project_mutation_attempts": 0,
+          "readonly_refusal": true,
+          "reopen": {
+            "exact_tree": true,
+            "pending": false,
+            "same_attributes": true,
+            "temporary_files": 0,
+            "unchanged_history": true
+          },
+          "result": "PASS",
+          "stage": "complete"
+        }
+      ],
+      "checked": 40,
+      "passed": 40,
+      "platform": "win32",
+      "result": "PASS",
+      "schema": "agent-blackbox.nt-staging.v1"
+    },
+    "accounting": {
+      "cases": [
+        {
+          "backup_intact": true,
+          "case": "restore",
+          "cleanup_once": true,
+          "controller": {
+            "committed_warning": true,
+            "duplicate_rejected": true,
+            "index_updated": true,
+            "later_save_refused": true,
+            "resumed_after_unlock": true
+          },
+          "no_replay": true,
+          "pending_after_commit": true,
+          "pending_receipt": true,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "backup_intact": true,
+          "case": "merge",
+          "cleanup_once": true,
+          "durable_accounting": true,
+          "no_replay": true,
+          "pending_after_commit": true,
+          "pending_receipt": true,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "backup_intact": true,
+          "case": "partial_merge",
+          "cleanup_once": true,
+          "durable_accounting": true,
+          "no_replay": true,
+          "pending_after_commit": true,
+          "pending_receipt": true,
+          "remaining_integrated": true,
+          "result": "PASS",
+          "stage": "complete"
+        },
+        {
+          "backup_intact": true,
+          "case": "interrupted_queue_save",
+          "cleanup_once": true,
+          "commit_preserved": true,
+          "durable_accounting": true,
+          "generic_pending_preserved": true,
+          "no_replay": true,
+          "pending_after_commit": true,
+          "poll_reconciled": true,
+          "result": "PASS",
+          "simulated_save_failure": true,
+          "stage": "complete"
+        }
+      ],
+      "checked": 4,
+      "passed": 4,
+      "platform": "win32",
+      "result": "PASS",
+      "schema": "agent-blackbox.cleanup-accounting.v1",
+      "synthetic_only": true
+    }
+  },
+  "standalone_cases": 87,
+  "related_unit_subset": {
+    "run": 184,
+    "skipped": 10,
+    "passed": 174,
+    "seconds": 49.513,
+    "log_sha256": "ae3e6279b78cdc650488be49ab6803d927ca4c740d2eafd7dd54c19a3b7c44a6"
+  },
+  "stress_sha256": "631a05236565589d54a4c82a2df01e95faeea021d1c28bdbd2fbc587ee914570",
+  "scope": "Windows Sandbox synthetic source fixtures. Defined stops kill only the child owned by the fixture. Some tests inject errors or synthetic queue events. No provider job, user project, physical power loss or cross-volume claim. The separate subset overlaps the main suite and skips ten Unix-only cases."
+}

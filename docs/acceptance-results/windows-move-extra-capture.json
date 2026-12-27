@@ -1,0 +1,84 @@
+{
+  "schema": "agent-blackbox.withdrawn-autosave.v1",
+  "result": "FAIL",
+  "scope": "Withdrew this build after the first offline installation trial. Its core checks passed. Do not credit this run as a full acceptance pass. The independent reproduction below ran the unchanged stress assertion and three synthetic restore cases on the same backend. This small extra checkpoint is distinct from duplicate development packages.",
+  "tree": "55db04b93f2e3e629b550554dee6926646218481",
+  "backend_sha256": "f82c33d5d3c30ec2a6e25227e646515caeef3f550302a336c64603ef08867f1c",
+  "package": {
+    "result": "PASS",
+    "service_smoke": "passed",
+    "files": 151,
+    "unpacked_bytes": 397565700,
+    "source": "git-index",
+    "version": "0.1.4",
+    "installer_bytes": 131186352,
+    "installer_sha256": "fcacb37b8645665ffe699d3569b59f7c5e026a106236a6a42f9bb242a432aed9",
+    "desktop_sha256": "ec9c4aa4a880c93815ff5be1cf84a6f7c031a4d4875ac10997c8f75319eca4ba",
+    "asar_members": 10,
+    "python_sources": 32,
+    "tree_digest": "03c4c1e3d3995314d381d29d8fff28a05c581f7585f1e3478200c06f4e4f3836",
+    "portable_bytes": 169925482,
+    "portable_members": 153,
+    "portable_sha256": "67037b92e7ec3321f210103200135523a6ba76da9dc00b4de52e6c970eed2d60"
+  },
+  "started": "2026-12-27T21:15:24+00:00",
+  "finished": "2026-12-27T21:18:28+00:00",
+  "network": "Disable",
+  "stopped": true,
+  "unit_summary": {
+    "planned": 443,
+    "tests_run": 443,
+    "passed": 442,
+    "errors": 0,
+    "failures": 1,
+    "skips": 0,
+    "result": "FAIL"
+  },
+  "failed": [
+    {
+      "test": "tests.test_vault_stress.VersionStress.test_reopen_restore_and_prune_random_histories",
+      "type": "AssertionError",
+      "source": "tests/test_vault_stress.py",
+      "line": 72
+    }
+  ],
+  "raw_report_sha256": "1002ac06c51c2d20349d75a98684a04e02da1f3fd941611e33457f064a5c4e9a",
+  "reproduction": {
+    "rows": [
+      {
+        "case": "simple",
+        "before": 0,
+        "after_delete": 1,
+        "extra": true,
+        "changes": 0,
+        "next_skipped": 0,
+        "stable": true
+      },
+      {
+        "case": "excluded-sibling",
+        "before": 1,
+        "after_delete": 2,
+        "extra": true,
+        "changes": 0,
+        "next_skipped": 1,
+        "stable": true
+      },
+      {
+        "case": "subfolder",
+        "before": 0,
+        "after_delete": 1,
+        "extra": true,
+        "changes": 0,
+        "next_skipped": 0,
+        "stable": true
+      }
+    ],
+    "original_case_pass": false,
+    "failures": 1,
+    "errors": 0,
+    "assertion_line_72": true
+  },
+  "reproduction_tree": "b0a2c2466d08e29df2b6e27361c7535e6a238cc5",
+  "probe_sha256": "d1b4d6243d1fb8fa48626e895221f09ca5f9409327d849e3c4fb1b68d9c85145",
+  "reproduction_detail": "First read the empty baseline, then save a new file, restore the earlier absence, reopen and poll twice. Repeat with a similar excluded name present and in a nested folder. Each first poll added a checkpoint with zero file changes, then stabilized."
+}

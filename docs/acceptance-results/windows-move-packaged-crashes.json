@@ -1,0 +1,51 @@
+{
+  "schema": "agent-blackbox.acceptance.v1",
+  "started_utc": "2026-12-27T21:11:54+00:00",
+  "mode": "packaged-interpreter",
+  "no_faults": false,
+  "host": {
+    "os": "Windows",
+    "release": "11",
+    "version": "10.0.26100",
+    "machine": "AMD64",
+    "harness_python": "3.13.15"
+  },
+  "source_sha256": "f82c33d5d3c30ec2a6e25227e646515caeef3f550302a336c64603ef08867f1c",
+  "network_scope": "no operating-system or per-process network denial injected",
+  "limits": [
+    "Generated projects and transcript fixtures. No real agent runs or account logins.",
+    "Restart means relaunching the service against its existing data, not rebooting Windows.",
+    "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+    "Sentinels cover known examples and do not establish universal secret detection."
+  ],
+  "stderr_lines": 0,
+  "cases": [
+    {
+      "case": "repeated_restore_crashes",
+      "result": "PASS",
+      "seconds": 48.046
+    },
+    {
+      "case": "shutdown_integrity_and_secret_scan",
+      "result": "PASS",
+      "seconds": 0.19
+    }
+  ],
+  "stress": {
+    "cycles_requested": 60,
+    "cycles_checked": 60,
+    "before_state_observed": 40,
+    "after_state_observed": 20,
+    "eligible_files": 25,
+    "seed": 43627
+  },
+  "storage_scan": {
+    "files": 4,
+    "databases": 2,
+    "rows": 3797,
+    "decompressed_blocks": 1525
+  },
+  "finished_utc": "2026-12-27T21:12:42+00:00",
+  "sources_unchanged_on_disk": true,
+  "result": "PASS"
+}

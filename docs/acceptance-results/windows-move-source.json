@@ -1,6 +1,6 @@
 {
   "schema": "agent-blackbox.acceptance.v1",
-  "started_utc": "2026-12-27T19:11:33+00:00",
+  "started_utc": "2026-12-27T21:08:04+00:00",
   "mode": "source-process",
   "no_faults": false,
   "host": {
@@ -10,7 +10,7 @@
     "machine": "AMD64",
     "harness_python": "3.13.15"
   },
-  "source_sha256": "e89cf1e3767d5e4b70870684721f8d6a311168b89acc9ccb6b1095acdca60ad6",
+  "source_sha256": "f82c33d5d3c30ec2a6e25227e646515caeef3f550302a336c64603ef08867f1c",
   "network_scope": "CPython socket audit guard in the service process only, verified with a loopback probe",
   "limits": [
     "Generated projects and transcript fixtures. No real agent runs or account logins.",
@@ -23,154 +23,154 @@
     {
       "case": "initial_capture_git_and_exclusions",
       "result": "PASS",
-      "seconds": 0.791
+      "seconds": 0.888
     },
     {
       "case": "library_lock_and_frame_recovery",
       "result": "PASS",
-      "seconds": 0.605
+      "seconds": 0.575
     },
     {
       "case": "private_directory_selection",
       "result": "PASS",
-      "seconds": 0.018
+      "seconds": 0.02
     },
     {
       "case": "concurrent_projects_pause_and_resume",
       "result": "PASS",
-      "seconds": 10.616
+      "seconds": 10.635
     },
     {
       "case": "preview_selective_restore_and_undo",
       "result": "PASS",
-      "seconds": 0.336
+      "seconds": 0.365
     },
     {
       "case": "review_required_in_the_current_process",
       "result": "PASS",
-      "seconds": 0.569
+      "seconds": 0.59
     },
     {
       "case": "argument_and_local_path_boundaries",
       "result": "PASS",
-      "seconds": 0.398
+      "seconds": 0.345
     },
     {
       "case": "directory_identity_after_replacement",
       "result": "PASS",
-      "seconds": 0.039
+      "seconds": 0.037
     },
     {
       "case": "same_folder_profile_isolation",
       "result": "PASS",
-      "seconds": 0.133
+      "seconds": 0.254
     },
     {
       "case": "archive_preferences_and_launch_consent",
       "result": "PASS",
-      "seconds": 0.029
+      "seconds": 0.028
     },
     {
       "case": "authorized_synthetic_session",
       "result": "PASS",
-      "seconds": 6.813
+      "seconds": 3.8
     },
     {
       "case": "synthetic_claude_and_gemini_sessions",
       "result": "PASS",
-      "seconds": 0.316
+      "seconds": 0.297
     },
     {
       "case": "experimental_project_and_export_only",
       "result": "PASS",
-      "seconds": 0.047
+      "seconds": 0.046
     },
     {
       "case": "bounded_history_after_detaching_transcript",
       "result": "PASS",
-      "seconds": 1.04
+      "seconds": 1.03
     },
     {
       "case": "portable_handoff_import_consent",
       "result": "PASS",
-      "seconds": 0.075
+      "seconds": 0.073
     },
     {
       "case": "private_location_export_filter",
       "result": "PASS",
-      "seconds": 0.048
+      "seconds": 0.047
     },
     {
       "case": "basic_auth_without_losing_normal_instructions",
       "result": "PASS",
-      "seconds": 0.056
+      "seconds": 0.064
     },
     {
       "case": "reject_replaced_account_directory",
       "result": "PASS",
-      "seconds": 0.011
+      "seconds": 0.013
     },
     {
       "case": "reject_replaced_default_configuration",
       "result": "PASS",
-      "seconds": 0.052
+      "seconds": 0.081
     },
     {
       "case": "rescue_snapshot_as_a_new_project",
       "result": "PASS",
-      "seconds": 0.392
+      "seconds": 0.432
     },
     {
       "case": "rescue_after_project_folder_loss",
       "result": "PASS",
-      "seconds": 1.169
+      "seconds": 1.084
     },
     {
       "case": "forced_service_exit_and_restart",
       "result": "PASS",
-      "seconds": 1.756
+      "seconds": 1.869
     },
     {
       "case": "unexpected_desktop_pipe_loss",
       "result": "PASS",
-      "seconds": 0.577
+      "seconds": 0.544
     },
     {
       "case": "windows_resume_arguments_intercepted_before_launch",
       "result": "PASS",
-      "seconds": 1.22
+      "seconds": 1.202
     },
     {
       "case": "transient_source_access_failure",
       "result": "PASS",
-      "seconds": 8.79
+      "seconds": 8.795
     },
     {
       "case": "file_locked_mid_restore",
       "result": "PASS",
-      "seconds": 0.113
+      "seconds": 0.118
     },
     {
       "case": "forced_exit_between_file_replacements",
       "result": "PASS",
-      "seconds": 0.681
+      "seconds": 0.711
     },
     {
       "case": "interrupted_restore_preserves_newer_user_edit",
       "result": "PASS",
-      "seconds": 0.703
+      "seconds": 0.704
     },
     {
       "case": "shutdown_integrity_and_secret_scan",
       "result": "PASS",
-      "seconds": 0.567
+      "seconds": 0.566
     }
   ],
   "frozen_source": true,
-  "first_protection_seconds": 0.123,
+  "first_protection_seconds": 0.083,
   "git_fixture": "empty Git repository, no commits",
   "excluded_roots": 12,
-  "both_autosaved_seconds": 1.568,
+  "both_autosaved_seconds": 1.596,
   "bounded_history": {
     "fixture_events": 4101,
     "manual_decisions": 1,
@@ -202,10 +202,10 @@
   "storage_scan": {
     "files": 32,
     "databases": 16,
-    "rows": 4568,
+    "rows": 4571,
     "decompressed_blocks": 115
   },
-  "finished_utc": "2026-12-27T19:12:11+00:00",
+  "finished_utc": "2026-12-27T21:08:40+00:00",
   "sources_unchanged_on_disk": true,
   "result": "PASS"
 }

@@ -5,11 +5,11 @@
   "architecture": "x64",
   "version": "0.1.4",
   "file": "Agent-Blackbox-0.1.4-linux-x64.tar.gz",
-  "sha256": "7df0c24df3edcc504678aab729024a3814fd91094ed9c5ea81cba3b25d692f29",
+  "sha256": "4bd6455c69f48b7da1eb43d11143a304df3941d89beaf47fc85fa4af040a0694",
   "python_sha256": "aaca2af2ab4d7b68a712660d1334c0cfd5ec13c0312ccd30c29122d8d0342320",
   "notices_sha256": "91f3600853296347cba6ae64fd93ed10dd3ae6e559e1120c1b99407ffba79a63",
   "runtime_files": 533,
   "archived_files": 679,
-  "bytes": 150384238,
+  "bytes": 150391044,
   "scope": "Build and file integrity. No desktop, installation or user session result."
 }
