@@ -5,10 +5,10 @@
   "offline_start": true,
   "offline_end": true,
   "session": "guest-local-system",
-  "nonce_sha256": "2229eff630871b1020463d0d0becd16c7736d3ae456069d1d41dec67848fd2e8",
-  "exercise_sha256": "ab67762788d41fef2189ca3a78dd1fe4ff40bb8dc49ea51966ebb175024d242f",
-  "package_sha256": "8fc72e9df50261450a1c00944fb7e142655bfbcb311408306acd02c1cffb7e64",
+  "nonce_sha256": "3e8e8399c0a3c040eb2ea11583bb35f878f655323deb37e351c726b1084bc2a4",
+  "exercise_sha256": "756abff5b0ba86a7097eefd7927c2a5c70ca61fb97e36d9bff87b3b681121c9e",
+  "package_sha256": "f202d7792894b6a2e6c556df4b64115afdeccbc50e200dbfb4234389c3b9dc8d",
   "exit_code": 0,
-  "started": "2026-12-27T19:29:49+00:00",
-  "finished": "2026-12-27T19:34:41+00:00"
+  "started": "2026-12-27T21:53:17+00:00",
+  "finished": "2026-12-27T21:58:11+00:00"
 }

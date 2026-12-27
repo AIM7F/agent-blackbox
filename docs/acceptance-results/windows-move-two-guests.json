@@ -6,11 +6,11 @@
   "session": "guest-local-system",
   "context": "offline-session-zero",
   "receipt_sha256": {
-    "package_report": "8fc72e9df50261450a1c00944fb7e142655bfbcb311408306acd02c1cffb7e64",
-    "sender_lab": "a97ab46a5d315101cdcd259778b88a078b24c5fa8c7a1ad443079a154201dbd8",
-    "sender": "a3ff603a67b5261bfb1bb493c08e9705a417ee256c23f9d468f45b1ab506435a",
-    "receiver_lab": "370155fe7344d0f3c15b6e10fc7cf24ae87bd61fe95eb87544c8e74881786bc6",
-    "receiver": "67180681f01fd41e972534934881e09a742d060dad26db7248806e32f7ea7d20"
+    "package_report": "f202d7792894b6a2e6c556df4b64115afdeccbc50e200dbfb4234389c3b9dc8d",
+    "sender_lab": "450730c39805e3b2aa89e61431178aa0fcb4a35ca40954d99b1daa74ccbc6f34",
+    "sender": "e3defc63c7acf36937dca4654c266f9aecf1b5b5332279760ac46c9f2e4d30ca",
+    "receiver_lab": "4b4aa3bc4ac102f7b5d473834c1673fc43be99c4efae7743727e0b938ea587a4",
+    "receiver": "80c3bc600a1935b6d16cfcace6f9690f519cb3a0db5e7923de5a33fbae2849c3"
   },
   "driver_sha256": "8e9440f78a2f1e9cda4491aeaf3b76f0e85536872724a6cf62b181758db70d39",
   "distinct_run_markers": true,
@@ -27,16 +27,16 @@
     "sender": {
       "checks": 11,
       "versions": 4,
-      "elapsed_ms": 95524,
-      "job_ms": 96462,
+      "elapsed_ms": 98656,
+      "job_ms": 99565,
       "launches": 2,
       "quit_count": 2
     },
     "receiver": {
       "checks": 10,
       "versions": 1,
-      "elapsed_ms": 96203,
-      "job_ms": 97180,
+      "elapsed_ms": 94679,
+      "job_ms": 95642,
       "launches": 2,
       "quit_count": 2
     }

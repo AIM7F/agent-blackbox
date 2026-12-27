@@ -3,32 +3,32 @@
     {
       "error": null,
       "exit_code": 0,
-      "finished_at": "2026-12-27T19:38:57.880Z",
-      "launched_at": "2026-12-27T19:38:57.086Z",
+      "finished_at": "2026-12-27T22:02:30.737Z",
+      "launched_at": "2026-12-27T22:02:30.038Z",
       "role": "implementation-1",
       "status": "done"
     },
     {
       "error": "interrupted",
       "exit_code": 9,
-      "finished_at": "2026-12-27T19:38:57.502Z",
-      "launched_at": "2026-12-27T19:38:57.111Z",
+      "finished_at": "2026-12-27T22:02:30.338Z",
+      "launched_at": "2026-12-27T22:02:30.039Z",
       "role": "tests-1",
       "status": "failed"
     },
     {
       "error": null,
       "exit_code": 0,
-      "finished_at": "2026-12-27T19:38:57.899Z",
-      "launched_at": "2026-12-27T19:38:57.590Z",
+      "finished_at": "2026-12-27T22:02:30.733Z",
+      "launched_at": "2026-12-27T22:02:30.444Z",
       "role": "tests-2",
       "status": "done"
     },
     {
       "error": null,
       "exit_code": 0,
-      "finished_at": "2026-12-27T19:38:58.486Z",
-      "launched_at": "2026-12-27T19:38:57.982Z",
+      "finished_at": "2026-12-27T22:02:31.274Z",
+      "launched_at": "2026-12-27T22:02:30.827Z",
       "role": "review-1",
       "status": "done"
     }
@@ -56,16 +56,16 @@
     "single_retry": true,
     "wrong_digest_rejected": true
   },
-  "desktop_sha256": "4e22a7ea4f490c4108631b230941f0f603f29db114a9761ecc29b586b0a02cd3",
+  "desktop_sha256": "ec9c4aa4a880c93815ff5be1cf84a6f7c031a4d4875ac10997c8f75319eca4ba",
   "elapsed_us": {
-    "finish": 904435,
-    "implementation-1": 466548,
-    "interrupt": 526536,
-    "review-1": 1516778,
-    "self-exit": 561670,
-    "sibling-continued": 875539,
-    "tests-1": 478479,
-    "tests-2": 854638
+    "finish": 798345,
+    "implementation-1": 373241,
+    "interrupt": 426403,
+    "review-1": 1356103,
+    "self-exit": 454301,
+    "sibling-continued": 788008,
+    "tests-1": 372157,
+    "tests-2": 781745
   },
   "merge": {
     "after": {
@@ -85,7 +85,7 @@
     "exit_code": 0,
     "status": "integrated"
   },
-  "nonce_sha256": "3f14590ceb224e65096f366640055481b185034e39f8b27cc2f24642b9085bca",
+  "nonce_sha256": "2ef757a0f46d75abef01b52813015ae727dbfd979612576efc8fe5f081402c9c",
   "result": "PASS",
   "review": {
     "conflict_count": 0,
@@ -109,5 +109,5 @@
   "script_sha256": "7ea9974675ec70ed271614404a1809f560293758060bc9eb9c92d9abb67347ab",
   "stage": "complete",
   "synthetic_only": true,
-  "tree_digest": "65ee93b7e30bd09460deac444a755f8db59dcb4fd97041264c602b176fae32ae"
+  "tree_digest": "e97d6eda8ddbd76bfab991e44b73af39c3096cf3297c12463fe3986b9feaef06"
 }

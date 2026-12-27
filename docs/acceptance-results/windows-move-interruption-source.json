@@ -1,6 +1,6 @@
 {
   "schema": "agent-blackbox.acceptance.v1",
-  "started_utc": "2026-12-27T20:57:59+00:00",
+  "started_utc": "2026-12-27T21:27:43+00:00",
   "mode": "source-process",
   "no_faults": false,
   "host": {
@@ -10,7 +10,7 @@
     "machine": "AMD64",
     "harness_python": "3.13.15"
   },
-  "source_sha256": "f82c33d5d3c30ec2a6e25227e646515caeef3f550302a336c64603ef08867f1c",
+  "source_sha256": "afcf2864d5f3fefd114dc842b5c63b035932c9faa828e92ff49bbe98cc82ef24",
   "network_scope": "CPython socket audit guard in the service process only, verified with a loopback probe",
   "limits": [
     "Generated projects and transcript fixtures. No real agent runs or account logins.",
@@ -23,12 +23,12 @@
     {
       "case": "repeated_restore_crashes",
       "result": "PASS",
-      "seconds": 79.926
+      "seconds": 80.966
     },
     {
       "case": "shutdown_integrity_and_secret_scan",
       "result": "PASS",
-      "seconds": 0.288
+      "seconds": 0.304
     }
   ],
   "frozen_source": true,
@@ -43,10 +43,10 @@
   "storage_scan": {
     "files": 4,
     "databases": 2,
-    "rows": 6266,
+    "rows": 6199,
     "decompressed_blocks": 2525
   },
-  "finished_utc": "2026-12-27T20:59:19+00:00",
+  "finished_utc": "2026-12-27T21:29:04+00:00",
   "sources_unchanged_on_disk": true,
   "result": "PASS"
 }

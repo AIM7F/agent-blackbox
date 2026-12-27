@@ -10,9 +10,9 @@
   "guest_stopped": true,
   "same_run_marker": true,
   "receipt_sha256": {
-    "package_report": "8fc72e9df50261450a1c00944fb7e142655bfbcb311408306acd02c1cffb7e64",
-    "lab": "84c3651217ae09a9ecbda79614840f2713f8c718b44573494306dc477e00f586",
-    "exercise": "ab67762788d41fef2189ca3a78dd1fe4ff40bb8dc49ea51966ebb175024d242f"
+    "package_report": "f202d7792894b6a2e6c556df4b64115afdeccbc50e200dbfb4234389c3b9dc8d",
+    "lab": "1d899db04af7e51fb07fdb973a412661b8a2f6f21f7300b871aba69fcaf57e76",
+    "exercise": "756abff5b0ba86a7097eefd7927c2a5c70ca61fb97e36d9bff87b3b681121c9e"
   },
   "checks": 14,
   "inventory_files": 152,
@@ -20,7 +20,7 @@
   "quit_count": 2,
   "provider_launch_requested": false,
   "executable_and_tree_match": true,
-  "elapsed_ms": 78704,
+  "elapsed_ms": 81464,
   "first_use": {
     "primary_actions": 3,
     "initial_files": 2,
@@ -28,11 +28,11 @@
     "folder_picks": 1,
     "markdown_picks": 1,
     "reopened_versions": 4,
-    "first_save_ms": 7531,
-    "autosave_ms": 2271,
-    "restore_ms": 4114,
-    "handoff_ms": 583,
-    "welcome_to_export_ms": 12552
+    "first_save_ms": 6981,
+    "autosave_ms": 232,
+    "restore_ms": 4648,
+    "handoff_ms": 585,
+    "welcome_to_export_ms": 12484
   },
   "scope": "Automated portable desktop exercise in offline Windows Sandbox, LocalSystem Session 0 only.",
   "limits": [

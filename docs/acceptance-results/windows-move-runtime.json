@@ -1,18 +1,18 @@
 {
   "schema": "agent-blackbox.recording-runtime.v1",
   "result": "PASS",
-  "source_sha256": "e89cf1e3767d5e4b70870684721f8d6a311168b89acc9ccb6b1095acdca60ad6",
+  "source_sha256": "afcf2864d5f3fefd114dc842b5c63b035932c9faa828e92ff49bbe98cc82ef24",
   "measured": {
     "count": 66,
-    "files_sha256": "bbd83c60e88913c043ed410ac1826d2ac90e652b05588e2bfea09354377776ed",
-    "portable_sha256": "41798fd6b7b2490602d752caf302d29aa0b69aff6db1c439638745e53de99eb0"
+    "files_sha256": "6e02d066c405215a1a386c1de8d923801aa1d2b0fc56a1a9cc03025922443e4e",
+    "portable_sha256": "9179e3ef96fbbc694288839053368551c8809b69f464d618c37760333a2f3fb2"
   },
   "current": {
     "count": 66,
-    "files_sha256": "bbd83c60e88913c043ed410ac1826d2ac90e652b05588e2bfea09354377776ed",
-    "portable_sha256": "4953492bd13fb9296c67820a092711081e3163c9b017b99d1b2f4d906c95f1ac"
+    "files_sha256": "6e02d066c405215a1a386c1de8d923801aa1d2b0fc56a1a9cc03025922443e4e",
+    "portable_sha256": "9179e3ef96fbbc694288839053368551c8809b69f464d618c37760333a2f3fb2"
   },
   "measured_archive_input_verified": true,
-  "service_receipt_sha256": "02d798467158c1c3ea7c83c4980d2911711adfd0b2568905e361e84ef7924fac",
-  "scope": "All regular files under App/resources/runtime, each hashed with SHA-256 in both portable ZIPs. The manifest hashes sorted full ZIP member names followed by a space, the lower-case digest and LF. The hour-long test ran on the earlier build. The comparison does not measure the new renderer, tray or whole-machine usage."
+  "service_receipt_sha256": "8b568d21ce79c13b218bd2ced51e8e86a16c92ebde6a018c9dcb5bae0de53d9c",
+  "scope": "All regular files under App/resources/runtime, each hashed with SHA-256 in the exact portable ZIP used by the laboratory. The manifest hashes sorted full ZIP member names followed by a space, the lower-case digest and LF. The hour-long test ran on this build. The comparison does not measure the new renderer, tray or whole-machine usage."
 }

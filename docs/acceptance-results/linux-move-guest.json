@@ -1,24 +1,24 @@
 {
   "schema": "agent-blackbox.linux-lab.v1",
   "result": "PASS",
-  "started": "2026-12-27T20:05:21+00:00",
-  "finished": "2026-12-27T20:10:39+00:00",
-  "sources": "4aa69d71279a2129424ecb9c24e8815a96b86ce8",
-  "lab_tree": "4cc5eff0d0b2466d005faa464c288b2c88c84734",
-  "console_tail_sha256": "4c5c5ad9b7bde6f7eb352fce5cde8791305a7290ade4bc69d107f7ec7d3ee371",
+  "started": "2026-12-27T22:11:41+00:00",
+  "finished": "2026-12-27T22:16:59+00:00",
+  "sources": "5bdef700825e34058b76b7e9bf9d6e8c127ddb44",
+  "lab_tree": "5bdef700825e34058b76b7e9bf9d6e8c127ddb44",
+  "console_tail_sha256": "3d533897089520a91f1a54d5a1cafe111965f7f7a6b79f0c4a7b65a56f141a83",
   "inputs_sha256": {
     "deb-linux-image-6.1.0-50-cloud-amd64.deb": "efe19f605b6f54a8352e68d85a629abb2d30b72a085faef603a9152590baa791",
     "debgui.zip": "59edc517a216cde75bed31e4bb884e412f18935121f53f41f384666c77f08e33",
     "linux-check.py": "efdccd34962a3b0fd09b7983dcdee2de839be737aa142cb40bf77a6117fcd06c",
     "native_smoke.py": "a27f5bd86edd6fc2947930c38c02c9a0f10748808561cc7ef0da124b394ccda4",
     "prepare-linux.py": "9f7b76bdab9fde81a61291d9368143e8bffdfc68d2d7c3cd0b86ceee409a909e",
-    "product.tar.gz": "7df0c24df3edcc504678aab729024a3814fd91094ed9c5ea81cba3b25d692f29",
+    "product.tar.gz": "5204bc4aef802cb967a9676f39ea26a164637abce3a29d5bab829711154da7d7",
     "qemu-setup.exe": "73e7de1beb57a2c7cb8338bc710923b8e87e5761a2f9b9548e3b2a3a99406dbf"
   },
   "emulator": "QEMU emulator version 11.1.94 (v11.2.0-rc4-12141-g2c859dc401)",
   "hardware": "One emulated x86_64 CPU, 2180 MiB, RAM-based guest, no NIC. Nested inside a network-disabled Windows Sandbox.",
   "guest": "Linux 6.1.0-50-cloud-amd64 x86_64 3.13.15 3.53.1 1000 ['lo']",
-  "portable_sha256": "7df0c24df3edcc504678aab729024a3814fd91094ed9c5ea81cba3b25d692f29",
+  "portable_sha256": "5204bc4aef802cb967a9676f39ea26a164637abce3a29d5bab829711154da7d7",
   "display": "Xvfb, unprivileged uid 1000, default application sandbox",
   "window": {
     "identified": true,
@@ -47,12 +47,12 @@
     "platform": "linux",
     "fixture_scale": 8,
     "elapsed_seconds": {
-      "pre_cancelled": 4.41,
-      "normal": 10.685,
-      "signalled": 10.841,
-      "cancelled": 10.957,
-      "timeout": 27.508,
-      "controller_killed": 11.014
+      "pre_cancelled": 4.137,
+      "normal": 10.928,
+      "signalled": 10.893,
+      "cancelled": 11.526,
+      "timeout": 27.663,
+      "controller_killed": 10.861
     },
     "diagnostic": {},
     "stage": "complete",
@@ -71,8 +71,8 @@
     "platform": "linux",
     "fixture_scale": 1,
     "elapsed_seconds": {
-      "pre_cancelled": 4.636,
-      "normal": 8.543
+      "pre_cancelled": 4.677,
+      "normal": 8.487
     },
     "diagnostic": {
       "phase": "wait_for_heartbeats",
@@ -98,6 +98,7 @@
       "finished": "2026-12-27T19:53:11+00:00",
       "status": "FAIL",
       "stopped": true,
+      "archive": "7df0c24df3edcc504678aab729024a3814fd91094ed9c5ea81cba3b25d692f29",
       "sha256": "11319526cc5f386ad9628a11ff32627e9eac4c5b5727001005f134368ec6804d",
       "raw_failures": [
         {
@@ -116,6 +117,7 @@
       "finished": "2026-12-27T20:03:42+00:00",
       "status": "FAIL",
       "stopped": true,
+      "archive": "7df0c24df3edcc504678aab729024a3814fd91094ed9c5ea81cba3b25d692f29",
       "sha256": "ead74c0965fc6381b2b0258174bed76038de732db97eecfaee85adcc21de7125",
       "raw_failures": [
         {

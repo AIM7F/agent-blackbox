@@ -1,6 +1,6 @@
 {
   "schema": "agent-blackbox.acceptance.v1",
-  "started_utc": "2026-12-27T21:11:27+00:00",
+  "started_utc": "2026-12-27T21:39:17+00:00",
   "mode": "packaged-interpreter",
   "no_faults": false,
   "host": {
@@ -10,7 +10,7 @@
     "machine": "AMD64",
     "harness_python": "3.13.15"
   },
-  "source_sha256": "f82c33d5d3c30ec2a6e25227e646515caeef3f550302a336c64603ef08867f1c",
+  "source_sha256": "afcf2864d5f3fefd114dc842b5c63b035932c9faa828e92ff49bbe98cc82ef24",
   "network_scope": "no operating-system or per-process network denial injected",
   "limits": [
     "Generated projects and transcript fixtures. No real agent runs or account logins.",
@@ -28,32 +28,32 @@
     {
       "case": "library_lock_and_frame_recovery",
       "result": "PASS",
-      "seconds": 0.578
+      "seconds": 0.607
     },
     {
       "case": "private_directory_selection",
       "result": "PASS",
-      "seconds": 0.017
+      "seconds": 0.029
     },
     {
       "case": "concurrent_projects_pause_and_resume",
       "result": "PASS",
-      "seconds": 10.623
+      "seconds": 10.637
     },
     {
       "case": "preview_selective_restore_and_undo",
       "result": "PASS",
-      "seconds": 0.367
+      "seconds": 0.308
     },
     {
       "case": "review_required_in_the_current_process",
       "result": "PASS",
-      "seconds": 0.615
+      "seconds": 0.633
     },
     {
       "case": "argument_and_local_path_boundaries",
       "result": "PASS",
-      "seconds": 0.33
+      "seconds": 0.447
     },
     {
       "case": "directory_identity_after_replacement",
@@ -63,88 +63,88 @@
     {
       "case": "same_folder_profile_isolation",
       "result": "PASS",
-      "seconds": 0.285
+      "seconds": 0.101
     },
     {
       "case": "archive_preferences_and_launch_consent",
       "result": "PASS",
-      "seconds": 0.035
+      "seconds": 0.027
     },
     {
       "case": "authorized_synthetic_session",
       "result": "PASS",
-      "seconds": 3.816
+      "seconds": 6.814
     },
     {
       "case": "synthetic_claude_and_gemini_sessions",
       "result": "PASS",
-      "seconds": 0.334
+      "seconds": 0.3
     },
     {
       "case": "experimental_project_and_export_only",
       "result": "PASS",
-      "seconds": 0.052
+      "seconds": 0.046
     },
     {
       "case": "bounded_history_after_detaching_transcript",
       "result": "PASS",
-      "seconds": 1.081
+      "seconds": 1.021
     },
     {
       "case": "portable_handoff_import_consent",
       "result": "PASS",
-      "seconds": 0.068
+      "seconds": 0.062
     },
     {
       "case": "private_location_export_filter",
       "result": "PASS",
-      "seconds": 0.047
+      "seconds": 0.042
     },
     {
       "case": "basic_auth_without_losing_normal_instructions",
       "result": "PASS",
-      "seconds": 0.055
+      "seconds": 0.072
     },
     {
       "case": "reject_replaced_account_directory",
       "result": "PASS",
-      "seconds": 0.01
+      "seconds": 0.012
     },
     {
       "case": "reject_replaced_default_configuration",
       "result": "PASS",
-      "seconds": 0.077
+      "seconds": 0.074
     },
     {
       "case": "rescue_snapshot_as_a_new_project",
       "result": "PASS",
-      "seconds": 0.502
+      "seconds": 0.429
     },
     {
       "case": "rescue_after_project_folder_loss",
       "result": "PASS",
-      "seconds": 1.086
+      "seconds": 1.169
     },
     {
       "case": "forced_service_exit_and_restart",
       "result": "PASS",
-      "seconds": 1.883
+      "seconds": 2.051
     },
     {
       "case": "unexpected_desktop_pipe_loss",
       "result": "PASS",
-      "seconds": 0.633
+      "seconds": 0.677
     },
     {
       "case": "shutdown_integrity_and_secret_scan",
       "result": "PASS",
-      "seconds": 0.616
+      "seconds": 0.56
     }
   ],
-  "first_protection_seconds": 0.102,
+  "first_protection_seconds": 0.097,
   "git_fixture": "empty Git repository, no commits",
   "excluded_roots": 12,
-  "both_autosaved_seconds": 1.579,
+  "both_autosaved_seconds": 1.588,
   "bounded_history": {
     "fixture_events": 4101,
     "manual_decisions": 1,
@@ -176,10 +176,10 @@
   "storage_scan": {
     "files": 26,
     "databases": 13,
-    "rows": 4501,
+    "rows": 4498,
     "decompressed_blocks": 110
   },
-  "finished_utc": "2026-12-27T21:11:52+00:00",
+  "finished_utc": "2026-12-27T21:39:44+00:00",
   "sources_unchanged_on_disk": true,
   "result": "PASS"
 }

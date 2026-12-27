@@ -2,9 +2,9 @@
   "schema": "agent-blackbox.move.preflight.v1",
   "result": "PASS",
   "version": "0.1.4",
-  "tree": "55db04b93f2e3e629b550554dee6926646218481",
-  "started": "2026-12-27T21:05:40+00:00",
-  "finished": "2026-12-27T21:12:47+00:00",
+  "tree": "5bdef700825e34058b76b7e9bf9d6e8c127ddb44",
+  "started": "2026-12-27T21:33:31+00:00",
+  "finished": "2026-12-27T21:40:38+00:00",
   "os": "Windows Sandbox, session 0",
   "network": "Disable",
   "memory_mb": 3072,
@@ -18,112 +18,112 @@
   },
   "core_subset": {
     "cases": 333,
-    "seconds": 62.725
+    "seconds": 60.884
   },
   "acceptance_tools": {
     "cases": 121,
-    "seconds": 3.262
+    "seconds": 3.271
   },
   "protocol": {
     "cases": 5,
-    "seconds": 0.072
+    "seconds": 0.082
   },
   "build_steps": {
     "git-init": {
       "exit": 0,
-      "ms": 584
+      "ms": 449
     },
     "git-bundle": {
       "exit": 0,
-      "ms": 216
+      "ms": 207
     },
     "git-head": {
       "exit": 0,
-      "ms": 119
+      "ms": 130
     },
     "git-index": {
       "exit": 0,
-      "ms": 82
+      "ms": 142
     },
     "npm-list": {
       "exit": 0,
-      "ms": 3083
+      "ms": 3411
     },
     "privacy-index": {
       "exit": 0,
-      "ms": 2276
+      "ms": 2182
     },
     "typecheck": {
       "exit": 0,
-      "ms": 6430
+      "ms": 6594
     },
     "renderer": {
       "exit": 0,
-      "ms": 2172
+      "ms": 2061
     },
     "desktop-unit": {
       "exit": 0,
-      "ms": 871
+      "ms": 897
     },
     "manual": {
       "exit": 0,
-      "ms": 1838
+      "ms": 2021
     },
     "acceptance": {
       "exit": 0,
-      "ms": 4253
+      "ms": 4347
     },
     "target": {
       "exit": 0,
-      "ms": 64069
+      "ms": 62105
     },
     "protocol": {
       "exit": 0,
-      "ms": 777
+      "ms": 775
     },
     "boundaries": {
       "exit": 0,
-      "ms": 5675
+      "ms": 5160
     },
     "source": {
       "exit": 0,
-      "ms": 36219
+      "ms": 36359
     },
     "runtime": {
       "exit": 0,
-      "ms": 778
+      "ms": 780
     },
     "builder": {
       "exit": 0,
-      "ms": 106095
+      "ms": 105929
     },
     "inventory": {
       "exit": 0,
-      "ms": 3761
+      "ms": 3794
     },
     "licenses": {
       "exit": 0,
-      "ms": 235
+      "ms": 234
     },
     "portable": {
       "exit": 0,
-      "ms": 46900
+      "ms": 46513
     },
     "package": {
       "exit": 0,
-      "ms": 8632
+      "ms": 8999
     },
     "packaged-service": {
       "exit": 0,
-      "ms": 24707
+      "ms": 27821
     },
     "portable-service": {
       "exit": 0,
-      "ms": 1649
+      "ms": 1619
     },
     "packaged-crashes": {
       "exit": 0,
-      "ms": 48632
+      "ms": 47533
     }
   },
   "native_core": {

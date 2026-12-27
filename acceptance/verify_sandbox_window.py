@@ -24,7 +24,7 @@ SCHEMA = "agent-blackbox.sandbox-window-review.v1"
 LAB_SCHEMA = "agent-blackbox.window-lab.v1"
 LAB_FIELDS = set("""schema network stopped offline_start offline_end session nonce_sha256
                     exercise_sha256 package_sha256 exit_code started finished""".split())
-MOVE_RECEIPT_SHA256 = "8fc72e9df50261450a1c00944fb7e142655bfbcb311408306acd02c1cffb7e64"
+MOVE_RECEIPT_SHA256 = "f202d7792894b6a2e6c556df4b64115afdeccbc50e200dbfb4234389c3b9dc8d"
 require = first.require
 
 

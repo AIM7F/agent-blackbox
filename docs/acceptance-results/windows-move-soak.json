@@ -1,6 +1,6 @@
 {
   "schema": "agent-blackbox.acceptance.v1",
-  "started_utc": "2026-12-27T17:58:17+00:00",
+  "started_utc": "2026-12-27T22:18:20+00:00",
   "mode": "packaged-interpreter",
   "no_faults": false,
   "host": {
@@ -10,7 +10,7 @@
     "machine": "AMD64",
     "harness_python": "3.13.15"
   },
-  "source_sha256": "e89cf1e3767d5e4b70870684721f8d6a311168b89acc9ccb6b1095acdca60ad6",
+  "source_sha256": "afcf2864d5f3fefd114dc842b5c63b035932c9faa828e92ff49bbe98cc82ef24",
   "network_scope": "no operating-system or per-process network denial injected",
   "limits": [
     "Generated projects and transcript fixtures. No real agent runs or account logins.",
@@ -23,19 +23,19 @@
     {
       "case": "resource_observation",
       "result": "PASS",
-      "seconds": 3607.884
+      "seconds": 3610.492
     },
     {
       "case": "shutdown_integrity_and_secret_scan",
       "result": "PASS",
-      "seconds": 0.872
+      "seconds": 0.83
     }
   ],
   "harness_timing": {
-    "samples": 3601,
-    "max_gap_s": 2.6973,
+    "samples": 3608,
+    "max_gap_s": 1.0161,
     "over_5s": 0,
-    "end_unix_s": 1798396377
+    "end_unix_s": 1798412697
   },
   "soak": {
     "initial_files": 5001,
@@ -43,63 +43,63 @@
     "phases": [
       {
         "workload": "periodic writes",
-        "elapsed_seconds": 1200.278,
-        "samples": 501,
+        "elapsed_seconds": 1200.002,
+        "samples": 502,
         "autosaves_observed": 74,
-        "slowest_observation_seconds": 4.271,
+        "slowest_observation_seconds": 3.598,
         "initial_data_bytes": 3765384,
-        "peak_sampled_data_bytes": 4627344,
-        "final_data_bytes": 4627344,
-        "cpu_seconds": 104.6719,
-        "percent_one_core": 8.721,
-        "initial_rss_bytes": 32956416,
-        "peak_sampled_rss_bytes": 37220352,
-        "final_rss_bytes": 35278848,
-        "process_peak_rss_to_date_bytes": 39251968,
-        "initial_private_commit_bytes": 22028288,
-        "final_private_commit_bytes": 23633920,
-        "p50_observation_seconds": 2.505,
-        "p95_observation_seconds": 4.17
+        "peak_sampled_data_bytes": 4619152,
+        "final_data_bytes": 4619152,
+        "cpu_seconds": 104.4219,
+        "percent_one_core": 8.702,
+        "initial_rss_bytes": 32768000,
+        "peak_sampled_rss_bytes": 37048320,
+        "final_rss_bytes": 35078144,
+        "process_peak_rss_to_date_bytes": 39501824,
+        "initial_private_commit_bytes": 21463040,
+        "final_private_commit_bytes": 23490560,
+        "p50_observation_seconds": 2.559,
+        "p95_observation_seconds": 3.193
       },
       {
         "workload": "periodic writes",
         "elapsed_seconds": 1200.001,
-        "samples": 495,
-        "autosaves_observed": 74,
-        "slowest_observation_seconds": 4.761,
-        "initial_data_bytes": 4627344,
-        "peak_sampled_data_bytes": 4932224,
-        "final_data_bytes": 4932224,
-        "cpu_seconds": 113.7969,
-        "percent_one_core": 9.483,
-        "initial_rss_bytes": 35414016,
-        "peak_sampled_rss_bytes": 39366656,
-        "final_rss_bytes": 38637568,
-        "process_peak_rss_to_date_bytes": 39841792,
-        "initial_private_commit_bytes": 23785472,
-        "final_private_commit_bytes": 27115520,
-        "p50_observation_seconds": 2.501,
-        "p95_observation_seconds": 4.464
-      },
-      {
-        "workload": "periodic writes",
-        "elapsed_seconds": 1200.001,
-        "samples": 505,
+        "samples": 503,
         "autosaves_observed": 73,
-        "slowest_observation_seconds": 3.146,
-        "initial_data_bytes": 4932224,
-        "peak_sampled_data_bytes": 5232984,
-        "final_data_bytes": 5232984,
-        "cpu_seconds": 91.1406,
-        "percent_one_core": 7.595,
-        "initial_rss_bytes": 38637568,
-        "peak_sampled_rss_bytes": 39882752,
-        "final_rss_bytes": 39174144,
-        "process_peak_rss_to_date_bytes": 39997440,
-        "initial_private_commit_bytes": 27115520,
-        "final_private_commit_bytes": 28033024,
-        "p50_observation_seconds": 2.534,
-        "p95_observation_seconds": 2.857
+        "slowest_observation_seconds": 3.375,
+        "initial_data_bytes": 4619152,
+        "peak_sampled_data_bytes": 4919912,
+        "final_data_bytes": 4919912,
+        "cpu_seconds": 99.1719,
+        "percent_one_core": 8.264,
+        "initial_rss_bytes": 35209216,
+        "peak_sampled_rss_bytes": 39653376,
+        "final_rss_bytes": 35463168,
+        "process_peak_rss_to_date_bytes": 39759872,
+        "initial_private_commit_bytes": 23633920,
+        "final_private_commit_bytes": 24006656,
+        "p50_observation_seconds": 2.536,
+        "p95_observation_seconds": 3.051
+      },
+      {
+        "workload": "periodic writes",
+        "elapsed_seconds": 1202.208,
+        "samples": 504,
+        "autosaves_observed": 74,
+        "slowest_observation_seconds": 3.319,
+        "initial_data_bytes": 4919912,
+        "peak_sampled_data_bytes": 5224792,
+        "final_data_bytes": 5224792,
+        "cpu_seconds": 98.8281,
+        "percent_one_core": 8.221,
+        "initial_rss_bytes": 35549184,
+        "peak_sampled_rss_bytes": 39661568,
+        "final_rss_bytes": 39645184,
+        "process_peak_rss_to_date_bytes": 39768064,
+        "initial_private_commit_bytes": 24125440,
+        "final_private_commit_bytes": 28090368,
+        "p50_observation_seconds": 2.541,
+        "p95_observation_seconds": 3.065
       }
     ],
     "active_throughout": true,
@@ -107,26 +107,26 @@
   },
   "ipc_observation": {
     "history": {
-      "calls": 1081,
-      "max_s": 3.0829,
+      "calls": 1076,
+      "max_s": 3.0626,
       "over_5s": 0,
-      "end_unix_s": 1798396373
+      "end_unix_s": 1798409912
     },
     "preview": {
       "calls": 221,
-      "max_s": 0.4956,
+      "max_s": 0.134,
       "over_5s": 0,
-      "end_unix_s": 1798394456
+      "end_unix_s": 1798410273
     }
   },
-  "first_protection_seconds": 3.972,
+  "first_protection_seconds": 4.391,
   "storage_scan": {
     "files": 4,
     "databases": 2,
     "rows": 15676,
     "decompressed_blocks": 5222
   },
-  "finished_utc": "2026-12-27T18:58:27+00:00",
+  "finished_utc": "2026-12-27T23:18:33+00:00",
   "sources_unchanged_on_disk": true,
   "result": "PASS"
 }

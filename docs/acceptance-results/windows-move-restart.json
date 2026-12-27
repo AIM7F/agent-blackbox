@@ -1,6 +1,6 @@
 {
   "schema": "agent-blackbox.relaunch.v1",
-  "nonce_sha256": "628a79ce45b6f9bc46906cd926e5ccdcf15fac4eaf38faba099716b308205971",
+  "nonce_sha256": "e823d35ce633f75d8779e28abdd0f76b913975d2eb0ffb36af43057ba414e837",
   "result": "PASS",
   "stage": "complete",
   "checks": {
@@ -26,7 +26,7 @@
   ],
   "launches": 2,
   "forced_exits": 1,
-  "desktop_sha256": "4e22a7ea4f490c4108631b230941f0f603f29db114a9761ecc29b586b0a02cd3",
+  "desktop_sha256": "ec9c4aa4a880c93815ff5be1cf84a6f7c031a4d4875ac10997c8f75319eca4ba",
   "script_sha256": "e5c0d41b0c7e4e4cf1685147d01a4fab3f2b91480984669eddcb5eccefdd3997",
-  "binding": "545f8627b49292bbc4fdd6f4d0f09a519dc07f6df14b7ab0cc29eeb6318bdfb0"
+  "binding": "316ae9497efef03cdc8c9937fccf2d53f51a52ace60c3f01b02c6676006509b5"
 }

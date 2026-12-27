@@ -1,0 +1,101 @@
+{
+  "schema": "agent-blackbox.poll-recheck.v1",
+  "result": "PASS",
+  "network": "Disable",
+  "probe_tree": "c958bb8dfc3dec6e88b4fc233814ba25846b8524",
+  "tree": "5bdef700825e34058b76b7e9bf9d6e8c127ddb44",
+  "backend_sha256": "afcf2864d5f3fefd114dc842b5c63b035932c9faa828e92ff49bbe98cc82ef24",
+  "reproduction": {
+    "rows": [
+      {
+        "case": "simple",
+        "before": 0,
+        "after_delete": 0,
+        "extra": false,
+        "changes": null,
+        "next_skipped": null,
+        "stable": true
+      },
+      {
+        "case": "excluded-sibling",
+        "before": 1,
+        "after_delete": 1,
+        "extra": false,
+        "changes": null,
+        "next_skipped": null,
+        "stable": true
+      },
+      {
+        "case": "subfolder",
+        "before": 0,
+        "after_delete": 0,
+        "extra": false,
+        "changes": null,
+        "next_skipped": null,
+        "stable": true
+      }
+    ],
+    "original_case_pass": true,
+    "failures": 0,
+    "errors": 0,
+    "assertion_line_72": false
+  },
+  "original_driver_unchanged": true,
+  "probe_sha256": "d1b4d6243d1fb8fa48626e895221f09ca5f9409327d849e3c4fb1b68d9c85145",
+  "original_suite_sha256": "159c7b014cdae95d6da6fc1459174e9b68e89fb7876a718747f42f0cb35127de",
+  "extended_rounds": 180,
+  "extended_log_sha256": "9dd2e29f6a29ed761bb430a12312f157d44971031100120c3ee38130b2ffbff3",
+  "cleanup_rules": {
+    "cases": [
+      {
+        "backup_intact": true,
+        "case": "comment_only",
+        "cleanup_once": true,
+        "pending_after_commit": true,
+        "result": "PASS",
+        "stage": "complete",
+        "unchanged_capture_skipped": true,
+        "user_files_intact": true
+      },
+      {
+        "backup_intact": true,
+        "case": "unrelated_pattern",
+        "cleanup_once": true,
+        "pending_after_commit": true,
+        "result": "PASS",
+        "stage": "complete",
+        "unchanged_capture_skipped": true,
+        "user_files_intact": true
+      },
+      {
+        "backup_intact": true,
+        "case": "exclude_then_release",
+        "cleanup_once": true,
+        "exclusion_respected": true,
+        "pending_after_commit": true,
+        "result": "PASS",
+        "stage": "complete",
+        "unchanged_capture_skipped": true,
+        "user_files_intact": true
+      },
+      {
+        "backup_intact": true,
+        "case": "changed_sibling",
+        "pending_after_commit": true,
+        "replacement_preserved": true,
+        "result": "PASS",
+        "same_stamp_edit_preserved": true,
+        "stage": "complete",
+        "user_files_intact": true
+      }
+    ],
+    "checked": 4,
+    "passed": 4,
+    "platform": "win32",
+    "result": "PASS",
+    "schema": "agent-blackbox.retirement-rules.v1",
+    "synthetic_only": true
+  },
+  "cleanup_driver_sha256": "0956d4ddd9fd8c91c333c2042b22027ff6c9ee90a3d4541b23adb93a2a47c007",
+  "scope": "Synthetic Windows guest. Each round in the extended seeded test edits a file and compares the real tree, retained history, and unchanged poll. A restore is attempted on selected rounds only. No user data, provider or real power loss."
+}

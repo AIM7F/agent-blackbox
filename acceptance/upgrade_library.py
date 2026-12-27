@@ -47,8 +47,8 @@ CONSENT = Build("0.1.2", "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434
 SUMMARY = Build("0.1.3", "b3d26ffea36a247cb1e2d99ac7c1e69631a9fc913f060256f071f60fed8d24b5",
                 "39435cf41af52ad6cb6be65e6a773e221fee0b5312d4ef6078bfa8ed43f11d90", 169893230)
 # Reviewed 0.1.4 check_package receipt and packaged-interpreter source digest.
-MOVE = Build("0.1.4", "4953492bd13fb9296c67820a092711081e3163c9b017b99d1b2f4d906c95f1ac",
-             "e89cf1e3767d5e4b70870684721f8d6a311168b89acc9ccb6b1095acdca60ad6", 169920515)
+MOVE = Build("0.1.4", "9179e3ef96fbbc694288839053368551c8809b69f464d618c37760333a2f3fb2",
+             "afcf2864d5f3fefd114dc842b5c63b035932c9faa828e92ff49bbe98cc82ef24", 169926076)
 TRANSITIONS = {
     "base-to-audit": (BASE, AUDIT), "audit-to-patch": (AUDIT, PATCH),
     "audit-to-consent": (AUDIT, CONSENT), "patch-to-consent": (PATCH, CONSENT),

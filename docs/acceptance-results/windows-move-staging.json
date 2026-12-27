@@ -1,0 +1,72 @@
+{
+  "schema": "agent-blackbox.staging-storage.v1",
+  "result": "PASS",
+  "controller_tree": "b0a2c2466d08e29df2b6e27361c7535e6a238cc5",
+  "controller_files": {
+    "acceptance/windows_sandbox.py": "8b529ddc7e8ca1833da963acabe7a17c5e358fc7086e0d4ba336f1ef3c354944",
+    "acceptance/test_sandbox_storage.py": "89d287be0109c98323d01617310517a3744591cf8e63ac22957fcb03f04f2485"
+  },
+  "network": "Disable",
+  "session": "guest-local-system",
+  "safety_suite": {
+    "tests": 58,
+    "failed": 0,
+    "skipped": 0,
+    "raw_log_sha256": "faa0bf706783b32944e28b8111efa63776323f7c6bf8de733c6309597dfab4c8",
+    "scope": "Synthetic checks including retention and exit status. No changes to host storage limits."
+  },
+  "installer_sha256": "750d1dfd4c9bdd5f40b2aece32ba8e1142a28a5d0ebf2ff4a74ba23ff3599828",
+  "portable_sha256": "9179e3ef96fbbc694288839053368551c8809b69f464d618c37760333a2f3fb2",
+  "inputs_per_run_bytes": 301112874,
+  "checks": [
+    {
+      "kind": "unit-1",
+      "started": "2026-12-27T21:41:41+00:00",
+      "finished": "2026-12-27T21:45:11+00:00",
+      "source_report_sha256": "c421089036e696ff445914a31ebf3f9636d8a5ad0a8a35b834cc07e70945b52b",
+      "verified_disposal": true,
+      "temporary_packages_absent": 2,
+      "unit_archive_retained": true
+    },
+    {
+      "kind": "unit-2",
+      "started": "2026-12-27T21:45:39+00:00",
+      "finished": "2026-12-27T21:49:09+00:00",
+      "source_report_sha256": "3fe301b649465c99ebfaa296fb16e863138c1e563f4fc551dad4d146c5cce449",
+      "verified_disposal": true,
+      "temporary_packages_absent": 2,
+      "unit_archive_retained": true
+    },
+    {
+      "kind": "relaunch",
+      "started": "2026-12-27T21:58:36+00:00",
+      "finished": "2026-12-27T22:01:00+00:00",
+      "source_report_sha256": "7d3eb5030d3321637d9617777847d1d5fcc022e3a1d71623c7bb925454c003cd",
+      "verified_disposal": true,
+      "temporary_packages_absent": 2,
+      "unit_archive_retained": false
+    },
+    {
+      "kind": "queue",
+      "started": "2026-12-27T22:01:27+00:00",
+      "finished": "2026-12-27T22:03:18+00:00",
+      "source_report_sha256": "0b50806a95d2c2e0ad3c624a03433b8028e6ef8ac08130ffea2458b7f40b6c95",
+      "verified_disposal": true,
+      "temporary_packages_absent": 2,
+      "unit_archive_retained": false
+    },
+    {
+      "kind": "acl",
+      "started": "2026-12-27T22:03:45+00:00",
+      "finished": "2026-12-27T22:06:04+00:00",
+      "source_report_sha256": "8aa7f9a45800585ce35effe8009a6599a1a3339deabaecd1f85fded9dd312bee",
+      "verified_disposal": true,
+      "temporary_packages_absent": 2,
+      "unit_archive_retained": false
+    }
+  ],
+  "independent_nonoverlapping_runs": 5,
+  "copies_absent": 10,
+  "staged_package_bytes": 1505564370,
+  "scope": "Each guest received fresh staging copies of the two referenced packages. After confirmed guest disposal both were absent, the originals matched their hashes, both unit archives and all run reports remained. Bytes are cumulative logical package sizes, not peak disk usage or free space. Does not cover package building, legacy drivers, user storage, collaboration copies or interrupted labs."
+}

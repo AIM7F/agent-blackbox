@@ -60,14 +60,14 @@ SUMMARY_PACKAGE = {
 # Pin the final build independently of all trials. Earlier candidates used
 # the same version label but different executable, archive and tree digests.
 MOVE_PACKAGE = {
-    "result": "PASS", "service_smoke": "passed", "files": 151, "unpacked_bytes": 397544971,
-    "source": "git-index", "version": "0.1.4", "installer_bytes": 131182136,
-    "installer_sha256": "fab73b81e4fd5fa1c80bdf42481f24d8e664ed7e4d64eaac61ccf71fa57f131a",
-    "desktop_sha256": "4e22a7ea4f490c4108631b230941f0f603f29db114a9761ecc29b586b0a02cd3",
+    "result": "PASS", "service_smoke": "passed", "files": 151, "unpacked_bytes": 397568322,
+    "source": "git-index", "version": "0.1.4", "installer_bytes": 131186798,
+    "installer_sha256": "750d1dfd4c9bdd5f40b2aece32ba8e1142a28a5d0ebf2ff4a74ba23ff3599828",
+    "desktop_sha256": "ec9c4aa4a880c93815ff5be1cf84a6f7c031a4d4875ac10997c8f75319eca4ba",
     "asar_members": 10, "python_sources": 32,
-    "tree_digest": "65ee93b7e30bd09460deac444a755f8db59dcb4fd97041264c602b176fae32ae",
-    "portable_bytes": 169920515, "portable_members": 153,
-    "portable_sha256": "4953492bd13fb9296c67820a092711081e3163c9b017b99d1b2f4d906c95f1ac",
+    "tree_digest": "e97d6eda8ddbd76bfab991e44b73af39c3096cf3297c12463fe3986b9feaef06",
+    "portable_bytes": 169926076, "portable_members": 153,
+    "portable_sha256": "9179e3ef96fbbc694288839053368551c8809b69f464d618c37760333a2f3fb2",
 }
 PINNED_PACKAGES = {"0.1.3": SUMMARY_PACKAGE, "0.1.4": MOVE_PACKAGE}
 VERSIONS = ("0.1.0", "0.1.1", "0.1.2", *PINNED_PACKAGES)

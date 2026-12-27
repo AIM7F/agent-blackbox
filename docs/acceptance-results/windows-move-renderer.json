@@ -4,7 +4,7 @@
     "recovery": {
       "format": "agent-blackbox.renderer-recovery.v1",
       "status": "PASS",
-      "started": "2026-12-27T21:03:07.790Z",
+      "started": "2026-12-27T21:31:04.138Z",
       "fixture": "synthetic IPC",
       "checks": [
         "keyboard-setup-without-agents",
@@ -46,7 +46,7 @@
     "beginner": {
       "format": "agent-blackbox.renderer-beginner.v1",
       "status": "PASS",
-      "started": "2026-12-27T21:03:28.369Z",
+      "started": "2026-12-27T21:31:23.434Z",
       "fixture": "synthetic IPC, single-use picker grants",
       "checks": [
         "welcome_picker_cancel_and_modal_change_cancel",
@@ -76,11 +76,11 @@
       },
       "browser": "159.0.8154.113",
       "rejected_replays": [],
-      "finished": "2026-12-27T21:03:32.603Z"
+      "finished": "2026-12-27T21:31:27.465Z"
     },
     "states": {
       "format": "agent-blackbox.renderer-states.v1",
-      "started": "2026-12-27T21:03:33.560Z",
+      "started": "2026-12-27T21:31:28.412Z",
       "fixture": "synthetic IPC",
       "status": "PASS",
       "checks": [
@@ -128,7 +128,7 @@
     "pending": {
       "format": "agent-blackbox.renderer-pending.v1",
       "status": "PASS",
-      "started": "2026-12-27T21:04:05.148Z",
+      "started": "2026-12-27T21:31:58.059Z",
       "fixture": "synthetic IPC and virtual clock",
       "checks": [
         "initial_busy_has_one_status_not_empty_or_error",
@@ -156,7 +156,7 @@
         5000
       ],
       "peak_reads": 1,
-      "finished": "2026-12-27T21:04:08.073Z"
+      "finished": "2026-12-27T21:32:00.373Z"
     },
     "requirements": {
       "format": "agent-blackbox.renderer-requirements.v1",
@@ -185,7 +185,7 @@
       "format": "agent-blackbox.renderer-selection.v1",
       "status": "PASS",
       "fixture": "synthetic IPC",
-      "started": "2026-12-27T21:04:14.463Z",
+      "started": "2026-12-27T21:32:06.337Z",
       "checks": [
         "restore-only-original-selection-after-new-deletion",
         "identical-add-delete-and-replace-retained-after-explicit-select-all",
@@ -206,7 +206,7 @@
     "notice": {
       "format": "agent-blackbox.renderer-notice.v1",
       "fixture": "synthetic IPC",
-      "started": "2026-12-27T21:04:20.725Z",
+      "started": "2026-12-27T21:32:11.950Z",
       "status": "PASS",
       "checks": [
         "new_project_owns_notice",
@@ -224,12 +224,12 @@
         "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
       },
       "browser": "159.0.8154.113",
-      "finished": "2026-12-27T21:04:24.114Z"
+      "finished": "2026-12-27T21:32:14.359Z"
     },
     "freshness": {
       "format": "agent-blackbox.renderer-freshness.v1",
       "fixture": "synthetic IPC",
-      "started": "2026-12-27T21:04:25.122Z",
+      "started": "2026-12-27T21:32:15.360Z",
       "status": "PASS",
       "checks": [
         "new_project_failed_refresh_never_exposes_previous_controls",
@@ -250,7 +250,7 @@
         "assets/index-Bmt8oX20.css": "f9f66cb936cb298256982049f5f9f8b62a1f36532a788ef3820deace525e6605"
       },
       "browser": "159.0.8154.113",
-      "finished": "2026-12-27T21:04:30.485Z"
+      "finished": "2026-12-27T21:32:20.962Z"
     }
   },
   "checks": 111,

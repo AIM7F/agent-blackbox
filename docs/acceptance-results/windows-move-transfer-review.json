@@ -9,16 +9,16 @@
   "guest_stopped": true,
   "same_run_marker": true,
   "receipt_sha256": {
-    "package_report": "8fc72e9df50261450a1c00944fb7e142655bfbcb311408306acd02c1cffb7e64",
-    "lab": "b17606fd2ab6183ac722126b13561c793ffd8dc0df60fcab292d0589ee33b409",
-    "exercise": "f6430b817133f5fd4be82f51dfe8d81cccfa48e8a663b79de47b284318e8ef9d"
+    "package_report": "f202d7792894b6a2e6c556df4b64115afdeccbc50e200dbfb4234389c3b9dc8d",
+    "lab": "12fd83bd5c8dc5034a9669982f0c5bf781e13b0d78c0139c72cf0b1a8f9abe42",
+    "exercise": "3799c88784749279632f438bf59561c5dc200a3d324807d6bdf24bd49bc9dfc4"
   },
   "checks": 18,
   "executable_and_tree_match": true,
   "portable_digest_match": true,
   "driver_and_node_digest_match": true,
   "same_name_projects_verified": false,
-  "job_ms": 165852,
+  "job_ms": 166708,
   "launches": 4,
   "quit_count": 4,
   "inventory_checks": 10,
@@ -30,7 +30,7 @@
   "separate_physical_machines_verified": false,
   "provider_launch_requested": false,
   "inventory_files": 152,
-  "elapsed_ms": 164972,
+  "elapsed_ms": 165819,
   "scope": "Two portable copies, a reviewed JSON transfer and independent reopens in one offline Windows Sandbox.",
   "limits": [
     "The pinned driver uses different project names. Same-name project migration was not exercised.",

@@ -1,0 +1,734 @@
+{
+  "schema": "agent-blackbox.move-findings.v1",
+  "result": "PASS",
+  "trials": [
+    {
+      "case": "early-windows-374",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T15:42:41+00:00",
+          "finished": "2026-12-27T15:45:45+00:00",
+          "guest_disposed": true,
+          "report_sha256": "1a2d723a01860e9357ad6277798f6eccf1379df31c09cd8c3719ddd846d10973"
+        }
+      ],
+      "finding": "373 passed. One assertion expected a different rejection when freezing an overlapping project with unloaded history. The later suite includes the corrected path.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:04:49+00:00",
+          "finished": "2026-12-27T17:07:54+00:00",
+          "guest_disposed": true,
+          "report_sha256": "577cba126d7e86363cfa007506041736230cd92e399548e91e81411076c28f1d"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:08:11+00:00",
+          "finished": "2026-12-27T17:11:15+00:00",
+          "guest_disposed": true,
+          "report_sha256": "f8ddc97a56eb0f0f22ee5652c03d192efb274e0bdb6ae69a893b4a45687389e5"
+        }
+      ]
+    },
+    {
+      "case": "linux-input",
+      "observations": [
+        {
+          "result": "INCOMPLETE",
+          "started": "2026-12-27T15:26:06+00:00",
+          "finished": "2026-12-27T15:26:08+00:00",
+          "guest_disposed": true,
+          "report_sha256": "3d717e3e25264f3d65702976128e5900122b9121810eac4acf1c46925d6f5fb3"
+        },
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T15:30:03+00:00",
+          "finished": "2026-12-27T15:31:07+00:00",
+          "guest_disposed": true,
+          "report_sha256": "c33a98a522a588c26932ee9786a33e8da26b2730819ffd25607a1dc3a88afac8"
+        }
+      ],
+      "finding": "One incomplete launch and one missing native module check. Some required modules were compiled in. The corrected assembly was checked with an isolated Linux service.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T15:35:27+00:00",
+          "finished": "2026-12-27T15:37:21+00:00",
+          "guest_disposed": true,
+          "report_sha256": "731e93c8f86aecec3c2cf3c433de624621aa4f593e9cb77c2d9ca4d4050f8e48"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:00:31+00:00",
+          "finished": "2026-12-27T16:05:08+00:00",
+          "guest_disposed": true,
+          "report_sha256": "e71fbd49da7873a5d430a6cb8f2883776e7d0d1c2fb2331865335c641820e7d8"
+        }
+      ]
+    },
+    {
+      "case": "linux-storage",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T15:50:50+00:00",
+          "finished": "2026-12-27T15:54:03+00:00",
+          "guest_disposed": true,
+          "report_sha256": "b1a096d0fc41d91a1e54c890243dae8065ad68dd4bf6a404b2b8777643b95828"
+        },
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T15:55:02+00:00",
+          "finished": "2026-12-27T15:59:35+00:00",
+          "guest_disposed": true,
+          "report_sha256": "7d9a3d4a25eaef0bb1ca2b6cb1be0d058fbe2bc7e41bbfe3ea27a2414257c1ef"
+        }
+      ],
+      "finding": "An initial guest stopped at kernel verification. A later diagnostic identified insufficient writable scratch space. No host network or disk configuration was changed.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:00:31+00:00",
+          "finished": "2026-12-27T16:05:08+00:00",
+          "guest_disposed": true,
+          "report_sha256": "e71fbd49da7873a5d430a6cb8f2883776e7d0d1c2fb2331865335c641820e7d8"
+        }
+      ]
+    },
+    {
+      "case": "python-runner",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T16:05:39+00:00",
+          "finished": "2026-12-27T16:08:25+00:00",
+          "guest_disposed": true,
+          "report_sha256": "6e1c85892d63a3fd26efc15b22ece28b7c17a05f1eb49bd78b59b6afca4174c9"
+        }
+      ],
+      "finding": "Two verifier cases and 14 worker tests failed. The embedded test search path did not include the temporary application. The isolated runner and receipt assertions were corrected.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:10:11+00:00",
+          "finished": "2026-12-27T16:12:53+00:00",
+          "guest_disposed": true,
+          "report_sha256": "473cd46c980ad7677f660025cfc68bdc0b6eaed56ebae40fb4dbf400d979032f"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:57:59+00:00",
+          "finished": "2026-12-27T17:03:35+00:00",
+          "guest_disposed": true,
+          "report_sha256": "21a4dc6de76cab093f50e0840b9e20b271f38b91b6e53e4b383407970bc2266c"
+        }
+      ]
+    },
+    {
+      "case": "renderer-type",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T16:14:32+00:00",
+          "finished": "2026-12-27T16:18:09+00:00",
+          "guest_disposed": true,
+          "report_sha256": "afcded5fa97cd36a7898384e979d9545d3662779acf12774485a891ad41bd98c"
+        }
+      ],
+      "finding": "The TypeScript check rejected an optional flag. The settings page now handles missing values.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:57:59+00:00",
+          "finished": "2026-12-27T17:03:35+00:00",
+          "guest_disposed": true,
+          "report_sha256": "21a4dc6de76cab093f50e0840b9e20b271f38b91b6e53e4b383407970bc2266c"
+        }
+      ]
+    },
+    {
+      "case": "legacy-queue",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T16:23:33+00:00",
+          "finished": "2026-12-27T16:27:21+00:00",
+          "guest_disposed": true,
+          "report_sha256": "966d1a1dca943a24cac7953589a6f29941a8c13aaf6aad3a0fd2a6bb68603f0f"
+        }
+      ],
+      "finding": "A queue header was written before validating an old queue. It is now checked before modification. The earlier UI pass did not count as an overall pass.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:57:59+00:00",
+          "finished": "2026-12-27T17:03:35+00:00",
+          "guest_disposed": true,
+          "report_sha256": "21a4dc6de76cab093f50e0840b9e20b271f38b91b6e53e4b383407970bc2266c"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:04:49+00:00",
+          "finished": "2026-12-27T17:07:54+00:00",
+          "guest_disposed": true,
+          "report_sha256": "577cba126d7e86363cfa007506041736230cd92e399548e91e81411076c28f1d"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:08:11+00:00",
+          "finished": "2026-12-27T17:11:15+00:00",
+          "guest_disposed": true,
+          "report_sha256": "f8ddc97a56eb0f0f22ee5652c03d192efb274e0bdb6ae69a893b4a45687389e5"
+        }
+      ]
+    },
+    {
+      "case": "earlier-candidate",
+      "observations": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:27:55+00:00",
+          "finished": "2026-12-27T16:33:40+00:00",
+          "guest_disposed": true,
+          "report_sha256": "d6f7c75e33467a94c13e175526486fdd9e9b59d09e1c79f88841b1a8e10a45a3"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:37:36+00:00",
+          "finished": "2026-12-27T16:40:45+00:00",
+          "guest_disposed": true,
+          "report_sha256": "2eefc2eb107f0c9c40cd7a663089865e1c28dcd315ccfc789a2c785f8cf379a4"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:44:38+00:00",
+          "finished": "2026-12-27T16:47:55+00:00",
+          "guest_disposed": true,
+          "report_sha256": "30ecb4b2248872cca380bb4d2a8d6395c24fedb3db1329c87f7ae1bbf803fe5c"
+        }
+      ],
+      "finding": "This build passed its own two 443-test suites but was superseded after further independent review. Its proofs do not qualify the new binaries.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:57:59+00:00",
+          "finished": "2026-12-27T17:03:35+00:00",
+          "guest_disposed": true,
+          "report_sha256": "21a4dc6de76cab093f50e0840b9e20b271f38b91b6e53e4b383407970bc2266c"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:04:49+00:00",
+          "finished": "2026-12-27T17:07:54+00:00",
+          "guest_disposed": true,
+          "report_sha256": "577cba126d7e86363cfa007506041736230cd92e399548e91e81411076c28f1d"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:08:11+00:00",
+          "finished": "2026-12-27T17:11:15+00:00",
+          "guest_disposed": true,
+          "report_sha256": "f8ddc97a56eb0f0f22ee5652c03d192efb274e0bdb6ae69a893b4a45687389e5"
+        }
+      ]
+    },
+    {
+      "case": "desktop-environment",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T16:41:09+00:00",
+          "finished": "2026-12-27T16:42:12+00:00",
+          "guest_disposed": true,
+          "report_sha256": "603b3a92bc1a17c02bd641789a242be5c65fd5e4c48ca65d1d5799b123af46e9"
+        }
+      ],
+      "finding": "Three preflight refusals. The runner had omitted the disposable guest environment markers. No application window was measured. The checks were preserved for the rerun.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:15:02+00:00",
+          "finished": "2026-12-27T17:19:32+00:00",
+          "guest_disposed": true,
+          "report_sha256": "7ee9628f53ade9458bb09e60d259485c8ac36c36b7f436930ea8c5f1a94d5aa6"
+        }
+      ]
+    },
+    {
+      "case": "review-regressions",
+      "observations": [],
+      "finding": "Static review found a moved account directory could be selected for another provider, repeated exit checks could miss an incomplete log line, and an edit during integration could escape the final comparison. Added regression cases before rebuilding.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:56:31+00:00",
+          "finished": "2026-12-27T16:57:18+00:00",
+          "guest_disposed": true,
+          "report_sha256": "a72a7052bcd5dc71b529d76f1a1b78134cc79256e9d852fea9db489f9d15081d"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:57:59+00:00",
+          "finished": "2026-12-27T17:03:35+00:00",
+          "guest_disposed": true,
+          "report_sha256": "21a4dc6de76cab093f50e0840b9e20b271f38b91b6e53e4b383407970bc2266c"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:04:49+00:00",
+          "finished": "2026-12-27T17:07:54+00:00",
+          "guest_disposed": true,
+          "report_sha256": "577cba126d7e86363cfa007506041736230cd92e399548e91e81411076c28f1d"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:08:11+00:00",
+          "finished": "2026-12-27T17:11:15+00:00",
+          "guest_disposed": true,
+          "report_sha256": "f8ddc97a56eb0f0f22ee5652c03d192efb274e0bdb6ae69a893b4a45687389e5"
+        }
+      ]
+    },
+    {
+      "case": "upgrade-test-alias",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T17:30:08+00:00",
+          "finished": "2026-12-27T17:32:28+00:00",
+          "guest_disposed": true,
+          "report_sha256": "e400e4cd9644406fd15b6d5fa0e06b1b4d8d99c64a9961ddae63b4858726c960"
+        }
+      ],
+      "finding": "The in-memory alias fixture omitted the nested Hours.md target. The actual library upgrade succeeded but the harness failed. The fixture now matches the nested target.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:55:04+00:00",
+          "finished": "2026-12-27T17:57:25+00:00",
+          "guest_disposed": true,
+          "report_sha256": "dd89d52a0bd769cd2dd767aab7ab76ba259c6c6426342e1b8a4198e5c4d9cacf"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T23:29:35+00:00",
+          "finished": "2026-12-27T23:32:14+00:00",
+          "guest_disposed": true,
+          "report_sha256": "331262d6b8987bc9baa49c8cc74a6cbd1ffeb4dd18459d4179a4c9aad202fb25"
+        }
+      ]
+    },
+    {
+      "case": "superseded-renderer",
+      "observations": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T16:57:59+00:00",
+          "finished": "2026-12-27T17:03:35+00:00",
+          "guest_disposed": true,
+          "report_sha256": "21a4dc6de76cab093f50e0840b9e20b271f38b91b6e53e4b383407970bc2266c"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:04:49+00:00",
+          "finished": "2026-12-27T17:07:54+00:00",
+          "guest_disposed": true,
+          "report_sha256": "577cba126d7e86363cfa007506041736230cd92e399548e91e81411076c28f1d"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:08:11+00:00",
+          "finished": "2026-12-27T17:11:15+00:00",
+          "guest_disposed": true,
+          "report_sha256": "f8ddc97a56eb0f0f22ee5652c03d192efb274e0bdb6ae69a893b4a45687389e5"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:55:04+00:00",
+          "finished": "2026-12-27T17:57:25+00:00",
+          "guest_disposed": true,
+          "report_sha256": "dd89d52a0bd769cd2dd767aab7ab76ba259c6c6426342e1b8a4198e5c4d9cacf"
+        }
+      ],
+      "finding": "These checks passed for an earlier archive preserved in Git at e6d6cef. Independent inspection then found gaps in stale status handling, partial session status and same-name restore tests. Rebuilt the desktop and tested the replacement separately.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:33:31+00:00",
+          "finished": "2026-12-27T21:40:38+00:00",
+          "guest_disposed": true,
+          "report_sha256": "22ddc9e858043f1b73af5b96853b201756e33258bee75a82ae2853d2d982b2fe"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:29:58+00:00",
+          "finished": "2026-12-27T21:33:10+00:00",
+          "guest_disposed": true,
+          "report_sha256": "c5eba9856851b58ce5eb6bfed6c1dbcb1a34ac7de751e03cd6785f4b30711ec1"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:41:41+00:00",
+          "finished": "2026-12-27T21:45:11+00:00",
+          "guest_disposed": true,
+          "report_sha256": "c421089036e696ff445914a31ebf3f9636d8a5ad0a8a35b834cc07e70945b52b"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:45:39+00:00",
+          "finished": "2026-12-27T21:49:09+00:00",
+          "guest_disposed": true,
+          "report_sha256": "3fe301b649465c99ebfaa296fb16e863138c1e563f4fc551dad4d146c5cce449"
+        }
+      ]
+    },
+    {
+      "case": "resource-preflight",
+      "observations": [],
+      "finding": "Insufficient storage margin blocked a proposed new lab before guest creation. Paused testing and reduced duplicated, temporary inputs. No VM or acceptance result is attributed to the refused start.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T17:57:41+00:00",
+          "finished": "2026-12-27T18:58:31+00:00",
+          "guest_disposed": true,
+          "report_sha256": "6ff1f7b7340efa029904328a1d2bd4ff11df8a94136f1d5b630cab67e982a133"
+        }
+      ]
+    },
+    {
+      "case": "test-storage-controls",
+      "observations": [],
+      "finding": "Earlier test inputs accumulated over repeated builds. The installer controller now checks space, guest identifiers, file identity, original package contents and the persisted receipt before releasing new duplicates. It retains original archives, prior work, test reports and unit ZIPs. These checks do not apply to product history or all other test tools.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:41:41+00:00",
+          "finished": "2026-12-27T21:45:11+00:00",
+          "guest_disposed": true,
+          "report_sha256": "c421089036e696ff445914a31ebf3f9636d8a5ad0a8a35b834cc07e70945b52b"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:45:39+00:00",
+          "finished": "2026-12-27T21:49:09+00:00",
+          "guest_disposed": true,
+          "report_sha256": "3fe301b649465c99ebfaa296fb16e863138c1e563f4fc551dad4d146c5cce449"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:58:36+00:00",
+          "finished": "2026-12-27T22:01:00+00:00",
+          "guest_disposed": true,
+          "report_sha256": "7d3eb5030d3321637d9617777847d1d5fcc022e3a1d71623c7bb925454c003cd"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T22:01:27+00:00",
+          "finished": "2026-12-27T22:03:18+00:00",
+          "guest_disposed": true,
+          "report_sha256": "0b50806a95d2c2e0ad3c624a03433b8028e6ef8ac08130ffea2458b7f40b6c95"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T22:03:45+00:00",
+          "finished": "2026-12-27T22:06:04+00:00",
+          "guest_disposed": true,
+          "report_sha256": "8aa7f9a45800585ce35effe8009a6599a1a3339deabaecd1f85fded9dd312bee"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T23:29:35+00:00",
+          "finished": "2026-12-27T23:32:14+00:00",
+          "guest_disposed": true,
+          "report_sha256": "331262d6b8987bc9baa49c8cc74a6cbd1ffeb4dd18459d4179a4c9aad202fb25"
+        }
+      ]
+    },
+    {
+      "case": "project-selection-renderer",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T19:00:54+00:00",
+          "finished": "2026-12-27T19:03:20+00:00",
+          "guest_disposed": true,
+          "report_sha256": "d5b97cb9a988568cdeb6dc1aa0b5591e30a8d0e6edbcd5a2e0035803f09969fc"
+        }
+      ],
+      "finding": "Six UI checks ran as groups successfully. One export test expected an implicit project change. Another group used a form-control matcher on an option. The fixtures now require a clear selection, revoke old export permission, and inspect the actual option value. No final package was built in that trial.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T19:05:23+00:00",
+          "finished": "2026-12-27T19:08:32+00:00",
+          "guest_disposed": true,
+          "report_sha256": "d3095f366a8a5a255a791cbd2f3be6d1fbf14146ae8627ea28428c0e415f2e9d"
+        }
+      ]
+    },
+    {
+      "case": "linux-lifetime",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T19:48:06+00:00",
+          "finished": "2026-12-27T19:53:11+00:00",
+          "guest_disposed": true,
+          "report_sha256": "19211c8e556bf4c5197cd8726e2252899182d9615e1efb78ee36698dc8af9de9"
+        },
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T19:56:13+00:00",
+          "finished": "2026-12-27T20:03:42+00:00",
+          "guest_disposed": true,
+          "report_sha256": "7e1b19af5055147895a7f86b7679bb75c5f96cbadd395aff354bdadd5a94e88d"
+        }
+      ],
+      "finding": "The unscaled pre-cancelled fixture exceeded its five-second wait under single-core CPU emulation. The first slower fixture also stopped during cancellation setup with code 1. The earlier logs did not identify that exception. The repeat uses warmed standard library caches inside guest RAM, coarser cancellation polling for the emulated fixture and separately labeled time budgets. No changes to production process supervision.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T20:05:21+00:00",
+          "finished": "2026-12-27T20:10:39+00:00",
+          "guest_disposed": true,
+          "report_sha256": "1a16617a40581167f46d96a78029857bdd7b9e98908fe5096aae8dc3b4fedbc9"
+        }
+      ]
+    },
+    {
+      "case": "staging-name",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T20:11:31+00:00",
+          "finished": "2026-12-27T20:12:05+00:00",
+          "guest_disposed": true,
+          "report_sha256": "9226b86e65bf70adb8ca96aa85e4836597483e032b02f121bd4a562812a80a19"
+        }
+      ],
+      "finding": "The pinned upstream runtime name contained a plus sign. The input allowlist stopped before any verification jobs. The repeat used a simple transport name and created the original name only inside the guest.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T23:29:35+00:00",
+          "finished": "2026-12-27T23:32:14+00:00",
+          "guest_disposed": true,
+          "report_sha256": "331262d6b8987bc9baa49c8cc74a6cbd1ffeb4dd18459d4179a4c9aad202fb25"
+        }
+      ]
+    },
+    {
+      "case": "recovery-interruption",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T20:13:45+00:00",
+          "finished": "2026-12-27T20:16:08+00:00",
+          "guest_disposed": true,
+          "report_sha256": "c907a4ad482d342636afdb4f22f12f91f3852b25bf75bd60b682736bdba7e863"
+        },
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T20:23:50+00:00",
+          "finished": "2026-12-27T20:24:38+00:00",
+          "guest_disposed": true,
+          "report_sha256": "c9f2975044f645ad95946df40c3408ef99152693bf935ce8b0fd5c71f048e055"
+        }
+      ],
+      "finding": "Source-mode interruption 6 of 12 failed for the withdrawn build. A second run stopped at the sixth request with one temporary file. Stopping at exact publication boundaries reproduced five failures out of eight. Retained the reports, changed file ownership and deletion handling and repeated in independent guests.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T20:38:40+00:00",
+          "finished": "2026-12-27T20:41:25+00:00",
+          "guest_disposed": true,
+          "report_sha256": "b412600d08c3c58eb5c9b2485b6dd57e32573cec49a06887d28a0490bbbd1907"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T20:50:27+00:00",
+          "finished": "2026-12-27T20:53:54+00:00",
+          "guest_disposed": true,
+          "report_sha256": "01f962f2069eb60519eef43428f0d7bf6eac50e7c0bfba72bec90073195572c5"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:05:40+00:00",
+          "finished": "2026-12-27T21:12:47+00:00",
+          "guest_disposed": true,
+          "report_sha256": "7782d6f04124310b57711f9a9ee0e8b01162a27da444cba5cee49e6697461c19"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T23:29:35+00:00",
+          "finished": "2026-12-27T23:32:14+00:00",
+          "guest_disposed": true,
+          "report_sha256": "331262d6b8987bc9baa49c8cc74a6cbd1ffeb4dd18459d4179a4c9aad202fb25"
+        }
+      ]
+    },
+    {
+      "case": "undo-barrier",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T20:27:49+00:00",
+          "finished": "2026-12-27T20:29:15+00:00",
+          "guest_disposed": true,
+          "report_sha256": "ad25fd5a2bd0f7348e776e78e3cd824dac4838a468e79c18271cee244a31c72b"
+        }
+      ],
+      "finding": "The initial undo drill missed four deletion barriers because the application restored the original file directly. The revised drill interrupts before and after moving that same original file, alongside eight create/replace cases. The retired variants did not reach the intended hook and are not passes.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T20:33:55+00:00",
+          "finished": "2026-12-27T20:35:38+00:00",
+          "guest_disposed": true,
+          "report_sha256": "5cf9efc175ab9b3d081f2f5df726070b701de7b082f71f4c9a7314ef0ac25028"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T20:50:27+00:00",
+          "finished": "2026-12-27T20:53:54+00:00",
+          "guest_disposed": true,
+          "report_sha256": "01f962f2069eb60519eef43428f0d7bf6eac50e7c0bfba72bec90073195572c5"
+        }
+      ]
+    },
+    {
+      "case": "windows-script-mode",
+      "observations": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T20:30:44+00:00",
+          "finished": "2026-12-27T20:31:32+00:00",
+          "guest_disposed": true,
+          "report_sha256": "d7b4bba1f87eaf7dce0626ab486b1c9ac8950d31448393df0183d74db5c3b5ac"
+        }
+      ],
+      "finding": "A separate, exploratory probe found pending script deletions after a change of extension and unrecoverable early removal if subsequent staging was unsupported. The conflict check passed in that lab but did not cover those failures. Added an enforcing suite for Windows file types, retention and blocked cleanup.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T20:50:27+00:00",
+          "finished": "2026-12-27T20:53:54+00:00",
+          "guest_disposed": true,
+          "report_sha256": "01f962f2069eb60519eef43428f0d7bf6eac50e7c0bfba72bec90073195572c5"
+        }
+      ]
+    },
+    {
+      "case": "stress-argument",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T20:36:20+00:00",
+          "finished": "2026-12-27T20:37:46+00:00",
+          "guest_disposed": true,
+          "report_sha256": "7cd9badfa109fbfbc5caba4d7503ae9fe1f51b23a73754dea4865dc6d6f323c9"
+        }
+      ],
+      "finding": "The command requested 120 cycles, outside the supported range of 0 to 100, and exited with usage error. Zero cycles were credited. The repeat uses 100, with a separate run against the packaged interpreter.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T20:38:40+00:00",
+          "finished": "2026-12-27T20:41:25+00:00",
+          "guest_disposed": true,
+          "report_sha256": "b412600d08c3c58eb5c9b2485b6dd57e32573cec49a06887d28a0490bbbd1907"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T20:50:27+00:00",
+          "finished": "2026-12-27T20:53:54+00:00",
+          "guest_disposed": true,
+          "report_sha256": "01f962f2069eb60519eef43428f0d7bf6eac50e7c0bfba72bec90073195572c5"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:05:40+00:00",
+          "finished": "2026-12-27T21:12:47+00:00",
+          "guest_disposed": true,
+          "report_sha256": "7782d6f04124310b57711f9a9ee0e8b01162a27da444cba5cee49e6697461c19"
+        }
+      ]
+    },
+    {
+      "case": "runner-paths",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T20:46:43+00:00",
+          "finished": "2026-12-27T20:50:08+00:00",
+          "guest_disposed": true,
+          "report_sha256": "d80f7094dae12c78a123d2ca102061a7a0abc1b636987404ca5e65ae8de7b3c2"
+        }
+      ],
+      "finding": "The expanded scheduler subset used an isolated Python search path that did not expose the synthetic task's app module to its test subprocess. Fourteen checks remained in review. Kept identical code and cases, used the same standalone Python invocation as the packaging suite and explicitly set the source path only for the test controller.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T20:50:27+00:00",
+          "finished": "2026-12-27T20:53:54+00:00",
+          "guest_disposed": true,
+          "report_sha256": "01f962f2069eb60519eef43428f0d7bf6eac50e7c0bfba72bec90073195572c5"
+        }
+      ]
+    },
+    {
+      "case": "delete-poll-coverage",
+      "observations": [
+        {
+          "result": "FAIL",
+          "started": "2026-12-27T21:15:24+00:00",
+          "finished": "2026-12-27T21:18:28+00:00",
+          "guest_disposed": true,
+          "report_sha256": "1002ac06c51c2d20349d75a98684a04e02da1f3fd941611e33457f064a5c4e9a"
+        }
+      ],
+      "finding": "The previous installation ran all 443 checks and failed the unchanged-poll assertion after a restore. Reproduced three extra checkpoints caused by the held original being counted as an omission at commit. Verified the exact temporary entry before omitting it and repeated the same test unchanged, also at 180 history rounds. The failed package report is preserved separately.",
+      "recheck": [
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:23:48+00:00",
+          "finished": "2026-12-27T21:24:42+00:00",
+          "guest_disposed": true,
+          "report_sha256": "c53d7a82973672ae329162b6e4bc6375929fd1511354ec8faaab67a56ab8e994"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:25:38+00:00",
+          "finished": "2026-12-27T21:29:08+00:00",
+          "guest_disposed": true,
+          "report_sha256": "752fff9e11f0c866959315a2d00a922bc9fb70a1ef2a2a33c001a4600baa3c06"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:33:31+00:00",
+          "finished": "2026-12-27T21:40:38+00:00",
+          "guest_disposed": true,
+          "report_sha256": "22ddc9e858043f1b73af5b96853b201756e33258bee75a82ae2853d2d982b2fe"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:41:41+00:00",
+          "finished": "2026-12-27T21:45:11+00:00",
+          "guest_disposed": true,
+          "report_sha256": "c421089036e696ff445914a31ebf3f9636d8a5ad0a8a35b834cc07e70945b52b"
+        },
+        {
+          "result": "PASS",
+          "started": "2026-12-27T21:45:39+00:00",
+          "finished": "2026-12-27T21:49:09+00:00",
+          "guest_disposed": true,
+          "report_sha256": "3fe301b649465c99ebfaa296fb16e863138c1e563f4fc551dad4d146c5cce449"
+        }
+      ]
+    }
+  ],
+  "unresolved_in_original_builds": true,
+  "scope": "Selected failures and superseded trials with separate repeat observations. PASS here means that the linked repeat runs completed successfully. The original outcomes were preserved. Evidence does not demonstrate every machine or provider. No private account was exercised."
+}

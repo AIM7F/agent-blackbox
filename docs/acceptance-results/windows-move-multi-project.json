@@ -27,9 +27,9 @@
   "provider_launch_requested": false,
   "exercise": "agent-blackbox.multi-project.v1",
   "context": "offline-session-zero",
-  "nonce_sha256": "2229eff630871b1020463d0d0becd16c7736d3ae456069d1d41dec67848fd2e8",
-  "binary_sha256": "4e22a7ea4f490c4108631b230941f0f603f29db114a9761ecc29b586b0a02cd3",
-  "tree_digest": "65ee93b7e30bd09460deac444a755f8db59dcb4fd97041264c602b176fae32ae",
+  "nonce_sha256": "3e8e8399c0a3c040eb2ea11583bb35f878f655323deb37e351c726b1084bc2a4",
+  "binary_sha256": "ec9c4aa4a880c93815ff5be1cf84a6f7c031a4d4875ac10997c8f75319eca4ba",
+  "tree_digest": "e97d6eda8ddbd76bfab991e44b73af39c3096cf3297c12463fe3986b9feaef06",
   "inventory_files": 152,
   "inventory_checks": 3,
   "multi_project": {
@@ -46,8 +46,8 @@
       "reopened_both_projects_with_distinct_histories_and_zero_runs",
       "reopened_separate_note_and_authorized_import"
     ],
-    "paused_observation_ms": 676,
-    "archived_observation_ms": 1462,
+    "paused_observation_ms": 270,
+    "archived_observation_ms": 1475,
     "folder_picks": 2,
     "json_saves": 1,
     "json_opens": 2,
@@ -57,5 +57,5 @@
     "reopened_projects": 2,
     "imported_events": 1
   },
-  "elapsed_ms": 72545
+  "elapsed_ms": 71483
 }

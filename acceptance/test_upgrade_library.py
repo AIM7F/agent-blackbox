@@ -60,8 +60,8 @@ class UpgradeContracts(unittest.TestCase):
         self.assertEqual((old.version, old.size, old.archive), ("0.1.3", 169893230,
                          "b3d26ffea36a247cb1e2d99ac7c1e69631a9fc913f060256f071f60fed8d24b5"))
         self.assertEqual(new, upgrade.Build(
-            "0.1.4", "4953492bd13fb9296c67820a092711081e3163c9b017b99d1b2f4d906c95f1ac",
-            "e89cf1e3767d5e4b70870684721f8d6a311168b89acc9ccb6b1095acdca60ad6", 169920515))
+            "0.1.4", "9179e3ef96fbbc694288839053368551c8809b69f464d618c37760333a2f3fb2",
+            "afcf2864d5f3fefd114dc842b5c63b035932c9faa828e92ff49bbe98cc82ef24", 169926076))
         report = upgrade.receipt_for(args.transition)
         self.assertEqual((report["result"], report["checks"]), ("FAIL", []))
         for stage, build in (("previous", old), ("updated", new)):
