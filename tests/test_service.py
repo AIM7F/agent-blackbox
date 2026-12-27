@@ -532,6 +532,56 @@ class ControllerTests(unittest.TestCase):
         self.assertIn(original, [r["id"] for r in self.call("history", project=key)])
         self.assertEqual(self.call("events", project=key)[0]["text"], "Support discounts.")
 
+    def test_protection_transitions_expire_comparisons_and_block_archived_writes(self):
+        scope = self.protect()
+        key = scope["id"]
+        view = {"project": key, "snapshot": scope["latest"]["id"]}
+        self.file.write_bytes(b"VALUE = 2\n")
+        [change] = self.call("diff", **view)
+        restore = {**view, "paths": ["calc.py"], "expected": {"calc.py": change["before"]}, "confirmed": True}
+        self.call("pause", project=key)
+        self.rejected("stale", "restore", **restore)
+        self.call("diff", **view)
+        self.call("archive", project=key, confirmed=True)
+        for action in ("pause", "resume"):
+            self.rejected("project_archived", action, project=key)
+        self.rejected("project_archived", "restore", **restore)
+        self.assertTrue(self.app.db.project(key)["archived"])
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 2\n")
+        self.call("unarchive", project=key)
+        self.rejected("stale", "restore", **restore)
+        self.call("pause", project=key)
+        self.call("diff", **view)
+        self.call("restore", **restore)
+        self.assertEqual(self.file.read_bytes(), b"VALUE = 1\n")
+
+    def test_inactive_project_reads_saved_evidence_without_pre_merge_captures(self):
+        key = self.protect()["id"]
+        run = self.call("start", project=key, agents=[{"id": "codex"}], confirmed=True,
+                        goal="Update calculator", history="Reviewed local note")
+        args = {"project": key, "run": run["id"]}
+        self.call("control", **args, action="pause", confirmed=True)
+        queue = self.app.schedulers[key]
+        legacy = queue._load(run["id"])
+        legacy.pop("_history_approval")
+        queue._save(legacy)
+        preview = self.call("run_history_review", **args)
+        self.call("proposals", **args)
+        self.assertIn(run["id"], queue._previews)
+        for action, reason in (("pause", "paused"), ("archive", "project_archived")):
+            self.call(action, project=key, confirmed=True)
+            self.assertNotIn(run["id"], queue._previews)
+            with patch.object(queue.vault, "capture", side_effect=AssertionError("unexpected capture")) as capture:
+                self.assertEqual(self.call("runs", project=key)[0]["id"], run["id"])
+                self.rejected(reason, "proposals", **args)
+                self.rejected(reason, "proposal_preview", path="calc.py", **args)
+                capture.assert_not_called()
+        self.call("unarchive", project=key)
+        self.rejected("history_review", "run_history_approve", **args, confirmed=True,
+                      proof=preview["proof"], text=preview["text"])
+        self.assertTrue(queue.get(run["id"])["needs_history_review"])
+        self.drive.assert_called_once()
+
     def test_replaced_project_directory_is_not_a_new_authorized_scope(self):
         scope = self.protect()
         key = scope["id"]
