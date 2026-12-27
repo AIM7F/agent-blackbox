@@ -1000,6 +1000,91 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b"current")
         self.assertEqual(len(self.vault.history()), 1)
 
+    def test_missing_version_never_becomes_a_delete_or_a_partial_restore(self):
+        file = self.write("main.txt", b"keep")
+        other = self.write("src/other.py", b"original")
+        first = self.vault.capture()
+        other.write_bytes(b"changed")
+        reviewed = self.vault.diff(first["id"])
+        self.assertEqual([row["path"] for row in reviewed], ["src/other.py"])
+        db = self.db()
+        with db:
+            db.execute("DELETE FROM versions WHERE path='main.txt'")
+        with patch.object(ProjectFiles, "write", side_effect=AssertionError("unexpected write")):
+            for method in (self.vault.diff, self.vault.manifest, self.vault.directories):
+                with self.assertRaisesRegex(ValueError, "^snapshot_invalid$"):
+                    method(first["id"])
+            with self.assertRaisesRegex(ValueError, "^snapshot_invalid$"):
+                self.vault.preview(first["id"], "main.txt")
+            for name, expected in (("main.txt", sha(b"keep")), ("src/other.py", reviewed[0]["before"])):
+                with self.assertRaisesRegex(ValueError, "^snapshot_invalid$"):
+                    self.vault.restore(first["id"], [name], {name: expected})
+            with self.assertRaisesRegex(ValueError, "^rescue_unavailable$"):
+                self.rescue().manifest(first["id"])
+        self.assertEqual(file.read_bytes(), b"keep")
+        self.assertEqual(other.read_bytes(), b"changed")
+        self.assertEqual(self.vault.history(), [first])
+
+    def test_tampered_omissions_cannot_offer_deletion(self):
+        self.write("main.txt", b"kept")
+        self.write(".blackboxignore", b"private.txt\n")
+        private = self.write("private.txt", b"user edit")
+        old = self.vault.capture()
+        (self.root / ".blackboxignore").unlink()
+        self.assertEqual(self.vault.diff(old["id"]), [])
+        db = self.db()
+        with db:
+            db.execute("UPDATE coverage SET omitted='[]'")
+        with self.assertRaisesRegex(ValueError, "^snapshot_invalid$"):
+            self.vault.diff(old["id"])
+        with self.assertRaisesRegex(ValueError, "^snapshot_invalid$"):
+            self.vault.restore(old["id"], ["private.txt"], {"private.txt": sha(b"user edit")})
+        self.assertEqual(private.read_bytes(), b"user edit")
+
+    def test_forced_capture_repairs_only_from_exact_matching_source_bytes(self):
+        raw = b"verified copy"
+        path = self.write("main.txt", raw)
+        first = self.vault.capture()
+        db = self.db()
+        with db:
+            db.execute("UPDATE blocks SET compressed=?", (zlib.compress(b"broken block!"),))
+        path.write_bytes(b"different")
+        newer = self.vault.capture(force=True)
+        self.assertEqual(self.vault.content(sha(b"different")), b"different")
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            self.vault.restore(first["id"], ["main.txt"], {"main.txt": sha(b"different")})
+        with self.assertRaisesRegex(ValueError, "^rescue_unavailable$"):
+            self.rescue().manifest(first["id"])
+        self.assertEqual(path.read_bytes(), b"different")
+        # Another eligible copy can repair the shared address, without rolling
+        # back the newer checkout or altering the meaning of either snapshot.
+        self.write("copy.txt", raw)
+        repaired = self.vault.capture(force=True)
+        self.assertEqual(self.rescue().manifest(first["id"]), {"main.txt": sha(raw)})
+        self.assertEqual(self.rescue().manifest(newer["id"]), {"main.txt": sha(b"different")})
+        self.assertEqual(self.rescue().manifest(repaired["id"])["copy.txt"], sha(raw))
+        self.assertEqual(path.read_bytes(), b"different")
+        with db:
+            db.execute("UPDATE blocks SET compressed=x'01', size=-1 WHERE digest=?", (sha(raw),))
+        checkpoint = self.vault.capture(force=True)
+        self.assertEqual(self.rescue().preview_file(checkpoint["id"], "copy.txt")["after"], raw.decode())
+        self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_block_repair_cannot_use_a_now_ignored_source(self):
+        self.write("entry.py", b"main")
+        self.write("hidden.txt", b"sample")
+        first = self.vault.capture()
+        db = self.db()
+        with db:
+            db.execute("UPDATE blocks SET compressed=x'01' WHERE digest=?", (sha(b"sample"),))
+        self.write(".blackboxignore", b"hidden.txt\n")
+        latest = self.vault.capture(force=True)
+        self.assertEqual(self.rescue().manifest(latest["id"]), {"entry.py": sha(b"main")})
+        with self.assertRaisesRegex(ValueError, "^rescue_unavailable$"):
+            self.rescue().manifest(first["id"])
+        self.assertEqual(db.execute("SELECT compressed FROM blocks WHERE digest=?", (sha(b"sample"),))
+                         .fetchone()[0], b"\x01")
+
     def test_simultaneous_scans_create_single_snapshot(self):
         self.write("one", b"first")
         with ThreadPoolExecutor(max_workers=4) as pool:

@@ -140,25 +140,58 @@ def _latest(db: sqlite3.Connection) -> dict | None:
 
 
 def _versions(db: sqlite3.Connection, snapshot_id: str | None = None) -> dict[str, tuple[str, int]]:
-    if snapshot_id is None:
-        rows = db.execute("SELECT path,digest,mode FROM versions WHERE end IS NULL")
-    else:
-        found = db.execute("SELECT seq FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
-        if found is None:
-            raise ValueError("Snapshot not found in this project.")
-        seq = found[0]
-        rows = db.execute("SELECT path,digest,mode FROM versions "
-                          "WHERE start<=? AND (end IS NULL OR end>?)", (seq, seq))
+    if snapshot_id is not None:
+        return _snapshot_index(db, snapshot_id)[0]
+    rows = db.execute("SELECT path,digest,mode FROM versions WHERE end IS NULL")
     return {path: (key, mode) for path, key, mode in rows}
 
 
-def _coverage(db: sqlite3.Connection, snapshot_id: str) -> tuple[list[str], set[str]]:
-    row = db.execute("SELECT dirs,omitted FROM coverage WHERE start <= "
-                     "(SELECT seq FROM snapshots WHERE id=?) ORDER BY start DESC LIMIT 1",
-                     (snapshot_id,)).fetchone()
+def _snapshot_index(db: sqlite3.Connection, snapshot_id: str) -> tuple[dict, list[str], set[str], dict]:
+    """A missing version row must never be interpreted as evidence for a deletion."""
+    row = db.execute("SELECT seq,detail FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
     if not row:
-        raise ValueError("Snapshot coverage is unavailable.")
-    return json.loads(row[0]), set(json.loads(row[1]))
+        raise ValueError("Snapshot not found in this project.")
+    seq = row[0]
+    coverage = db.execute("SELECT dirs,omitted,fingerprint FROM coverage WHERE start<=? "
+                          "ORDER BY start DESC LIMIT 1", (seq,)).fetchone()
+    if not coverage:
+        raise ValueError("snapshot_invalid")
+    try:
+        metadata = json.loads(row[1])
+        dirs, missing = json.loads(coverage[0]), json.loads(coverage[1])
+    except (ValueError, TypeError, RecursionError):
+        raise ValueError("snapshot_invalid") from None
+    if (not isinstance(metadata, dict) or metadata.get("id") != snapshot_id
+            or any(type(metadata.get(k)) is not int for k in ("files", "directories", "bytes", "skipped"))
+            or not isinstance(dirs, list) or not isinstance(missing, list)
+            or not 0 <= metadata["files"] <= MAX_ENTRIES - len(dirs)
+            or not len(missing) <= metadata["skipped"] <= MAX_ENTRIES
+            or not 0 <= metadata["bytes"] <= MAX_PROJECT_BYTES
+            or metadata["directories"] != len(dirs)
+            or any(not isinstance(p, str) for p in dirs) or dirs != sorted(set(dirs))
+            or any(not isinstance(k, str) or not _HASH.fullmatch(k) for k in missing)
+            or missing != sorted(set(missing))
+            or coverage[2] != digest((_pack(dirs) + _pack(missing)).encode())):
+        raise ValueError("snapshot_invalid")
+    rows = db.execute("SELECT v.path,v.digest,v.mode,b.size FROM versions v "
+                      "LEFT JOIN blocks b ON b.digest=v.digest WHERE v.start<=? AND (v.end IS NULL OR v.end>?) "
+                      "ORDER BY v.path LIMIT ?", (seq, seq, metadata["files"] + 1))
+    files, total = {}, 0
+    for path, key, mode, size in rows:
+        if (not isinstance(path, str) or path in files or not isinstance(key, str) or not _HASH.fullmatch(key)
+                or type(mode) is not int or not 0 <= mode <= 0o777
+                or type(size) is not int or not 0 <= size <= MAX_FILE_BYTES):
+            raise ValueError("snapshot_invalid")
+        files[path] = (key, mode)
+        total += size
+    if len(files) != metadata["files"] or total != metadata["bytes"]:
+        raise ValueError("snapshot_invalid")
+    _check_names(files, dirs)
+    folders, omitted = set(dirs), set(missing)
+    for path in [*dirs, *files]:
+        if ("/" in path and path.rpartition("/")[0] not in folders) or _omitted(path, omitted):
+            raise ValueError("snapshot_invalid")
+    return files, dirs, omitted, metadata
 
 
 def _omitted(path: str, boundaries: set[str]) -> bool:
@@ -199,21 +232,30 @@ class _RestrictedBlock(Excluded):
         self.size = size
 
 
-def _content(db: sqlite3.Connection, key: str) -> bytes:
-    if not isinstance(key, str) or not _HASH.fullmatch(key):
-        raise ValueError("Invalid content identifier.")
-    row = db.execute("SELECT size,compressed FROM blocks WHERE digest=? "
-                     "AND typeof(compressed)='blob' AND length(compressed)<=?",
-                     (key, MAX_FILE_BYTES + 65536)).fetchone()
-    if not row or not 0 <= row[0] <= MAX_FILE_BYTES:
+def _block(db: sqlite3.Connection, key: str) -> tuple | None:
+    return db.execute("SELECT size,compressed FROM blocks WHERE digest=? "
+                      "AND typeof(compressed)='blob' AND length(compressed)<=?",
+                      (key, MAX_FILE_BYTES + 65536)).fetchone()
+
+
+def _unpack_block(row: tuple | None) -> bytes:
+    if not row or type(row[0]) is not int or not 0 <= row[0] <= MAX_FILE_BYTES:
         raise ValueError("Snapshot data unavailable.")
     try:
         decoder = zlib.decompressobj()
         content = decoder.decompress(row[1], row[0] + 1)
     except zlib.error:
         raise ValueError("Snapshot data failed integrity verification.") from None
-    if (len(content) != row[0] or not decoder.eof or decoder.unused_data
-            or digest(content) != key):
+    if len(content) != row[0] or not decoder.eof or decoder.unused_data:
+        raise ValueError("Snapshot data failed integrity verification.")
+    return content
+
+
+def _content(db: sqlite3.Connection, key: str) -> bytes:
+    if not isinstance(key, str) or not _HASH.fullmatch(key):
+        raise ValueError("Invalid content identifier.")
+    content = _unpack_block(_block(db, key))
+    if digest(content) != key:
         raise ValueError("Snapshot data failed integrity verification.")
     try:
         decode_source(content)
@@ -224,6 +266,31 @@ def _content(db: sqlite3.Connection, key: str) -> bytes:
         # Never return the contents, even to a caller preparing a new copy.
         raise _RestrictedBlock(len(content)) from None
     return content
+
+
+def _admit_block(db: sqlite3.Connection, budget: _CaptureBudget | None,
+                 raw: bytes, verified: set[str]) -> str:
+    """Only freshly read, admitted bytes can heal the exact same content address."""
+    key = digest(raw)
+    if key in verified:
+        return key
+    decode_source(raw)
+    if not budget:
+        return key
+    row = _block(db, key)
+    if row is not None:
+        try:
+            if _unpack_block(row) == raw:
+                verified.add(key)
+                return key
+        except ValueError:
+            pass  # Malformed local block. The caller still has the original bytes.
+    compressed = zlib.compress(raw, 3)
+    budget.reserve(len(compressed) + 512)
+    db.execute("INSERT INTO blocks VALUES(?,?,?) ON CONFLICT(digest) DO UPDATE "
+               "SET size=excluded.size,compressed=excluded.compressed", (key, len(raw), compressed))
+    verified.add(key)
+    return key
 
 
 @dataclass
@@ -302,6 +369,7 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
     now = int(time.time())
     result = _Scan()
     pending = deque()
+    verified = set()
     queued_bytes = 0
 
     def consume() -> None:
@@ -316,22 +384,16 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
                 db.execute("DELETE FROM cache WHERE path=?", (cache_key,))
             return
         mode = info.st_mode & 0o777
-        key, exclusion = digest(raw), None
-        if force or not prior or key != prior[1]:
-            try:
-                decode_source(raw)
-            except Excluded as exc:
-                key, exclusion = None, exc.reason
-        if exclusion:
+        try:
+            key = _admit_block(db, budget, raw, verified)
+        except Excluded as exc:
+            key, exclusion = None, exc.reason
             result.skip(relative, exclusion)
         else:
+            exclusion = None
             result.add(relative, key, mode, info.st_size)
         if budget:
             budget.reserve(768)  # scan cache and index entry
-            if key and not db.execute("SELECT 1 FROM blocks WHERE digest=?", (key,)).fetchone():
-                block = zlib.compress(raw, 3)
-                budget.reserve(len(block) + 512)
-                db.execute("INSERT INTO blocks VALUES(?,?,?)", (key, len(raw), block))
             marker = stamp(info)
             checked = int(time.time())
             # The scan may have taken seconds. Include writes near the start
@@ -506,7 +568,7 @@ class Vault:
 
     def directories(self, snapshot_id: str) -> list[str]:
         with self._open() as db:
-            return _coverage(db, snapshot_id)[0]
+            return _snapshot_index(db, snapshot_id)[1]
 
     def content(self, key: str) -> bytes:
         with self._open() as db:
@@ -535,8 +597,7 @@ class Vault:
         if not snapshot_id:
             raise ValueError("Choose a stored snapshot.")
         with self._root_lock, self._open() as db:
-            target = _versions(db, snapshot_id)
-            directories, omitted = _coverage(db, snapshot_id)
+            target, directories, omitted, _ = _snapshot_index(db, snapshot_id)
             rules = IgnoreRules(self.root)
             current = _scan(self.root, db, rules, budget=None, force=True)
             _check_names(target, directories, current.files, current.directories)
@@ -558,10 +619,9 @@ class Vault:
         with self._root_lock, self._open() as db:
             IgnoreRules(self.root).check(path)
             before, _ = self._files.read(path)
-            directories, omitted = _coverage(db, snapshot_id)
+            files, directories, omitted, _ = _snapshot_index(db, snapshot_id)
             if _omitted(path, omitted):
                 raise ValueError("This file was outside the snapshot's coverage.")
-            files = _versions(db, snapshot_id)
             _check_snapshot_paths(files, directories, [path])
             target = files.get(path, (None,))[0]
             new = decode_source(_content(db, target)) if target is not None else None
@@ -595,8 +655,7 @@ class Vault:
         if not snapshot_id:
             raise ValueError("Choose a stored snapshot.")
         with self._open(write=True) as db:
-            target = _versions(db, snapshot_id)
-            directories, omitted = _coverage(db, snapshot_id)
+            target, directories, omitted, _ = _snapshot_index(db, snapshot_id)
             _check_snapshot_paths(target, directories, paths)
             if any(_omitted(path, omitted) for path in paths):
                 raise ValueError("A selected file was outside the snapshot's coverage.")
@@ -661,8 +720,8 @@ class Vault:
         available_space(self.data, library_space + (target_space if shared else 0))
         with db:
             backup = self._capture(db, "before-" + reason, True)
-            originals = _versions(db)
-            _check_snapshot_paths(originals, _coverage(db, backup["id"])[0], desired)
+            originals, directories, _, _ = _snapshot_index(db, backup["id"])
+            _check_snapshot_paths(originals, directories, desired)
             for op in operations:
                 if originals.get(op["path"], (None,))[0] != op["before"]:
                     raise ValueError("The backup differs from the preview. No files were changed.")
@@ -695,7 +754,7 @@ class Vault:
                     checked += len(raw)
             with db:
                 after = self._capture(db, reason, True)
-                verified = _versions(db)
+                verified = _versions(db, after["id"])
                 for op in operations:
                     if verified.get(op["path"], (None,))[0] != op["after"]:
                         raise ValueError("File contents changed during application.")
@@ -846,14 +905,9 @@ class _RescuePlan:
         """Check the entire archive, including entries now withheld from a copy."""
         if not isinstance(snapshot_id, str) or not re.fullmatch("[a-f0-9]{32}", snapshot_id):
             raise ValueError("rescue_unavailable")
-        row = db.execute("SELECT seq, detail FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
-        if not row:
-            raise ValueError("rescue_unavailable")
-        seq, metadata = row[0], json.loads(row[1])
-        rows = db.execute("SELECT path,digest FROM versions WHERE start<=? AND (end IS NULL OR end>?) "
-                          "ORDER BY path LIMIT ?", (seq, seq, MAX_ENTRIES + 1))
+        records, dirs, _, metadata = _snapshot_index(db, snapshot_id)
         files, restricted = {}, {}
-        for path, key in rows:
+        for path, (key, _) in records.items():
             try:
                 validate_path(path)
             except Excluded as exc:
@@ -862,27 +916,9 @@ class _RescuePlan:
                 if exc.reason != "sensitive_path" or not _agent_log_path(path):
                     raise
                 restricted[path] = (key, exc.reason)
-            if path in files or not isinstance(key, str) or not _HASH.fullmatch(key):
-                raise ValueError("rescue_unavailable")
             files[path] = key
-        dirs, omitted = _coverage(db, snapshot_id)
-        fingerprint = db.execute("SELECT fingerprint FROM coverage WHERE start<=? "
-                                 "ORDER BY start DESC LIMIT 1", (seq,)).fetchone()[0]
-        if (not isinstance(dirs, list) or any(not isinstance(name, str) for name in dirs)
-                or any(not isinstance(key, str) or not _HASH.fullmatch(key) for key in omitted)
-                or dirs != sorted(set(dirs)) or len(files) + len(dirs) > MAX_ENTRIES
-                or fingerprint != digest((_pack(dirs) + _pack(sorted(omitted))).encode())
-                or metadata["id"] != snapshot_id or metadata["files"] != len(files)
-                or metadata["directories"] != len(dirs) or type(metadata["skipped"]) is not int
-                or not 0 <= metadata["skipped"] <= MAX_ENTRIES):
-            raise ValueError("rescue_unavailable")
-        folders = set(dirs)
-        _check_names(files, dirs)
         for path in dirs:
             validate_path(path)
-        for path in [*dirs, *files]:
-            if ("/" in path and path.rpartition("/")[0] not in folders) or _omitted(path, omitted):
-                raise ValueError("rescue_unavailable")
         total = size = 0
         eligible = {}
         for path, key in files.items():
