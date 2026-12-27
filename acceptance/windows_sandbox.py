@@ -84,7 +84,18 @@ def command(*args: str, timeout=80):
 
 def is_running(guest_id):
     listing = json.loads(command("list", timeout=15))
-    return any(guest_id in json.dumps(entry).lower() for entry in listing["WindowsSandboxEnvironments"])
+    entries = listing.get("WindowsSandboxEnvironments") if isinstance(listing, dict) else None
+    if not isinstance(entries, list):
+        raise SandboxFailure("unrecognized_guest_inventory")
+    identifiers = set()
+    for entry in entries:
+        key = entry.get("Id") if isinstance(entry, dict) else None
+        if (not isinstance(key, str)
+                or not re.fullmatch(r"[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}", key)
+                or key.lower() in identifiers):
+            raise SandboxFailure("unrecognized_guest_identifier")
+        identifiers.add(key.lower())
+    return guest_id.lower() in identifiers
 
 
 def configuration(incoming, outgoing, nonce, memory=2304):
@@ -587,6 +598,7 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
     proof["core_result"] = "INCOMPLETE"
     proof["unit_summary"] = unit_summary(None, hashes.get("unit.zip"))
     created = False
+    observed = False
     complete = False
     desktop = worker = None
     try:
@@ -597,6 +609,7 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
         raw = command("start", "--id", guest_id, "--config", config, timeout=150)
         if json.loads(raw).get("Id", "").lower() != guest_id or not is_running(guest_id):
             raise SandboxFailure("new_guest_not_identified")
+        observed = True
         # A desktop connection is required by the Sandbox CLI for the guest's
         # WDAGUtilityAccount session. Connect only to the nonce-bound new guest.
         start = subprocess.STARTUPINFO()
@@ -687,8 +700,11 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
             for attempt in range(2):
                 try:
                     if is_running(guest_id):
+                        observed = True
                         command("stop", "--id", guest_id, timeout=120)
-                    proof["stopped"] = not is_running(guest_id)
+                    # A timed-out start may create a guest later. An empty list
+                    # cannot prove disposal if this ID was never seen running.
+                    proof["stopped"] = observed and not is_running(guest_id)
                     if proof["stopped"]:
                         break
                 except Exception:

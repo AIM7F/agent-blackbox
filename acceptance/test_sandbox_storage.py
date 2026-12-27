@@ -12,6 +12,28 @@ from unittest.mock import patch
 from acceptance import windows_sandbox as lab
 
 
+class GuestInventory(unittest.TestCase):
+    own = "d3189bd9-323b-4030-9f67-4c99e9e8cc72"
+    other = "b08ec57d-e4d2-421e-8f2c-9825a61ccfc1"
+
+    def test_exact_id_only_even_when_guest_description_contains_it(self):
+        foreign = {"Id": self.other, "Description": self.own}
+        for entries, running in (([], False), ([foreign], False),
+                                 ([foreign, {"Id": self.own.upper()}], True)):
+            snapshot = json.dumps({"WindowsSandboxEnvironments": entries})
+            with patch.object(lab, "command", return_value=snapshot):
+                self.assertIs(lab.is_running(self.own), running)
+
+    def test_invalid_inventory_is_never_a_stop_receipt(self):
+        mine = {"Id": self.own}
+        for entries in ({}, None, "", [None], [{}], [{"Id": None}], [{"Id": "bad"}],
+                        [mine, {"Id": self.own.upper()}], [mine, {"Description": "unknown"}]):
+            snapshot = json.dumps({"WindowsSandboxEnvironments": entries})
+            with (self.subTest(entries=entries), patch.object(lab, "command", return_value=snapshot),
+                  self.assertRaises(lab.SandboxFailure)):
+                lab.is_running(self.own)
+
+
 class SandboxStorage(unittest.TestCase):
     def setUp(self):
         self.base = Path(self.enterContext(TemporaryDirectory())).resolve()
@@ -26,6 +48,29 @@ class SandboxStorage(unittest.TestCase):
         self.enterContext(patch.object(lab.os, "environ", {"SystemRoot": str(self.base)}))
         self.space = self.enterContext(patch.object(lab.shutil, "disk_usage", return_value=SimpleNamespace(free=10**10)))
         self.size = sum(map(len, self.data.values()))
+
+    def test_start_timeout_with_no_observation_keeps_inputs_and_marks_unknown(self):
+        work = self.base / "unconfirmed"
+
+        def stage(*args, copies, **kwargs):
+            return work / "input", work / "output", copies.prepare()
+
+        def no_start(operation, *args, **kwargs):
+            if operation == "start":
+                raise TimeoutError
+            if operation == "list":
+                return '{"WindowsSandboxEnvironments":[]}'
+            self.fail("An unobserved guest must not receive any commands.")
+
+        with (patch.object(lab, "stage", side_effect=stage), redirect_stdout(StringIO()),
+              patch.object(lab, "command", side_effect=no_start) as command):
+            self.assertEqual(lab.exercise(work, 1), 1)
+            self.assertNotIn("stop", [call.args[0] for call in command.call_args_list])
+        proof = json.loads((work / "report.json").read_bytes())
+        self.assertIs(proof["stopped"], False)
+        self.assertEqual(proof["result"], "INCOMPLETE")
+        for name, payload in self.data.items():
+            self.assertEqual((work / "input" / name).read_bytes(), payload)
 
     def fixture(self, name="fresh"):
         copies = lab._Copies(self.base / name)
