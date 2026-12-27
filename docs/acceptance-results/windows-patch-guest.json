@@ -1,0 +1,107 @@
+{
+  "schema": "agent-blackbox.guest-headless-verification.v1",
+  "mode": "headless-install-lifecycle",
+  "result": "PASS",
+  "original_guest_result": "PASS",
+  "service_result": "PASS",
+  "strict_gui_result": "FAIL",
+  "checks": {
+    "dedicated_folders": true,
+    "offline_configuration": true,
+    "guest_disposed": true,
+    "artifact_digests": true,
+    "same_run_marker": true,
+    "same_guest_identity": true,
+    "time_order": true,
+    "installed_runtime_checked": true,
+    "service_completed": true,
+    "service_checks_present_and_passed": true,
+    "sqlite_and_content_blocks_inspected": true,
+    "guest_local_system_custom_install": true,
+    "offline_before_service": true,
+    "offline_observed_after_service": true,
+    "headless_run_finished": true,
+    "no_ui_claims": true,
+    "records_script_digest": true,
+    "same_history_across_reinstall": true,
+    "all_headless_checks": true,
+    "guest_final_offline_check": true,
+    "lifecycle_exit_codes": true,
+    "unit_suite_requested_and_reported": true,
+    "unit_inputs_and_account_match": true,
+    "unit_counts_match": true,
+    "unit_failures_and_errors_absent": true,
+    "unit_skips_explicit": true,
+    "unit_git_fixture": true,
+    "payload_matches_package": true
+  },
+  "post_service_network_observation": "guest_final",
+  "scope": "Guest LocalSystem, Session 0, explicit destination. No ordinary user, default path, interactive desktop, portable UI, first-use, reboot, power loss or live agent claim.",
+  "core": {
+    "required_checks": 14,
+    "databases": 3,
+    "inflated_blocks": 7
+  },
+  "history_versions": {
+    "seed": 2,
+    "reopen": 2
+  },
+  "unit_counts": {
+    "planned": 340,
+    "tests_run": 340,
+    "successful": 340,
+    "failure_count": 0,
+    "error_count": 0,
+    "skip_count": 0
+  },
+  "unit_result": "PASS",
+  "git_fixture": {
+    "manifest": "0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd",
+    "calls": {
+      "init": 1,
+      "add": 2,
+      "commit": 1,
+      "rev-parse": 1,
+      "config": 2,
+      "status": 5
+    },
+    "modified": true,
+    "staged": true,
+    "unchanged": true
+  },
+  "payload": {
+    "version": "0.1.1",
+    "files": 151,
+    "tree_digest": "dd296f0f9c5a69c188c15a5611264ad896c5c76784f718faa643e6fd9ae69160",
+    "desktop_sha256": "bb61a99129ad5ad6ab2285e0c9e5bec2783799abab79830a3ce30f5e712f74a5",
+    "installer_sha256": "4c61676025d082cc9bbbadf908d2cc0cf34bfaf56699a77e7b4c9407513821d5",
+    "portable_sha256": "29c2474e1f3eb8ba89856c62fd1fa8c41f6a4eb0b782cfada08d41088044394f",
+    "phases": [
+      "installed",
+      "reinstalled"
+    ],
+    "entry": "session-zero",
+    "fresh_library_launch_policy": true,
+    "uninstaller_sha256": "8c030b5b62b35a9e2116d35ba600150a7762be58656ee07edebcffb065d17b8f"
+  },
+  "portable_diagnostics_bound": true,
+  "portable_diagnostics": {
+    "directory_dacl_matches_policy": true,
+    "directory_dacl_protected": true,
+    "directory_owner_alias": false,
+    "directory_owner_is_token_owner": true,
+    "directory_owner_is_user": true,
+    "directory_owner_text_is_user": true,
+    "directory_policy_accepts": true,
+    "elevated": true,
+    "marker_dacl_matches_policy": true,
+    "marker_dacl_protected": false,
+    "marker_owner_alias": false,
+    "marker_owner_is_token_owner": true,
+    "marker_owner_is_user": true,
+    "marker_owner_text_is_user": true,
+    "marker_policy_accepts": true,
+    "token_owner_is_user": true
+  },
+  "evidence_sha256": "69f9ec6a84a00bf60c0ca3cc183ce8d80c7170672f0efdca5cca1c2ed0c7d615"
+}

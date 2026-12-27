@@ -1,0 +1,32 @@
+{
+  "schema": "agent-blackbox.relaunch-verification.v1",
+  "result": "PASS",
+  "evidence_sha256": "c595311bd3b1f6ae5ccded4b758e1b966f384ba5ce410d5d85dbeea0d515b727",
+  "checks": {
+    "headless_install_lifecycle": true,
+    "installed_and_reinstalled_match_package": true,
+    "session_zero_disposed": true,
+    "units_not_requested": true,
+    "application_trial_completed": true,
+    "relaunch_receipt_complete": true,
+    "same_guest_run": true,
+    "same_reopened_history": true,
+    "same_installed_application": true,
+    "same_relaunch_helper": true,
+    "saved_version_progression": true,
+    "two_launches_one_interruption": true,
+    "all_relaunch_checks": true,
+    "receipt_digest": true
+  },
+  "counts": {
+    "launches": 2,
+    "forced_exits": 1,
+    "versions": [
+      2,
+      3,
+      4
+    ],
+    "relaunch_checks": 14
+  },
+  "scope": "Receipt consistency for an installed desktop application's main-process interruption and relaunch in offline Windows Sandbox, LocalSystem Session 0. Excludes interactive UI controls, ordinary user sessions, machine reboot, power loss and live agents. Receipts are not independently authenticated."
+}

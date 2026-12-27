@@ -1,0 +1,17 @@
+{
+  "result": "PASS",
+  "service_smoke": "passed",
+  "files": 151,
+  "unpacked_bytes": 397427547,
+  "source": "git-index",
+  "version": "0.1.1",
+  "installer_bytes": 131153953,
+  "installer_sha256": "4c61676025d082cc9bbbadf908d2cc0cf34bfaf56699a77e7b4c9407513821d5",
+  "desktop_sha256": "bb61a99129ad5ad6ab2285e0c9e5bec2783799abab79830a3ce30f5e712f74a5",
+  "asar_members": 9,
+  "python_sources": 32,
+  "tree_digest": "dd296f0f9c5a69c188c15a5611264ad896c5c76784f718faa643e6fd9ae69160",
+  "portable_bytes": 169888331,
+  "portable_members": 153,
+  "portable_sha256": "29c2474e1f3eb8ba89856c62fd1fa8c41f6a4eb0b782cfada08d41088044394f"
+}

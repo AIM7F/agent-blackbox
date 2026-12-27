@@ -1,0 +1,21 @@
+{
+  "format": "agent-blackbox.renderer-requirements.v1",
+  "status": "PASS",
+  "fixture": "synthetic read-only IPC",
+  "liveProvider": false,
+  "checks": [
+    "collapsed-until-requested-and-no-item-level-pass",
+    "unmatched-receipt-not-shown",
+    "handoff-source-plain-text-and-current-assignments",
+    "cancelled-setup-only-for-corresponding-failed-tool",
+    "no-unapproved-history-or-unsupported-plans"
+  ],
+  "unexpectedRequests": 0,
+  "unexpectedIpc": 0,
+  "ui_sha256": {
+    "index.html": "2148932e3deabcbff2d340e4ffee9030802a29683bc81e99d60b9c601dcd571f",
+    "assets/index-DpC7RQtI.js": "52e7d0b79011ba73a8c851251f6cf7d5c4ae71654500224106d1c010208e2d02",
+    "assets/index-4BSoXHxw.css": "2b5453de10a91bf978d6b6434716eb97e0690d9c07377865c5972367b5ac3150"
+  },
+  "browser": "159.0.8154.113"
+}
