@@ -99,7 +99,7 @@ _QUERY_VALUE = r"""(?:[^\s&#'"]++|&(?![a-z0-9._~%+\-\[\]]{1,128}=))*"""
 _PLAIN_VALUE = r"""(?:[^\s,]++|,(?!['"][\w.-]{1,128}['"][ \t]*:))+"""
 _ASSIGNMENT = re.compile(
     rf"""(?ix)(?<![a-z0-9])((?P<query>(?<=[?&]))?(?:{_KEY}|(?<=[?&])key)"""
-    rf"""['"]?[ \t]*[:=][ \t]*(?:\r?\n[ \t]*)?)"""
+    rf"""['"]?[ \t]*[:=：＝][ \t]*(?:\r?\n[ \t]*)?)"""
     rf"""({_QUOTED}|(?(query){_QUERY_VALUE}|{_PLAIN_VALUE}))"""
 )
 _BLOCK = re.compile(rf"""(?i)(?<![a-z0-9]){_KEY}['"]?[ \t]*:[ \t]*[|>][-+0-9]*[ \t]*(?:#[^\n]*)?\r?\n""")
@@ -147,11 +147,45 @@ _REFERENCE_VALUE = re.compile(_REFERENCE + r"""[)\]},;]*""")
 # whole fragment, including any subsequent quoted tokens, rather than
 # leaving the actual credential after the placeholder.
 _COMPOSED_REFERENCE = re.compile(
-    rf"""(?i)(?<![a-z0-9]){_KEY}['"]?[ \t]*[:=]\s*{_REFERENCE}[)\]]*\s*"""
+    rf"""(?i)(?<![a-z0-9]){_KEY}['"]?[ \t]*[:=：＝]\s*"""
+    rf"""(?:{_REFERENCE}|[A-Za-z_$][\w.$]{{0,128}}(?:\[[^\]\r\n]{{0,256}}\]|\([^()\r\n]{{0,256}}\)))[)\]]*\s*"""
     r"""(?:\|\||\?\?|[+?]|(?:or|if|and)\b)"""
 )
 _ESCAPED_QUOTES = re.compile(r"""(?<!\\)\\+(['"])""")
 _PERCENT_ENCODING = re.compile(r"%[0-9a-fA-F]{2}")
+# Arrays of environment settings often encode the secret's label and
+# contents as two separate properties. Check either property order, including
+# escaped JSON. A malformed or partial log has no trustworthy object boundary.
+_NAMED_CREDENTIAL = re.compile(
+    rf"""(?i)["'](?:name|key)["']\s*[:：]\s*["']{_KEY}["']"""
+)
+_NAMED_VALUE = re.compile(r"""(?i)["']value["']\s*[:：]""")
+
+
+def _reference_value(match: re.Match, raw: str) -> bool:
+    """Accept only a complete symbolic reference, never URL parameters or quoted values."""
+    if (match.re is not _ASSIGNMENT or match.group("query") is not None
+            or not raw.startswith(("process.env.", "os."))):
+        return False
+    # The reader may see a field inside a JSON-quoted brief. Retain the
+    # opening delimiter of a quoted literal, so a literal resembling a
+    # variable cannot become a reference. Validate the entire expression.
+    plain = _ESCAPED_QUOTES.sub(r"\1", raw) if "\\" in raw else raw
+    if _REFERENCE_VALUE.fullmatch(plain):
+        return True
+    if not plain.endswith('"'):
+        return False
+    # Only a quoted field may have its own closing quote. A second closing
+    # quote is specific to a quoted imported brief. Every character before
+    # the delimiters must still form one reference, with no literal prefix,
+    # URL parameter, optional default, or trailing credentials.
+    start = max(0, match.start() - 12000)
+    first = match.string.rfind("\n", start, match.start())
+    prefix = match.string[max(first + 1, start):match.start()]
+    if plain.endswith('""'):
+        return ('"Agent Blackbox · ' in prefix and prefix.count('"') >= 2
+                and _REFERENCE_VALUE.fullmatch(plain[:-2]) is not None)
+    return '"' in prefix and _REFERENCE_VALUE.fullmatch(plain[:-1]) is not None
 
 
 def _hide_header(match: re.Match) -> str:
@@ -203,7 +237,7 @@ def _hide_value(match: re.Match) -> str:
         return match.group(0)
     if value.casefold() in _EMPTY:
         return match.group(0)
-    if match.re is _ASSIGNMENT and match.group("query") is None and _REFERENCE_VALUE.fullmatch(raw):
+    if _reference_value(match, raw):
         return match.group(0)
     # Retain empty JSON scalars and the boundary between a quoted value
     # and the next field. The replacement must stay safe on a second pass.
@@ -240,8 +274,10 @@ def _filter_plain(text: str) -> str:
             value = _SHORT_PASSWORD.sub(_hide_value, value)
     if "{" in value and "=" in value:
         value = _TERRAFORM.sub(_hide_value, value)
-    if ":" in value or "=" in value:
-        if ("os." in value or "process.env." in value) and _COMPOSED_REFERENCE.search(value):
+    if ":" in value or "=" in value or "：" in value or "＝" in value:
+        if (":" in value or "：" in value) and _NAMED_VALUE.search(value) and _NAMED_CREDENTIAL.search(value):
+            return REDACTED
+        if ("(" in value or "[" in value or "process.env." in value) and _COMPOSED_REFERENCE.search(value):
             return REDACTED
         if "os." in value:
             value = _FALLBACK.sub(r"\1" + REDACTED, value)
