@@ -33,7 +33,11 @@ function fixture(fileOnly) {
   }
   const test = window.freshnessFixture = {
     view: 'normal', changes: [], packets: [], unexpected: 0, failedCalls: 0, sessionBroken: false,
+    restores: [],
   }
+  // A committed deletion can leave its temporary sibling waiting for cleanup.
+  const history = [{ ...snapshot, reason: 'initial' }]
+  const deletion = { path: 'Scratch.txt', kind: 'deleted', before: 'f'.repeat(64), after: null }
   window.blackbox = { invoke: async (op, params) => {
     switch (op) {
       case 'state': {
@@ -58,6 +62,29 @@ function fixture(fileOnly) {
       case 'runs':
         if (!state.projects.some(p => p.id === params.project && !p.archived)) break
         return { items: [], total: 0, busy_id: null, busy_offset: null }
+      case 'history':
+        if (test.view !== 'cleanup' || params.project !== a.id || !params.saved) break
+        return structuredClone(history.slice(params.offset, params.offset + params.limit))
+      case 'diff':
+        if (test.view !== 'cleanup' || params.project !== a.id || params.snapshot !== snapshot.id) break
+        return history.length === 1 ? [deletion] : []
+      case 'preview':
+        if (test.view !== 'cleanup' || params.project !== a.id || params.snapshot !== snapshot.id ||
+            params.path !== deletion.path || params.saved) break
+        return { before: 'Scratch', after: null, binary: false, before_hash: deletion.before, after_hash: null }
+      case 'restore': {
+        test.restores.push(structuredClone(params))
+        if (test.view !== 'cleanup' || params.project !== a.id || params.snapshot !== snapshot.id ||
+            !params.confirmed || history.length !== 1) break
+        const backup = { ...snapshot, id: 'two', at: '2026-01-02T00:00:00Z', reason: 'before-restore', files: 2 }
+        const after = { ...snapshot, id: 'three', at: '2026-01-02T00:00:01Z', reason: 'restore' }
+        history.unshift(after, backup)
+        Object.assign(a, { latest: after, snapshots: history.length, last_saved: after.at,
+          error: state.language === 'zh'
+            ? '上次恢复或合并已写入并备份。暂存文件被占用，后续改动尚未保存。请关闭占用程序后点「保存版本」，不要重复上次操作。'
+            : 'The previous restore or merge and its backup were saved. Later edits are still unsaved. Close programs holding the files and choose Save version. Do not repeat the previous operation.' })
+        return { restored: 1, backup, snapshot: after, cleanup_pending: true }
+      }
       case 'choose_folder':
         if (params.purpose === 'project') return b.root
         break
@@ -318,6 +345,49 @@ async function run() {
       assert.deepEqual(await fresh.evaluate(() => window.freshnessFixture.changes), ['protect:B:gemini'])
       assert.equal(await fresh.evaluate(() => window.freshnessFixture.unexpected), 0)
       await fresh.close()
+    })
+    await check('cleanup_pending_restore_refreshes_history_without_replaying_write', async () => {
+      for (const zh of [true, false]) {
+        const trial = await open(false)
+        const control = key => trial.getByTestId(key)
+        if (!zh) {
+          await control('locale-toggle').click()
+          await expect(trial.locator('html')).toHaveAttribute('lang', 'en')
+        }
+        await trial.evaluate(() => { window.freshnessFixture.view = 'cleanup' })
+        await control('nav-timeline').click()
+        await expect(control('snapshot')).toHaveCount(1)
+        await control('compare-restore').click()
+        await expect(trial.getByRole('checkbox', { name: 'Scratch.txt' })).toBeChecked()
+        await control('review-file-write').click()
+        await expect(trial.locator('.confirm-files')).toContainText('Scratch.txt')
+        await control('confirm-file-write').click()
+        await expect(trial.locator('.toast[role=status]')).toContainText(zh
+          ? '已写入并备份。临时文件被占用，后续保存已暂停。请关闭占用程序后点「保存版本」。'
+          : 'The changes and backup were saved. Close programs holding the files, then choose Save version.')
+        await expect(trial.locator('dialog[open]')).toHaveCount(0)
+        await expect(trial.locator('.timeline .switch-tabs button[aria-pressed=true]'))
+          .toHaveText(zh ? '工程版本 · 3' : 'Versions · 3')
+        await expect(control('snapshot')).toHaveCount(3)
+        await expect(control('snapshot').nth(0)).toContainText(zh ? '恢复文件后' : 'After restore')
+        await expect(control('snapshot').nth(1)).toContainText(zh ? '恢复前备份' : 'Pre-restore backup')
+        await control('snapshot').nth(2).click()
+        await control('compare-restore').click()
+        await expect(trial.locator('dialog[open]')).toContainText(zh ? '没有可应用的文件差异' : 'No applicable differences')
+        await expect(control('review-file-write')).toHaveCount(0)
+        await expect(control('confirm-file-write')).toHaveCount(0)
+        await trial.keyboard.press('Escape')
+        await control('nav-overview').click()
+        await expect(trial.locator('.project-panel .badge')).toHaveText(zh ? '需要检查' : 'Needs attention')
+        await expect(trial.locator('.project-panel [role=alert]')).toContainText(
+          zh ? '后续改动尚未保存' : 'Later edits are still unsaved')
+        await expect(trial.locator('.history-link strong')).toHaveText('3')
+        assert.deepEqual(await trial.evaluate(() => window.freshnessFixture.restores), [
+          { project: 'A', snapshot: 'one', paths: ['Scratch.txt'], expected: { 'Scratch.txt': 'f'.repeat(64) }, confirmed: true },
+        ])
+        assert.equal(await trial.evaluate(() => window.freshnessFixture.unexpected), 0)
+        await trial.close()
+      }
     })
     await check('only_planned_fixture_actions_and_local_assets', async () => {
       assert.deepEqual(await page.evaluate(() => window.freshnessFixture.changes),

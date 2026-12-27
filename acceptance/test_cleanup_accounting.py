@@ -252,6 +252,49 @@ def exercise(vault, io, scheduler, base, row):
         require(store.status()["pending_recovery"] is False)
 
 
+def controller_feedback(vault, io, row):
+    """The existing offline controller fixture disables all providers and child processes."""
+    from tests.test_service import ControllerTests
+    from blackbox.messages import message
+
+    ctl = ControllerTests()
+    try:
+        with patch.object(vault, "git_stamp", return_value={}), patch.object(vault, "git_status", return_value={}):
+            ctl.setUp()
+            initial = ctl.protect()
+            key, prior = initial["id"], initial["latest"]["id"]
+            ctl.call("pause", project=key)
+            extra = ctl.root / "remove.txt"
+            extra.write_bytes(b"remove me\n")
+            [change] = ctl.call("diff", project=key, snapshot=prior)
+            args = dict(project=key, snapshot=prior, confirmed=True,
+                        paths=[extra.name], expected={extra.name: change["before"]})
+            row["stage"] = "controller"
+            with patch.object(io, "_discard_windows", side_effect=PermissionError("synthetic_busy")):
+                reply = ctl.call("restore", **args)
+                require(reply["cleanup_pending"] is True and not extra.exists())
+                state = ctl.call("state")
+                [project] = state["projects"]
+                require(project["snapshots"] == initial["snapshots"] + 2)
+                require(project["latest"]["id"] == reply["snapshot"]["id"])
+                require(project["last_saved"] == reply["snapshot"]["at"])
+                require(project["error"] == message("cleanup_pending", state["language"]))
+                entries = ctl.call("history", project=key, saved=True)
+                require([s["id"] for s in entries[:2]] == [reply["snapshot"]["id"], reply["backup"]["id"]])
+                ctl.rejected("stale", "restore", **args)
+                ctl.file.write_bytes(b"VALUE = 42\n")
+                ctl.rejected("cleanup_pending", "capture", project=key)
+                require(ctl.call("state")["projects"][0]["snapshots"] == project["snapshots"])
+            saved = ctl.call("capture", project=key)
+            [project] = ctl.call("state")["projects"]
+            require(saved["id"] == project["latest"]["id"] and not project["error"])
+            require(project["snapshots"] == initial["snapshots"] + 3 and not extra.exists())
+            row["controller"] = dict(index_updated=True, committed_warning=True, later_save_refused=True,
+                                     resumed_after_unlock=True, duplicate_rejected=True)
+    finally:
+        ctl.doCleanups()
+
+
 def main():
     if (sys.platform != "win32" or not sys.flags.isolated or not sys.flags.no_site
             or not sys.dont_write_bytecode or sys.argv[1:] != ["--guest"]):
@@ -273,6 +316,8 @@ def main():
         try:
             with tempfile.TemporaryDirectory(prefix="abx-accounting-") as folder:
                 exercise(vault, vault_io, scheduler, Path(folder).resolve(strict=True), row)
+            if case == "restore":
+                controller_feedback(vault, vault_io, row)
             row.update(stage="complete", result="PASS")
         except Exception as exc:
             row["error_type"] = type(exc).__name__

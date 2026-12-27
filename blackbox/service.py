@@ -494,12 +494,14 @@ class Service:
         result = self._archive_reader(row).save_as(version, parent, current[2])
         return {**result, "proof": ""}
 
-    def _sync_written(self, row):
+    def _sync_written(self, row, receipt):
         # The vault has already committed both versions. Indexing trouble
         # must not encourage the user to submit the same write a second time.
         try:
             self.projects.sync(row)
         except (ValueError, OSError, sqlite3.Error) as exc:
+            if str(exc) == "cleanup_pending" and receipt.get("cleanup_pending") is True:
+                return  # This write committed. Refresh the UI with its real receipt.
             if str(exc) in {"pending_recovery", "cleanup_pending"}:
                 raise
             raise ValueError("applied_sync_pending") from None
@@ -630,7 +632,7 @@ class Service:
             if any(p not in comparison or comparison[p] != expected[p] for p in paths):
                 raise ValueError("stale")
             restored = self.projects.vault(row).restore(params["snapshot"], paths, expected)
-            self._sync_written(row)
+            self._sync_written(row, restored)
             return restored
         if method == "project_path":
             return str(self.projects.root(row))
@@ -681,7 +683,7 @@ class Service:
             if self._has_busy(row, except_run=params["run"]):
                 raise ValueError("active_run")
             result = self._scheduler(row).integrate(params["run"], paths, expected, proposed=proposed)
-            self._sync_written(row)
+            self._sync_written(row, result)
             return result
         if method == "workspace_path":
             folder = self._scheduler(row).workspace_path(params["run"], params["task"])

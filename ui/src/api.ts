@@ -62,7 +62,7 @@ export type ProjectInput = {root: string; agent: AgentId; profile?: string | nul
 export type ProjectEdit = Partial<Pick<Project, 'goal'|'notes'|'constraints'|'architecture'|'next_steps'>>
 export type Settings = Partial<Pick<State, 'language'|'tray'|'autostart'|'blocked_agents'>>
 export type TaskAction = 'pause'|'resume'|'stop'|'retry'|'reassign'|'takeover'|'complete'
-type Result = {restored: number; backup: Snapshot; snapshot: Snapshot}
+type Result = {restored: number; backup: Snapshot; snapshot: Snapshot; cleanup_pending?: boolean}
 type TimelineRows<T> = T[] | { pending: true }
 type Params = Record<string, unknown>
 
@@ -130,7 +130,7 @@ export const api = {
     }),
   proposals: (project: string, run: string) => call<Change[]>('proposals',{project,run}),
   proposalPreview: (project: string, run: string, path: string) => call<Preview>('proposal_preview',{project,run,path}),
-  integrate: (project: string, run: string, changes: Change[]) => call<unknown>('integrate',{
+  integrate: (project: string, run: string, changes: Change[]) => call<Result>('integrate',{
     project,run,...selection(changes),proposed: Object.fromEntries(changes.map(c => [c.path,c.after]))
   }),
   openWorkspace: (project: string, run: string, task: string) => call<void>('open_workspace',{project,run,task}),

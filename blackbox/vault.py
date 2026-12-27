@@ -171,11 +171,17 @@ def _cleanup_waiting(db):
     if row:
         try:
             journal = json.loads(row[0])
-            return (isinstance(journal, dict) and journal.get("protocol") == 3
-                    and isinstance(journal.get("committed"), str)
-                    and bool(db.execute("SELECT 1 FROM snapshots WHERE id=?",
-                                        (journal["committed"],)).fetchone()))
-        except (ValueError, TypeError, RecursionError):
+            latest = db.execute("SELECT id FROM snapshots ORDER BY seq DESC LIMIT 1").fetchone()
+            if (not latest or journal.get("protocol") != 3 or journal.get("committed") != latest[0]
+                    or not isinstance(journal["items"], list) or not 0 < len(journal["items"]) <= MAX_ENTRIES):
+                return False
+            for op in journal["items"]:
+                step = _Publication(db, journal["backup"], op)
+                step.load()
+                if step.record["state"] != "retired" or step.record["snapshot"] != latest[0]:
+                    return False
+            return True
+        except (ValueError, TypeError, AttributeError, KeyError, RecursionError, OverflowError, IndexError):
             pass
     return False
 

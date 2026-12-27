@@ -41,11 +41,11 @@ MESSAGES = {
         "The selected files and safety backup were saved. The history list may be out of date. "
         "Check the project, timeline, disk space and permissions before any further changes. Do not repeat the write."),
     "cleanup_pending": (
-        "文件和备份已保存。暂存文件暂时无法清理，后续保存已暂停。请关闭占用文件的程序后再保存，不必重新恢复或合并。",
-        "The files and backup were saved. Cleanup is waiting, so further saves are paused. "
-        "Close any program holding the files and save again. Do not repeat the restore or merge."),
-    "readonly_file": ("所选文件中有只读文件。请核对文件属性后再试。",
-                      "A selected file is read-only. Check its properties before trying again."),
+        "上次恢复或合并已写入并备份。暂存文件被占用，后续改动尚未保存。请关闭占用程序后点「保存版本」，不要重复上次操作。",
+        "The previous restore or merge and its backup were saved. Later edits are still unsaved. "
+        "Close programs holding the files and choose Save version. Do not repeat the previous operation."),
+    "readonly_file": ("所选文件中有只读文件，本次未写入。请核对文件属性后返回比较，重新比较。",
+                      "A selected file is read-only. No files were changed. Check its properties and compare again."),
     "pending_recovery": (
         "上次操作可能只完成了一部分。请暂停其他写入，另存新改动，检查工程和记录库的空间与权限。在时间线选择操作前的备份，点「另存为新工程副本」。请勿重复恢复。",
         "The last operation may be incomplete. Pause other writes and save new edits separately. "

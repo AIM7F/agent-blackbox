@@ -249,11 +249,16 @@ export function Changes({ source, onClose, onApplied }: {
     // Losing a response does not prove that a write was never committed.
     setSubmitted(requestKey)
     void op.run(async () => {
-      if (merging) await api.integrate(project.id, source.id, chosen)
-      else await api.restore(project.id, source.id, chosen)
+      const receipt = merging ? await api.integrate(project.id, source.id, chosen)
+        : await api.restore(project.id, source.id, chosen)
       await refresh()
-      notify(merging ? t('已合并所选文件。原版本已备份。', 'Selected files integrated. A backup was saved.')
-        : t('已恢复所选文件。可在时间线查看恢复前的备份。', 'Selected files restored. A safety backup is on the timeline.'))
+      if (receipt?.cleanup_pending) {
+        notify(t('已写入并备份。临时文件被占用，后续保存已暂停。请关闭占用程序后点「保存版本」。',
+          'The changes and backup were saved. Close programs holding the files, then choose Save version.'))
+      } else {
+        notify(merging ? t('已合并所选文件。原版本已备份。', 'Selected files integrated. A backup was saved.')
+          : t('已恢复所选文件。可在时间线查看恢复前的备份。', 'Selected files restored. A safety backup is on the timeline.'))
+      }
       onApplied()
     })
   }

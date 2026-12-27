@@ -582,17 +582,21 @@ class Projects:
         vault = self.vault(row)
         status = vault.status()
         latest = status["latest"]
-        if status["pending_recovery"]:
-            code = "cleanup_pending" if status.get("cleanup_pending") else "pending_recovery"
-            self.db.execute("UPDATE projects SET error=? WHERE id=?", (code, row["id"]))
-            raise ValueError(code)
+        cleanup = bool(status.get("cleanup_pending"))
+        if status["pending_recovery"] and not cleanup:
+            self.db.execute("UPDATE projects SET error='pending_recovery' WHERE id=?", (row["id"],))
+            raise ValueError("pending_recovery")
+        # A committed snapshot and its safety backup must be visible even
+        # while a locked staging file prevents the next save.
         self.db.execute(
-            "UPDATE projects SET latest=?,snapshots=?,last_saved=?,last_checked=?,error=NULL WHERE id=?",
+            "UPDATE projects SET latest=?,snapshots=?,last_saved=?,last_checked=?,error=? WHERE id=?",
             (dump(latest) if latest else None, status["snapshots"], latest["at"] if latest else None,
-             utc(), row["id"]),
+             utc(), "cleanup_pending" if cleanup else None, row["id"]),
         )
         if latest:
             vault.indexed(dump(latest))
+        if cleanup:
+            raise ValueError("cleanup_pending")
 
     def capture(self, row, reason: str, force=False):
         marker = _UNCLAIMED + row["id"]
