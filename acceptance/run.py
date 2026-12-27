@@ -10,7 +10,9 @@ import os
 from pathlib import Path
 import platform
 import sys
+import subprocess
 import tempfile
+import threading
 import time
 import traceback
 
@@ -19,6 +21,33 @@ from scenarios import Scenarios
 
 def timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class HarnessPulse:
+    """Measure scheduling gaps in the tester without reading any project or service data."""
+
+    def __init__(self, report):
+        self.row = report["harness_timing"] = {"samples": 0, "max_gap_s": 0, "over_5s": 0}
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.observe, daemon=True)
+
+    def observe(self):
+        previous = time.monotonic()
+        while True:
+            done = self.stop.wait(1)
+            now = time.monotonic()
+            gap = round(now - previous, 4)
+            self.row["samples"] += 1
+            self.row["over_5s"] += int(gap > 5)
+            if gap >= self.row["max_gap_s"]:
+                self.row.update(max_gap_s=gap, end_unix_s=int(time.time()))
+            if done:
+                break
+            previous = now
+
+    def finish(self):
+        self.stop.set()
+        self.thread.join()
 
 
 def fingerprint(folder: Path, *, copy_to: Path | None = None) -> str:
@@ -183,20 +212,26 @@ def main() -> int:
             if fingerprint(source, copy_to=frozen) != report["source_sha256"]:
                 raise RuntimeError("source changed while preparing the acceptance fixture")
             report["frozen_source"] = True
+        pulse = HarnessPulse(report) if args.soak_seconds else None
+        if pulse:
+            pulse.thread.start()
         try:
             run_suite(suite, args, report)
         finally:
+            if pulse:
+                pulse.finish()
             if suite.client:
                 try:
                     suite.close(crash=not args.no_faults)
-                except (AssertionError, BrokenPipeError, TimeoutError):
-                    report["cleanup_warning"] = "service exited before cleanup"
+                except (AssertionError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                    report["cleanup_warning"] = type(exc).__name__
         if not args.packaged_python and fingerprint(frozen) != report["source_sha256"]:
             raise RuntimeError("protected copy of application source changed during testing")
     report["finished_utc"] = timestamp()
     report["sources_unchanged_on_disk"] = report["source_sha256"] == fingerprint(source)
     passed = all(case["result"] == "PASS" for case in report["cases"])
     passed = passed and (not args.packaged_python or report["sources_unchanged_on_disk"])
+    passed = passed and "cleanup_warning" not in report and "cleanup_observation" not in report
     report["result"] = "PASS" if passed else "FAIL"
     output = json.dumps(report, indent=2, ensure_ascii=True) + "\n"
     if args.report:

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from typing import Any
 
 
@@ -58,6 +59,9 @@ class Client:
         self.folder = folder
         self.markers = [marker.encode("ascii") for marker in markers]
         self.number = 0
+        self.outstanding: int | None = None
+        self.timeout_diagnostic: dict | None = None
+        self.forced_cleanup = False
         self.out: queue.Queue[bytes] = queue.Queue()
         self.stderr_lines = 0
         self.violations = 0
@@ -108,15 +112,37 @@ class Client:
         self.child.stdin.flush()
 
     def call(self, method: str, *, reject: bool = False, response_timeout: int = 30, **params: Any) -> Any:
+        # Never retry a timed-out command. Shutdown is the only permitted
+        # follow-up, and it may receive the original late frame before its own.
+        require(self.outstanding is None or method == "shutdown", "an earlier reply remains outstanding")
         self.send(method, **params)
-        try:
-            line = self.out.get(timeout=response_timeout)
-        except queue.Empty as exc:
-            raise TimeoutError(f"{method} received no reply within {response_timeout} seconds") from exc
-        require(line, f"service closed during {method} (stderr lines: {self.stderr_lines})")
-        require(not self.violations, "a credential sentinel appeared in a service reply or diagnostic")
-        reply = json.loads(line)
-        require(reply.get("id") == self.number, f"{method} reply had the wrong request ID")
+        start = time.monotonic()
+        while True:
+            try:
+                line = self.out.get(timeout=max(0, response_timeout - (time.monotonic() - start)))
+            except queue.Empty as exc:
+                if self.timeout_diagnostic is None:
+                    self.outstanding = self.number
+                    self.timeout_diagnostic = {
+                        "at_unix_s": int(time.time()),
+                        "wait_s": round(time.monotonic() - start, 3),
+                        "child_running": self.child.poll() is None,
+                        "reader_alive": self.readers[0].is_alive(),
+                        "frames_queued": self.out.qsize(),
+                        "late_reply_during_shutdown": False,
+                    }
+                raise TimeoutError(f"{method} received no reply within {response_timeout} seconds") from exc
+            require(line, f"service closed during {method} (stderr lines: {self.stderr_lines})")
+            require(not self.violations, "a credential sentinel appeared in a service reply or diagnostic")
+            reply = json.loads(line)
+            ident = reply.get("id")
+            require(type(ident) is int, "invalid reply ID")
+            if self.outstanding is not None and ident == self.outstanding:
+                self.outstanding = None
+                self.timeout_diagnostic["late_reply_during_shutdown"] = True
+                continue
+            require(self.outstanding is None and ident == self.number, f"{method} reply had the wrong request ID")
+            break
         if reject:
             require("error" in reply and "result" not in reply, f"{method} accepted a rejected input")
             require(isinstance(reply["error"], dict), f"{method} returned an invalid error envelope")
@@ -167,6 +193,7 @@ class Client:
                 raise AssertionError("service exited unexpectedly")
         finally:
             if self.child.poll() is None:
+                self.forced_cleanup = not crash
                 self.child.kill()
                 self.child.wait(timeout=10)
             for reader in self.readers:

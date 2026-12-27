@@ -68,7 +68,19 @@ class Scenarios:
         (base / ".acceptance-fixture").touch()
 
     def call(self, method: str, **params):
-        return self.client.call(method, **params)
+        started = time.monotonic()
+        try:
+            return self.client.call(method, **params)
+        finally:
+            if "soak" in self.report and method in ("history", "preview"):
+                elapsed = round(time.monotonic() - started, 4)
+                calls = self.report.setdefault("ipc_observation", {})
+                row = calls.setdefault(method, {"calls": 0, "max_s": 0, "over_5s": 0})
+                row["calls"] += 1
+                row["over_5s"] += int(elapsed > 5)
+                if elapsed >= row["max_s"]:
+                    row["max_s"] = elapsed
+                    row["end_unix_s"] = int(time.time())
 
     def boot(self) -> dict:
         self.client = Client(self.base, self.markers, self.packaged)
@@ -77,8 +89,16 @@ class Scenarios:
     def close(self, crash=False, *, lost_parent=False) -> None:
         if self.client:
             child, self.client = self.client, None
-            child.close(crash=crash, lost_parent=lost_parent)
-            self.report["stderr_lines"] += child.stderr_lines
+            try:
+                child.close(crash=crash, lost_parent=lost_parent)
+            finally:
+                self.report["stderr_lines"] += child.stderr_lines
+                if child.timeout_diagnostic is not None or child.forced_cleanup:
+                    self.report["cleanup_observation"] = {
+                        "timeout": child.timeout_diagnostic,
+                        "forced_by_harness": child.forced_cleanup,
+                        "child_return_code": child.child.poll(),
+                    }
 
     def latest(self, project: str) -> dict:
         rows = self.call("history", project=project, limit=1)

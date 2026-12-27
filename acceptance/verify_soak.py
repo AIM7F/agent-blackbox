@@ -168,6 +168,7 @@ def service(row, expect=None):
     require(row["schema"] == "agent-blackbox.acceptance.v1" and row["result"] == "PASS"
             and (packaged or mode == "source-process") and row["host"]["os"] == "Windows"
             and count(row["stderr_lines"]) and row["stderr_lines"] == 0, "service_status")
+    require("cleanup_observation" not in row and "cleanup_warning" not in row, "service_cleanup")
     no_faults = row.get("no_faults", False)
     expected_scope = NETWORK if packaged else (SOURCE_NO_PROBE if no_faults else SOURCE_GUARD)
     require(type(no_faults) is bool and row["network_scope"] == expected_scope
@@ -443,6 +444,8 @@ def self_test():
     reject(desktop, dict(app, tree_digest=None), 60, package)
     for blob in (b'{"status":1,"status":2}', b'{"n":NaN}', b'{"n":1e999}', b'[]', b' ' * (MAX_BYTES + 1)):
         reject(parse, blob)
+    reject(service, dict(svc, cleanup_warning="TimeoutError"))
+    reject(service, dict(svc, cleanup_observation={"forced_by_harness": True}))
     mutate(svc, service, (
         ("result", "FAIL"), ("mode", "desktop"), ("network_scope", SOURCE_GUARD), ("limits", []),
         ("source_sha256", "private-fixture"), ("stderr_lines", False), ("cases.1.result", "FAIL"),
