@@ -55,6 +55,28 @@ class ProjectTest(unittest.TestCase):
         info = self.root.stat()
         return RescueVault(self.store, os.path.normcase(str(self.root)), str(info.st_dev), str(info.st_ino))
 
+    def test_policy_six_rechecks_both_cached_values_and_skips_on_first_save(self):
+        ordinary = b"const token = process.env.GITHUB_TOKEN;\n"
+        fallback = b"const token = process.env.EXAMPLE || 'SyntheticOnly';\n"
+        for name, data in (("ordinary.js", ordinary), ("fallback.js", fallback)):
+            file = self.write(name, data)
+            old_time = file.stat().st_mtime - 300
+            os.utime(file, (old_time, old_time))
+        # Reproduce policy five's decisions for both files without reading
+        # environment variables or changing the application's stored data.
+        with patch("blackbox.vault._CACHE_POLICY", b"source-policy-5\0"), \
+             patch("blackbox.vault_paths.contains_secret", side_effect=lambda text: "GITHUB_TOKEN" in text):
+            old = self.vault.capture()
+            self.assertEqual(self.vault.manifest(old["id"]), {"fallback.js": sha(fallback)})
+        entries = self.db().execute("SELECT verified_at FROM cache").fetchall()
+        self.assertEqual(len(entries), 2)
+        self.assertTrue(all(row[0] > 0 for row in entries))
+        fresh = self.vault.capture()
+        self.assertIsNotNone(fresh)
+        self.assertEqual(self.vault.manifest(fresh["id"]), {"ordinary.js": sha(ordinary)})
+        self.assertEqual((self.root / "fallback.js").read_bytes(), fallback)
+        self.assertEqual((self.root / "ordinary.js").read_bytes(), ordinary)
+
     def test_case_rename_cannot_be_selected_as_a_deletion(self):
         original = self.write("ReadMe.txt", b"same notes")
         snapshot = self.vault.capture()
