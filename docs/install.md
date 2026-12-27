@@ -1,13 +1,13 @@
 # Install or remove Agent Blackbox on Windows
 
-[简体中文](install.zh-CN.md) · [First project and recovery](guide.md)
+[简体中文](install.zh-CN.md) · [First project and recovery](guide.md) · [Move to another computer](move.md#english)
 
-Use **Windows x64**. Both editions include the desktop and Python runtime. Local file protection needs no separate development tools, agent sign-in or paid API.
+This guide covers **Windows x64**. Both editions include Python and work without a specific drive letter or the developer’s project folder. Offline protection needs no coding agent, sign-in or paid API. Other operating systems remain unverified.
 
 | Choose | Best when | Where records live |
 | --- | --- | --- |
 | **Setup** | You want Start menu access and optional launch at sign-in. | In the current Windows user's app data. |
-| **Standalone ZIP** | You want to keep the app and library on a private local drive such as D. | In `UserData` next to the extracted `App` folder. |
+| **Standalone ZIP** | You want to choose a private local NTFS folder and skip installation. | In `UserData` next to the extracted `App` folder. |
 
 Only use a build from a trusted source. Check any supplied checksum against the release information. If Windows cannot verify the publisher or the file looks unfamiliar, stop and verify its origin. Leave Windows security protections enabled.
 
@@ -19,13 +19,13 @@ Allow **at least 2 GiB free** on the chosen drive to start, more for large proje
 2. Open **Agent Blackbox** from Start. **Settings → Open at sign-in** is optional.
 3. Check **Settings → Privacy & coverage** for your library location. Keep this folder private.
 
-## Standalone ZIP on D (portable edition)
+## Standalone ZIP (portable edition)
 
 1. Select the **standalone Windows ZIP** ending in `-x64-Portable.zip`. In File Explorer, choose **Extract All**. Use a private, writable, local NTFS folder outside your projects. Avoid shared, cloud-synced or network folders.
-2. Open the extracted **Agent Blackbox** folder. Start `App\Agent Blackbox.exe` there. For a ZIP extracted at the root of D, the complete path is `D:\Agent Blackbox\App\Agent Blackbox.exe`. Keep the folder layout intact. Never run the app inside the ZIP.
+2. Open the extracted **Agent Blackbox** folder. Start `App\Agent Blackbox.exe` there. Keep the folder layout intact. Never run the app inside the ZIP.
 3. Let the app create `UserData` on first launch. Check that **Settings → Privacy & coverage** points into `UserData\Library`. Launch at sign-in is disabled in this edition. Open the same executable each time.
 
-The standalone library belongs to its original Windows user. **Never overwrite or share `UserData`**, including inside a ZIP of the extracted folder. It can contain private source, notes, recorded activity and working copies. If startup rejects the folder, check the original Windows account, complete extraction and local NTFS location. Leave existing records intact. Use a fresh extraction in a different folder for another user.
+**On another computer or Windows account, extract the original ZIP again.** The app checks the user and folder permissions. Even a matching username may not open an old library. Keep `UserData` intact on the original computer. It can contain private source code and working copies. Never overwrite it, share it or loosen its permissions. Follow the [transfer guide](move.md#english) to bring your work across.
 
 ## Check the first save
 

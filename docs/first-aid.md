@@ -8,6 +8,7 @@
 
 ### 找不到工程
 
+- **刚换电脑** → [用原始安装包重新安装或解压](move.md)，先保护带来的工程文件，再导入摘要。旧机的 `UserData` 请原样保留。
 - **列表空了** → 核对 Windows 用户和打开的程序。安装版和便携版各有记录库。已归档的工程可在 **设置 → 工程管理 → 取消归档** 找回。
 - **原目录没了** → 在**恢复工作**里核对最后保存的摘要。若只剩存档，先复制文本，当前文件和任务进度需要另行确认。无法核实存档时，请保留记录库，查找配套的备份。
 - **需要找回代码** → 在时间线选一个版本，点 **浏览全部文件** 核对。点 **另存为新工程副本**，选工程、账号目录和记录库之外的私人文件夹，点 **确认创建副本**。看到 **已保存工程副本** 后，用 **添加工程** 保护新副本。跳过的文件需从其他备份找回。
@@ -48,6 +49,7 @@
 
 ### My project disappeared
 
+- **New computer** → [Install or extract a fresh copy](move.md#english). Protect your transferred project files first, then import the summary. Keep `UserData` intact on the original computer.
 - **Empty list** → Check the Windows user and which app you opened. Setup and portable have separate libraries. For an archived project, use **Settings → Manage projects → Unarchive**.
 - **Missing folder** → In **Timeline**, pick a version and **Browse all files**. Choose **Save a new project copy** and select a private folder outside projects, account folders and the library. Click **Create copy**. After **Project copy saved**, use **Add project** to protect it. Recover skipped files from another backup.
 
