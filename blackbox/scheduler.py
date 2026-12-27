@@ -333,29 +333,34 @@ class Scheduler:
         self.vault = vault
         self._db = None
         try:
-            self._work = Workspaces(self.root, self.data, vault)
             mode = "rw" if known_queue or require_existing else "rwc"
             self._db = sqlite3.connect(database.as_uri() + "?mode=" + mode, uri=True,
                                        timeout=10, check_same_thread=False)
             self._db.execute("PRAGMA trusted_schema=OFF")
-            if self._db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
+            version = self._db.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (0, 1):
                 raise ValueError("This queue requires a newer version of Agent Blackbox.")
-            self._db.execute("PRAGMA journal_mode=WAL")
+            if known_queue != (version == 1):
+                raise ValueError("history_mismatch")
             self._db.execute("PRAGMA synchronous=FULL")
-            self._db.executescript("""
-                CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS runs(
-                    id TEXT PRIMARY KEY, created TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS run_order ON runs(created);
-                CREATE INDEX IF NOT EXISTS run_state ON runs(status);
-                PRAGMA user_version = 1;
-            """)
             identity = sha256(os.fsencode(os.path.normcase(str(self.root)))).hexdigest()
+            if not known_queue:
+                self._db.execute("PRAGMA journal_mode=WAL")
+                self._db.executescript("""
+                    BEGIN IMMEDIATE;
+                    CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                    CREATE TABLE runs(
+                        id TEXT PRIMARY KEY, created TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL
+                    );
+                    CREATE INDEX run_order ON runs(created);
+                    CREATE INDEX run_state ON runs(status);
+                    PRAGMA user_version = 1;
+                """)
             with self._db:
-                self._db.execute("INSERT OR IGNORE INTO metadata VALUES ('scope',?)", (identity,))
+                if not known_queue:
+                    self._db.execute("INSERT INTO metadata VALUES ('scope',?)", (identity,))
                 owner = self._db.execute("SELECT value FROM metadata WHERE key='scope'").fetchone()
-                if owner[0] != identity:
+                if not owner or owner[0] != identity:
                     raise ValueError("This queue belongs to another protected project.")
                 registered = getattr(self.vault, "project_id", None)
                 if isinstance(registered, str):
@@ -369,6 +374,9 @@ class Scheduler:
                         self._db.execute("INSERT INTO metadata VALUES ('project_id',?)", (registered,))
                     elif marker[0] != registered:
                         raise ValueError("history_mismatch")
+            # A read-only request against an unrelated queue must not even
+            # create worker directories or rewrite the database version.
+            self._work = Workspaces(self.root, self.data, vault)
             self._recover()
         except BaseException:
             self._pool.shutdown()

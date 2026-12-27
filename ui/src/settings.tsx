@@ -177,7 +177,7 @@ function Agents() {
         {agent.available ? (state.blocked_agents.includes(agent.id) ? t('启动关闭', 'Launch disabled') : t('允许启动', 'Launch allowed')) : t('未检测到', 'Not detected')}
       </Badge>
       <Switch id={'launch-' + agent.id} checked={!state.blocked_agents.includes(agent.id) && agent.available} label={t('允许启动 ', 'Allow launching ') + agentName(agent.id)}
-        disabled={op.busy || !agent.available || state.offline_preview} onChange={allowed => setAllowed(agent.id, allowed)} />
+        disabled={op.busy || !agent.available || state.offline_preview === true} onChange={allowed => setAllowed(agent.id, allowed)} />
     </div>)}
     <details className="settings-details" open={custom.length > 0}>
       <summary>{t('多账号与独立环境', 'Multiple accounts & environments')}</summary>

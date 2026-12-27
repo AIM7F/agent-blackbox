@@ -11,7 +11,8 @@ import subprocess
 import threading
 import time
 
-from .jobs_activity import Activity
+if __name__ != "__main__" or os.name == "nt":
+    from .jobs_activity import Activity
 
 
 @dataclass(frozen=True)
@@ -92,12 +93,201 @@ if os.name == "nt":
             _close(snapshot)
 
 
+if os.name == "posix":
+    from contextlib import ExitStack
+    import json
+    import selectors
+    import stat
+    import sys
+
+    _START_LIMIT = 8 * 1024 * 1024
+    _FAILED = "Task supervision is unavailable. No successful exit was confirmed."
+
+    def _receive(fd: int, size: int) -> bytes:
+        data = bytearray()
+        while len(data) < size:
+            part = os.read(fd, min(65536, size - len(data)))
+            if not part:
+                raise OSError(_FAILED)
+            data += part
+        return bytes(data)
+
+    def _send_request(lease: int, status: int, data: bytes) -> int:
+        """Bound startup, including an oversized environment and a stalled interpreter."""
+        deadline = time.monotonic() + 10
+        os.set_blocking(lease, False)
+        pending = memoryview(len(data).to_bytes(4, "big") + data)
+        with selectors.DefaultSelector() as ready:
+            ready.register(lease, selectors.EVENT_WRITE)
+            while pending:
+                if not ready.select(max(0, deadline - time.monotonic())):
+                    raise TimeoutError(_FAILED)
+                try:
+                    pending = pending[os.write(lease, pending):]
+                except BlockingIOError:
+                    continue
+            ready.unregister(lease)
+            ready.register(status, selectors.EVENT_READ)
+            if not ready.select(max(0, deadline - time.monotonic())):
+                raise TimeoutError(_FAILED)
+            # The guard sends exactly one atomic four-byte start notification.
+            return int.from_bytes(_receive(status, 4), "big", signed=True)
+
+    class _PosixTask:
+        """Expose the worker's pipes, PID and signed return code, never a historical PID."""
+
+        def __init__(self, argv, cwd, env):
+            script = Path(__file__)
+            if (sys.platform not in ("linux", "darwin") or not script.is_absolute()
+                    or not Path(sys.executable).is_absolute() or script.suffix != ".py"):
+                raise OSError(_FAILED)
+            packet = json.dumps([[os.fsdecode(x) for x in argv], str(Path(cwd).absolute()), env],
+                                separators=(",", ":"), ensure_ascii=True).encode("ascii")
+            if len(packet) > _START_LIMIT:
+                raise ValueError(_FAILED)
+            self.returncode = None
+            # Only the controller owns the write end of this pipe. EOF is both
+            # the normal stop request and the crash notification, independent
+            # of prompt EOF. No command, profile or credential in guard argv.
+            with ExitStack() as owner, ExitStack() as borrowed:
+                control, lease = os.pipe()
+                borrowed.callback(os.close, control)
+                self._lease = owner.enter_context(os.fdopen(lease, "wb", buffering=0))
+                status, report = os.pipe()
+                owner.callback(os.close, status)
+                borrowed.callback(os.close, report)
+                if min(control, lease, status, report) < 3:
+                    raise OSError(_FAILED)
+                helper = subprocess.Popen(
+                    [sys.executable, "-I", "-S", "-B", "-u", str(script),
+                     "--guard", str(control), str(report)],
+                    cwd="/", env={}, start_new_session=True, close_fds=True,
+                    pass_fds=(control, report), stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
+                try:
+                    borrowed.close()
+                    self.pid = _send_request(lease, status, packet)
+                    if self.pid <= 0:
+                        raise OSError(_FAILED)
+                except BaseException:
+                    owner.close()
+                    for stream in (helper.stdin, helper.stdout, helper.stderr):
+                        stream.close()
+                    helper.wait(timeout=5)
+                    raise
+                self._fds = owner.pop_all()
+                self._status, self._helper = status, helper
+                self.stdin, self.stdout, self.stderr = helper.stdin, helper.stdout, helper.stderr
+
+        def poll(self):
+            if self._helper.poll() is None:
+                return None
+            return self.wait()
+
+        def wait(self, timeout=None):
+            if self.returncode is None:
+                if self._helper.wait(timeout=timeout) != 0:
+                    raise OSError(_FAILED)
+                self.returncode = int.from_bytes(_receive(self._status, 4), "big", signed=True)
+            return self.returncode
+
+        def close(self):
+            # Close the lease first. Keep the status pipe until the worker is
+            # reaped, so cancellation and timeout still get its real exit code.
+            try:
+                self._lease.close()
+                self.wait(timeout=5)
+            finally:
+                self._fds.close()
+
+    def _supervise(control: int, report: int) -> None:
+        """Single-purpose isolated interpreter. No service threads or application imports."""
+        if (sys.platform not in ("linux", "darwin") or not sys.flags.isolated
+                or not sys.flags.no_site or os.getsid(0) != os.getpid()
+                or control == report or min(control, report) < 3):
+            raise OSError(_FAILED)
+        for fd in (control, report):
+            if not stat.S_ISFIFO(os.fstat(fd).st_mode):
+                raise OSError(_FAILED)
+            os.set_inheritable(fd, False)
+        signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+        # Require a non-reaping check before granting any worker permission
+        # to run. An unreaped leader pins its numeric group ID until cleanup.
+        flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+        try:
+            os.waitid(os.P_PID, os.getpid(), flags)
+        except ChildProcessError:
+            pass
+        else:
+            raise OSError(_FAILED)
+        if sys.platform == "linux":
+            # Reap ordinary orphans here too, including in containers without
+            # a reaping PID 1. This only affects this fresh guard's descendants.
+            import ctypes
+            if ctypes.CDLL(None).prctl(36, *(ctypes.c_ulong(v) for v in (1, 0, 0, 0))):  # PR_SET_CHILD_SUBREAPER
+                raise OSError(_FAILED)
+        length = int.from_bytes(_receive(control, 4), "big")
+        if not 0 < length <= _START_LIMIT:
+            raise ValueError(_FAILED)
+        argv, cwd, env = json.loads(_receive(control, length))
+        if not Path(argv[0]).is_absolute() or not Path(cwd).is_absolute():
+            raise ValueError(_FAILED)
+        with selectors.DefaultSelector() as ready:
+            ready.register(control, selectors.EVENT_READ)
+            if ready.select(0):
+                return  # Controller already closed its lease during setup.
+            worker = subprocess.Popen(argv, cwd=cwd, env=env, stdin=0, stdout=1, stderr=2,
+                                      close_fds=True, start_new_session=True)
+            try:
+                for fd in (0, 1, 2):
+                    os.close(fd)
+                os.write(report, worker.pid.to_bytes(4, "big", signed=True))
+                while os.waitid(os.P_PID, worker.pid, flags) is None:
+                    if ready.select(0.05):
+                        break
+            finally:
+                # Never wait(), poll(), signal by name or consult saved PIDs
+                # before cleanup. Even a fast-exiting leader is still our child.
+                os.waitid(os.P_PID, worker.pid, flags)
+                try:
+                    os.killpg(worker.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                code = worker.wait(timeout=3)
+                if sys.platform == "linux":
+                    deadline = time.monotonic() + 0.5
+                    while time.monotonic() < deadline:
+                        try:
+                            if not os.waitpid(-1, os.WNOHANG)[0]:
+                                time.sleep(0.01)
+                        except ChildProcessError:
+                            break
+            os.write(report, code.to_bytes(4, "big", signed=True))
+
+    if __name__ == "__main__":
+        try:
+            if len(sys.argv) != 4 or sys.argv[1] != "--guard":
+                raise ValueError
+            _supervise(int(sys.argv[2]), int(sys.argv[3]))
+        except BaseException:
+            # Tracebacks may include argv or environment values. The service
+            # treats a missing/unsuccessful guard acknowledgement as failure.
+            os._exit(1)
+        os._exit(0)
+
+
 class _OwnedTree:
     """Assign before sending the prompt. Never locate or terminate by process name."""
 
     def __init__(self, argv: list[str], cwd: Path, env: dict[str, str]):
         self.handle = None
         self.closed = False
+        if os.name != "nt":
+            if os.name != "posix":
+                raise OSError("Task supervision is unavailable.")
+            self.process = _PosixTask(argv, cwd, env)
+            return
         self.process = subprocess.Popen(
             argv, cwd=cwd, env=env, shell=False, close_fds=True,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -131,10 +321,8 @@ class _OwnedTree:
             if self.handle:
                 _close(self.handle)
         else:
-            try:
-                os.killpg(self.process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            self.process.close()
+            return
         try:
             self.process.wait(timeout=4)
         except subprocess.TimeoutExpired:
