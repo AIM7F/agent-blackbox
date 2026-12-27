@@ -166,20 +166,44 @@ class ReviewDriftTests(unittest.TestCase):
         self.assertEqual((ignored / "cache.js").read_bytes(), b"// generated\n")
 
     def test_late_edit_at_backup_aborts_without_overwriting_files_or_losing_evidence(self):
-        selection = self.selection()
-        original = self.vault.apply_changes
+        apply_changes = self.vault.apply_changes
+        write = self.vault._files.write
+        review = self.q.get(self.run)["review"]
 
         def edit_before_backup(*args, **kwargs):
             self.helper.write_bytes(self.CHANGED)
-            return original(*args, **kwargs)
+            return apply_changes(*args, **kwargs)
 
-        with patch.object(self.vault, "apply_changes", side_effect=edit_before_backup):
-            with self.assertRaisesRegex(ValueError, "^review_drift$"):
-                self.q.integrate(self.run, **selection)
-        self.assertEqual(self.helper.read_bytes(), self.CHANGED)
-        self.assertEqual((self.root / "app.py").read_bytes(), b"value = 0\n")
-        self.assertTrue((self.root / "obsolete.py").is_file())
-        self.assertFalse((self.root / self.CASE).exists())
-        self.assertNotIn("_commit", self.q._load(self.run))
-        self.assertEqual(self.q.get(self.run)["status"], "ready")
-        self.assert_drift()
+        def edit_after_first_write(*args, **kwargs):
+            nonlocal injected
+            result = write(*args, **kwargs)
+            # Rollback calls this same writer. Interfere only once, after a
+            # real change has been published to this isolated fixture.
+            if not injected:
+                injected = True
+                self.assertEqual((self.root / "app.py").read_bytes(), self.SOURCE)
+                self.helper.write_bytes(self.CHANGED)
+            return result
+
+        for stage in ("before_backup", "after_first_write"):
+            with self.subTest(stage=stage):
+                self.helper.write_bytes(self.HELPER)
+                selection = self.selection()
+                injected = False
+                hook = (patch.object(self.vault, "apply_changes", side_effect=edit_before_backup)
+                        if stage == "before_backup" else
+                        patch.object(self.vault._files, "write", side_effect=edit_after_first_write))
+                with hook, self.assertRaisesRegex(ValueError, "^review_drift$"):
+                    self.q.integrate(self.run, **selection)
+                self.assertEqual(injected, stage == "after_first_write")
+                self.assertEqual(self.helper.read_bytes(), self.CHANGED)
+                self.assertEqual((self.root / "app.py").read_bytes(), b"value = 0\n")
+                self.assertEqual((self.root / "obsolete.py").read_bytes(), b"value = 1\n")
+                self.assertFalse((self.root / self.CASE).exists())
+                self.assertFalse(self.vault.status()["pending_recovery"])
+                saved = self.q._load(self.run)
+                self.assertNotIn("_commit", saved)
+                self.assertEqual(saved["_applied"], [])
+                self.assertEqual(saved["status"], "ready")
+                self.assertEqual(saved["review"], review)
+                self.assert_drift()

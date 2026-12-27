@@ -78,10 +78,57 @@ class ExitSaveTests(unittest.TestCase):
 
     def test_partial_final_record_does_not_count_as_a_verified_tail(self):
         path = self.link()
-        with path.open("ab") as stream:
-            stream.write(b'{"type":"event_msg"')
-        self.assertEqual(self.check(), {"checked": 0, "unconfirmed": 1})
-        self.assertFalse(self.app.db.events(self.key, 10))
+        pending = {"checked": 0, "unconfirmed": 1}
+        saved = {"checked": 1, "unconfirmed": 0}
+
+        def append(raw):
+            with path.open("ab") as stream:
+                stream.write(raw)
+
+        def reopen():
+            self.app.close()
+            self.app = Service(self.data)
+
+        with self.subTest("quit twice with an unchanged unfinished record"):
+            append(b'{"type":"event_msg"')
+            self.assertEqual(self.check(), pending)
+            self.assertEqual(self.check(), pending)
+            reopen()
+            self.assertEqual(self.check(), pending)
+            self.assertFalse(self.app.db.events(self.key, 10))
+            append(b',"payload":{"type":"user_message","message":"Original goal"}}\n')
+            self.assertEqual(self.check(), saved)
+            self.assertEqual([e["text"] for e in self.app.db.events(self.key, 10)], ["Original goal"])
+
+        with patch("blackbox.adapters._events.MAX_EVENTS", 3):
+            with self.subTest("old entries clipped but the last record was complete"):
+                for index in range(4):
+                    append((json.dumps({"type": "event_msg", "payload": {
+                        "type": "agent_message", "message": f"step {index}"}}) + "\n").encode())
+                self.assertEqual(self.check(), saved)
+                self.assertTrue(self.app.projects.public(self.app.db.project(self.key), "en")["session_partial"])
+                reopen()
+                self.assertEqual(self.check(), saved)
+
+            with self.subTest("observer saw a split UTF-8 record before quit"):
+                tail = '{"type":"event_msg","payload":{"type":"user_message","message":"完成"}}'.encode()
+                split = tail.index("完".encode()) + 1
+                append(tail[:split])
+                self.app.projects._refresh_session(self.app.db.project(self.key))
+                self.assertEqual(self.check(), pending)
+                self.assertEqual(self.check(), pending)
+                append(tail[split:])
+                self.assertEqual(self.check(), saved)
+                self.assertEqual(self.check(), saved)
+                messages = [event["text"] for event in self.app.db.events(self.key, 10)]
+                self.assertEqual(messages.count("完成"), 1)
+
+            with self.subTest("older partial capture lacks proof until refreshed"):
+                self.app.db.execute("DELETE FROM meta WHERE name=?", ("complete_session_tail/" + self.key,))
+                reopen()
+                self.assertEqual(self.check(), pending)
+                append(b"\n")
+                self.assertEqual(self.check(), saved)
 
     def test_pause_and_archive_exclude_even_a_stale_list_entry(self):
         self.link()

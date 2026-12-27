@@ -147,6 +147,7 @@ def _records(log: Path, events: Events, prefix: _Prefix | None = None) -> Iterat
             except (json.JSONDecodeError, UnicodeDecodeError):
                 if not remaining and not raw.endswith(b"\n"):
                     events.partial = True
+                    events.pending_tail = True
                     break
                 raise
             yield line, row
@@ -234,6 +235,9 @@ class Reader:
             "agent": agent, "session_id": self.session_id, "verified": True,
             "native": bool(native_folder), "events": self.events.export(), "partial": self.events.partial,
         }
+        if self.events.partial:
+            # A bounded transcript can still have a fully parsed final record.
+            result["_tail_complete"] = not self.events.pending_tail
         if history is not None:
             result["_prefix"] = history.finish(self.session_id)
             result["_scope"] = self.scope

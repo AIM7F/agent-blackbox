@@ -200,9 +200,7 @@ class Projects:
                         continue
                     self._refresh_session(row)
                     latest = self.db.project(key)
-                    if latest["session_error"] or (
-                            latest["log_stamp"] != row["log_stamp"] and self.db.rows(
-                                "SELECT 1 FROM session_capture WHERE project=? AND partial=1", (key,))):
+                    if latest["session_error"] or not self.db.session_tail_confirmed(latest):
                         unconfirmed += 1
                         continue
                 checked += 1
@@ -280,11 +278,14 @@ class Projects:
             raise ValueError("gemini_home_required")
         if overlaps(config, self.data) or any(overlaps(config, Path(p["root"])) for p in self.db.projects()):
             raise ValueError("overlap")
-        self.check_profile_scopes(config, registering=agent)
-        info = local_folder(str(config)).stat()
+        config = local_folder(str(config))
+        info = config.stat()
         name = identity(folder)
         try:
             with self.db.transaction() as conn:
+                self.check_profile_scopes(config, registering=agent)
+                if not os.path.samestat(info, config.lstat()):
+                    raise ValueError("profile_changed")
                 conn.execute("INSERT INTO profiles VALUES (?,?,?,?)", (agent, label, str(folder), name))
                 conn.execute("INSERT INTO profile_bindings VALUES (?,?,?,?)",
                              (agent, name, str(info.st_dev), str(info.st_ino)))
@@ -355,22 +356,33 @@ class Projects:
                 continue
             yield agent, previous
 
+    def _bound_accounts(self, folder: Path):
+        """Match the validated directory and its parents without opening an old account path."""
+        bindings = self.db.rows(
+            "SELECT agent,identity AS home,device,folder_number FROM profile_bindings UNION "
+            "SELECT p.agent,p.profile_key,b.device,b.folder_number FROM projects p "
+            "JOIN project_bindings b ON p.id=b.project WHERE b.device<>''")
+        if bindings:
+            owners = {}
+            for row in bindings:
+                owners.setdefault((row["device"], row["folder_number"]), set()).add((row["agent"], row["home"]))
+            for parent in (folder, *folder.parents):
+                info = parent.lstat()
+                for owner in owners.get((str(info.st_dev), str(info.st_ino)), ()):
+                    yield parent, owner
+
     def check_profile_scopes(self, folder: Path, *, project=False, destination=False, registering=None) -> None:
         for _, config in self._profile_scopes(folder, project=project,
                                               registering=None if project or destination else registering):
             if overlaps(folder, config):
                 raise ValueError("overlap")
-        if project:
-            # Match moved account folders against the already validated
-            # checkout and its ancestors, without opening any stored location.
-            owned = {(r["device"], r["folder_number"]) for r in self.db.rows(
-                "SELECT device,folder_number FROM profile_bindings UNION "
-                "SELECT device,folder_number FROM project_bindings WHERE device<>''")}
-            if owned:
-                for parent in (folder, *folder.parents):
-                    info = parent.lstat()
-                    if (str(info.st_dev), str(info.st_ino)) in owned:
-                        raise ValueError("overlap")
+        if project or registering:
+            # Naming a previous default explicitly is allowed only at the same
+            # path for the same tool. A renamed account does not become free.
+            for parent, (agent, home) in self._bound_accounts(folder):
+                if (project or agent != registering or parent != folder
+                        or config_directory(agent, home) != folder):
+                    raise ValueError("overlap")
 
     def _check_location(self, folder: Path):
         if overlaps(folder, self.data):
@@ -643,6 +655,11 @@ class Projects:
                 if is_sensitive_path(str(parent.relative_to(folder) / log.name)):
                     raise ValueError("invalid_session_file")
                 native = True
+        # A different tool's log under a renamed account must not be accepted
+        # as a manually exported transcript from an arbitrary location.
+        for parent_scope, (agent, home) in self._bound_accounts(parent):
+            if not native or parent_scope != selected or (agent, home) != (row["agent"], row["profile_key"]):
+                raise ValueError("session_profile_mismatch")
         if not native and is_sensitive_path(str(log)):
             raise ValueError("invalid_session_file")
         stamp = _log_stamp(log)

@@ -74,6 +74,8 @@ class InstanceLock:
         self.file.close()
 
 
+_COMPLETE_TAIL = "complete_session_tail/"
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
     name TEXT PRIMARY KEY,
@@ -267,6 +269,16 @@ class Registry:
                      "prefix_digest=excluded.prefix_digest",
                      (key, *owner, result["session_id"], *result["_prefix"]))
 
+    def session_tail_confirmed(self, row: dict) -> bool:
+        """A legacy partial capture without proof stays unconfirmed until the next read."""
+        key = row["id"]
+        flags = self.rows("SELECT partial FROM session_capture WHERE project=?", (key,))
+        if not flags or not row["log_stamp"]:
+            return False
+        if flags[0]["partial"] == 0:
+            return True
+        return self.setting(_COMPLETE_TAIL + key, None) == row["log_stamp"]
+
     def append_session(self, key: str, log: Path, stamp: str, result: dict):
         rows = []
         for event in result["events"]:
@@ -299,6 +311,13 @@ class Registry:
             )
             conn.execute("INSERT INTO session_capture VALUES (?,?) ON CONFLICT(project) "
                          "DO UPDATE SET partial=excluded.partial", (key, bool(result.get("partial"))))
+            # Keep the older partial bit and schema intact. Only a completed but
+            # truncated capture needs an exception, bound to this exact log stamp.
+            if result.get("partial") and result.get("_tail_complete") is True:
+                conn.execute("INSERT INTO meta(name,value) VALUES(?,?) ON CONFLICT(name) "
+                             "DO UPDATE SET value=excluded.value", (_COMPLETE_TAIL + key, dump(stamp)))
+            else:
+                conn.execute("DELETE FROM meta WHERE name=?", (_COMPLETE_TAIL + key,))
 
     def close(self, *, clean=True):
         try:

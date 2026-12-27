@@ -112,6 +112,14 @@ class PortableDiscoveryTests(unittest.TestCase):
         moved = old.rename(self.base / "Moved tools")
         child = moved / "notes"
         child.mkdir()
+        for candidate in (moved, child):
+            with self.subTest(renamed=candidate.name):
+                with self.assertRaisesRegex(ValueError, "^overlap$"):
+                    self.library.add_profile("codex", "Foreign", str(candidate))
+                with patch.object(adapters, "read_session", side_effect=AssertionError("opened moved account")), \
+                     self.assertRaisesRegex(ValueError, "^session_profile_mismatch$"):
+                    self.library.link(self.db.project(other), candidate / "ordinary.jsonl")
+        self.assertFalse(self.db.rows("SELECT 1 FROM profiles"))
         with self.assertRaisesRegex(ValueError, "^overlap$"):
             self.library.protect(str(child), "gemini")
         with self.assertRaisesRegex(ValueError, "^rescue_destination$"):

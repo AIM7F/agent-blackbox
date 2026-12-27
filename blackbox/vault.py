@@ -969,6 +969,18 @@ class Vault:
                     if verified.get(op["path"], (None,))[0] != op["after"]:
                         raise ValueError("File contents changed during application.")
                     step.verify(self._files)
+                if expected_manifest is not None:
+                    # A dependency outside the selection may have changed after
+                    # the backup. Keep the undo journal until the entire covered
+                    # tree matches the reviewed base plus this selection.
+                    expected_after = expected_manifest.copy()
+                    for op in operations:
+                        if op["after"] is None:
+                            expected_after.pop(op["path"], None)
+                        else:
+                            expected_after[op["path"]] = op["after"]
+                    if {p: item[0] for p, item in verified.items()} != expected_after:
+                        raise ValueError("review_drift")
                 db.executemany("DELETE FROM metadata WHERE key=?", ((s.key,) for s in steps))
                 db.execute("DELETE FROM recovery")
         except BaseException:

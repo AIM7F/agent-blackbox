@@ -87,6 +87,7 @@ class Events:
         self.first_request: dict | None = None
         self.items: deque[dict] = deque()
         self.partial = False
+        self.pending_tail = False
         self.evicted = False
         self.size = 0
 
