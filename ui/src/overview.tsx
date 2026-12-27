@@ -1,6 +1,6 @@
 import {
   ArchiveRestore, ArrowRight, ArrowRightLeft, Camera, CheckCircle2,
-  Clock3, FolderOpen, FolderPlus, HardDrive, Pause, Play, ShieldCheck,
+  Clock3, FolderOpen, FolderPlus, HardDrive, Info, Pause, Play, ShieldCheck,
 } from 'lucide-react'
 import { api } from './api'
 import { profileName, projectProfile, useApp, useOperation, useProject } from './app-context'
@@ -52,7 +52,7 @@ export function Welcome() {
   </div>
 }
 
-export function Overview({ initialRun }: { initialRun?: string }) {
+export function Overview({ initialRun, stale }: { initialRun?: string; stale: boolean }) {
   const { go, refresh, notify, state } = useApp()
   const project = useProject()
   const { t, time, number } = useLanguage()
@@ -71,18 +71,21 @@ export function Overview({ initialRun }: { initialRun?: string }) {
   const profile = projectProfile(project)
   const localOnly = !project.profile && !project.session_linked && !state.agents.some(agent => agent.available)
   const empty = project.latest?.files === 0
-  const status = project.error
-    ? <Badge tone="bad">{t('需要检查', 'Needs attention')}</Badge>
+  const status = stale
+    ? <Badge tone="warn">{t('保护状态待确认', 'Protection unconfirmed')}</Badge>
+    : project.error ? <Badge tone="bad">{t('需要检查', 'Needs attention')}</Badge>
     : project.active && empty ? <Badge tone="warn">{t('未保存文件', 'No files saved')}</Badge>
     : project.active ? (project.last_saved
-      ? <Badge tone="good">{t('保护中', 'Protected')}</Badge>
+      ? (project.session_error || project.session_partial)
+        ? <Badge tone="warn">{t('文件保护中', 'Files protected')}</Badge>
+        : <Badge tone="good">{t('保护中', 'Protected')}</Badge>
       : <Badge tone="working">{t('正在首次保存', 'Saving first version')}</Badge>)
     : <Badge tone="warn">{t('已暂停', 'Paused')}</Badge>
   return <div className="stack">
     <section className="card project-panel">
       <div className="project-primary">
         <div className="row grow">
-          <div className="project-shield"><ShieldCheck size={24} /></div>
+          {stale ? <Info size={24} /> : <div className="project-shield"><ShieldCheck size={24} /></div>}
           <div className="grow">
             <div className="row">
               <h2 title={project.name} className="clip">{project.name}</h2>
@@ -96,7 +99,8 @@ export function Overview({ initialRun }: { initialRun?: string }) {
           </div>
         </div>
         <div className="actions">
-          <button className="button compact" onClick={toggle} disabled={op.busy} data-testid="protection-toggle">
+          <button className="button compact" onClick={toggle} disabled={op.busy} data-testid="protection-toggle"
+            aria-describedby={project.active ? 'pause-note' : undefined}>
             {project.active ? <Pause size={14} /> : <Play size={14} />}
             {project.active ? t('暂停保护', 'Pause') : t('继续保护', 'Resume protection')}
           </button>
@@ -107,15 +111,27 @@ export function Overview({ initialRun }: { initialRun?: string }) {
       </div>
       {op.error && <Alert tone="bad">{op.error}</Alert>}
       {project.error && <Alert tone="bad">{project.error}</Alert>}
+      {(project.session_error || project.session_partial) && <Alert>
+        <span data-testid="session-warning">{project.session_error
+          ? t('会话记录未更新。', 'Session history is out of date. ') + project.session_error
+          : t('会话仅部分收录，可能缺少一些记录。', 'Only part of the session was recorded. Some events may be missing.')}</span>{' '}
+        <button className="inline-link" data-testid="check-session" onClick={() => go({page:'recovery', mode:'recover'})}>
+          {t('检查会话', 'Check session')}
+        </button>
+      </Alert>}
       {empty && <Alert><span data-testid="empty-coverage">{project.latest?.skipped
         ? t('最新版本没有可恢复的文件。媒体、大文件或被排除的文件请另外备份。',
           'The latest version has no recoverable files. Back up media, large files and excluded items separately.')
         : t('最新版本还没有文件。请在所选文件夹中保存源代码。',
           'There are no files in the latest version. Save a source file in the chosen folder.')}</span></Alert>}
-      {!project.active && <Alert>{t('暂停期间不会自动保存。协作任务请单独暂停。', 'Automatic saves are paused. Pause collaboration runs separately.')}</Alert>}
+      {project.active ? <p id="pause-note" className="hint">
+        {t('暂停只保留到上次成功保存。重要改动请先点“保存版本”。',
+          'Pausing keeps only the last saved state. For important changes, choose Save version first.')}
+      </p> : <Alert>{t('暂停期间不会自动保存。记录只保留到上次成功保存。协作任务请单独暂停。',
+        'Automatic saves are paused. History ends at the last successful save. Pause team runs separately.')}</Alert>}
       <div className="project-detail">
         <div className="project-fact">
-          <span>{t('常用代理', 'Preferred agent')}</span>
+          <span>{localOnly ? t(`记录来源 · ${profileName(profile)}`, `Source · ${profileName(profile)}`) : t('常用代理', 'Preferred agent')}</span>
           {localOnly ? <strong>{t('仅保护文件', 'Files only')}</strong> : <div className="row"><AgentMark id={profile.id} small />
             <strong className="clip" title={profileName(profile)}>{profileName(profile)}</strong>
           </div>}

@@ -27,6 +27,7 @@ function NewProject({ path, onPath, onClose, onProtected }: {
   const { t } = useLanguage()
   const op = useOperation()
   const [agentKey, setAgentKey] = useState('')
+  const [showSources, setShowSources] = useState(false)
   const [saving, setSaving] = useState(false)
   const valid = (p: Profile) => Boolean(p.profile)
     || !state.agents.some(a => a.id === p.id && a.default_profile_valid === false)
@@ -34,7 +35,8 @@ function NewProject({ path, onPath, onClose, onProtected }: {
   const recommended = defaults.find(p => agentAvailable(state, p.id)) ?? defaults[0]
   // Never reinterpret a deliberate selection as permission to use another account.
   const chosen = agentKey ? state.profiles.find(p => profileKey(p) === agentKey && valid(p)) : recommended
-  const found = state.agents.some(a => a.available) || state.profiles.some(p => p.profile) || !!agentKey
+  const detected = state.agents.some(a => a.available)
+  const showPicker = detected || state.profiles.some(p => p.profile) || showSources || !!agentKey || !chosen
   const start = () => op.run(async () => {
     if (!path || !chosen) return
     setSaving(true)
@@ -79,7 +81,15 @@ function NewProject({ path, onPath, onClose, onProtected }: {
       <p><Check size={16} />{t('自动跳过常见凭据、依赖目录和超出限制的文件。', 'Skip common credentials, dependency folders and oversized files.')}</p>
       <p><Check size={16} />{t('会话记录由你单独选择。此操作不会启动代理。', 'Session logs are opt-in. No agent starts at this step.')}</p>
     </div>
-    {found ? <label className="field">
+    {!detected && chosen && <Alert tone="plain">
+      <span data-testid="file-only-source">{t(
+        `本机暂未检测到编程代理，仍可保护文件。记录来源为 ${profileName(chosen)}，不会启动它。以后可用“添加工程”重选同一文件夹和其他代理，记录分开保存。`,
+        `No coding agents detected. Files can still be protected. Records are grouped under ${profileName(chosen)} without launching it. Later, use Add project with this folder and a different agent for a separate history.`
+      )}</span>{' '}
+      {!showPicker && <button type="button" className="inline-link" disabled={op.busy} onClick={() => setShowSources(true)}
+        data-testid="choose-source">{t('更换来源', 'Change source')}</button>}
+    </Alert>}
+    {showPicker && <label className="field">
       {t('常用编程代理', 'Preferred coding agent')}
       <Select value={chosen ? profileKey(chosen) : ''} label={t('常用编程代理', 'Preferred coding agent')} disabled={op.busy}
         onChange={setAgentKey}>
@@ -92,24 +102,26 @@ function NewProject({ path, onPath, onClose, onProtected }: {
         ? t('反重力命令行工具 Antigravity CLI（agy）支持协作与摘要交接，暂不读取或恢复原会话。它与桌面编辑器、Gemini CLI 分开安装。',
           'Antigravity CLI (agy) supports team runs and summary handoffs. It is separate from the desktop editor and Gemini CLI. Blackbox cannot read or resume its past sessions.')
         : t('独立账号可先在设置中添加，再选择对应环境。', 'For a separate account, add its environment in Settings first.')}</span>
-    </label> : chosen && <Alert tone="plain">
-      {t('本机暂未检测到编程代理，文件保护仍可正常使用。', 'No coding agents were detected. File protection is still available.')}
-    </Alert>}
+    </label>}
     {!chosen && <Alert tone="bad">{t('原环境不可用。请选择其他可用环境，或在设置里添加本机账号目录。', 'The original environment is unavailable. Select another one or add a local account folder in Settings.')}</Alert>}
     {op.error && <Alert tone="bad">{op.error}</Alert>}
   </Modal>
 }
 
-function Sidebar({ page }: { page: Page }) {
+function Sidebar({ page, stale, missing }: { page: Page; stale: boolean; missing: boolean }) {
   const { state, project, go, selectProject, addProject } = useApp()
   const { t } = useLanguage()
   const projects = state.projects.filter(p => !p.archived)
-  const active = projects.filter(p => p.active && !p.error && p.latest?.files !== 0).length
-  const needsCheck = (p: typeof projects[number]) => !!p.error || (p.active && p.latest?.files === 0)
+  const active = projects.filter(p => p.active && p.last_saved && !p.error && p.latest?.files !== 0).length
+  const starting = projects.some(p => p.active && !p.last_saved && !p.error)
+  const needsCheck = (p: typeof projects[number]) => !!p.error || !!p.session_error || p.session_partial || (p.active && p.latest?.files === 0)
   const issues = projects.filter(needsCheck).length
+  const attention = stale || missing || issues > 0
+  const sessionOnly = issues === 1 && project && (project.session_error || project.session_partial) && !project.error && project.active
+    && project.last_saved && project.latest?.files !== 0
   const localOnly = !state.agents.some(agent => agent.available)
   const labelFor = (p: typeof projects[number]) => localOnly && !p.profile && !p.session_linked
-    ? t('仅保护文件', 'Files only') : profileName(projectProfile(p))
+    ? t('仅保护文件 · ', 'Files only · ') + profileName(projectProfile(p)) : profileName(projectProfile(p))
   const links = [
     { page: 'overview', icon: LayoutGrid, label: t('工程总览', 'Overview') },
     { page: 'timeline', icon: Clock3, label: t('时间线', 'Timeline') },
@@ -118,19 +130,22 @@ function Sidebar({ page }: { page: Page }) {
   ] as const
   return <aside className="sidebar" aria-label={t('工程和导航', 'Projects and navigation')}>
     <Brand />
-    {project && <div className="project-switcher">
+    {(project || missing) && <div className="project-switcher">
       <div className="switch-field">
         <FolderOpen size={17} />
         <div className="clip">
-          <strong className="clip">{project.name}</strong>
-          <span className="clip">{labelFor(project)}</span>
+          <strong className="clip">{project?.name ?? t('工程待确认', 'Project unconfirmed')}</strong>
+          <span className="clip">{project ? labelFor(project) : t('切换工程', 'Switch project')}</span>
         </div>
         <ChevronDown size={15} />
-        <select aria-label={t('切换工程', 'Switch project')} aria-describedby={issues ? 'project-status' : undefined}
-          value={project.id} onChange={e => selectProject(e.target.value)}
-          title={project.root}>
+        <select aria-label={t('切换工程', 'Switch project')} aria-describedby={attention ? 'project-status' : undefined}
+          value={project?.id ?? ''} onChange={e => selectProject(e.target.value)} disabled={!projects.length}
+          title={project?.root}>
+          {!project && <option disabled value="">{t('工程待确认', 'Project unconfirmed')}</option>}
           {projects.map(p => <option key={p.id} value={p.id}>
-            {needsCheck(p) && t('需检查 · ', 'Needs attention · ')}{p.name} · {labelFor(p)} · {p.root}
+            {p.session_error ? t('会话需检查 · ', 'Check session · ')
+              : p.session_partial ? t('部分会话 · ', 'Partial session · ')
+              : needsCheck(p) && t('需检查 · ', 'Needs attention · ')}{p.name} · {labelFor(p)} · {p.root}
           </option>)}
         </select>
       </div>
@@ -145,12 +160,16 @@ function Sidebar({ page }: { page: Page }) {
         <Icon size={18} strokeWidth={1.85} />{label}
       </button>)}
     </nav>
-    <div className={'rail-status' + (issues ? ' has-issues' : '')}>
-      <span className={'rail-status-mark ' + (issues ? 'attention' : active ? 'running' : '')}>
-        {issues ? <Info /> : active ? <ShieldCheck /> : <CirclePause />}
+    <div className={'rail-status' + (attention ? ' has-issues' : '')}>
+      <span className={'rail-status-mark ' + (attention ? 'attention' : active ? 'running' : '')}>
+        {attention ? <Info /> : active ? <ShieldCheck /> : <CirclePause />}
       </span>
       <div className="grow">
-        <strong id="project-status" role="status">{issues ? t(`${issues} 个工程需检查`, issues === 1 ? '1 needs attention' : `${issues} need attention`)
+        <strong id="project-status" role="status">{stale || missing ? t('保护状态待确认', 'Protection unconfirmed')
+          : sessionOnly && !project?.session_error ? t('文件保护中 · 会话仅部分收录', 'Files protected · Partial session')
+          : sessionOnly ? t('文件保护中 · 会话需检查', 'Files protected · Check session')
+          : issues ? t(`${issues} 个工程需检查`, issues === 1 ? '1 needs attention' : `${issues} need attention`)
+          : starting ? t('正在首次保存', 'Saving first version')
           : active ? t(`正在保护 ${active} 个工程`, `${active} protected`)
             : projects.length ? t('保护已暂停', 'Protection paused') : t('等待添加工程', 'No projects yet')}</strong>
         <span>{t('数据保存在本机', 'Stored on this device')}</span>
@@ -159,7 +178,7 @@ function Sidebar({ page }: { page: Page }) {
   </aside>
 }
 
-function CurrentPage({ location }: { location: Location }) {
+function CurrentPage({ location, stale }: { location: Location; stale: boolean }) {
   const { project, addProject, state } = useApp()
   const { t } = useLanguage()
   if (location.page === 'settings') return <Settings />
@@ -179,7 +198,7 @@ function CurrentPage({ location }: { location: Location }) {
   switch (location.page) {
     case 'timeline': return <Timeline initialSnapshot={location.snapshot} />
     case 'recovery': return <Recovery initialMode={location.mode ?? 'recover'} />
-    case 'overview': return <Overview initialRun={location.run} />
+    case 'overview': return <Overview initialRun={location.run} stale={stale} />
   }
 }
 
@@ -189,14 +208,24 @@ type Notice = { owner: string | typeof settingsOwner | undefined; message: strin
 
 function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?: boolean) => Promise<void>, fault: string }) {
   const { t, language } = useLanguage()
-  const [selectedId, setSelectedId] = useState('')
+  const [selection, setSelection] = useState({ id: '', opened: false })
   const [location, setLocation] = useState<Location>({ page: 'overview' })
   const [toast, setToast] = useState<Notice>()
   // null closes the dialog. An empty selection keeps the other choices intact.
   const [folder, setFolder] = useState<string | null>(null)
   const op = useOperation()
   const projects = state.projects.filter(p => !p.archived)
-  const project = projects.find(p => p.id === selectedId) ?? projects[0]
+  const stale = !!fault
+  // Pin even the first project by ID. Only an explicit archive of a previously
+  // open project allows a fallback. A delayed or incomplete list never does.
+  const archived = selection.opened && state.projects.some(p => p.id === selection.id && p.archived)
+  const project = selection.id && !archived ? projects.find(p => p.id === selection.id) : projects[0]
+  const missing = !!selection.id && !archived && !project
+  useLayoutEffect(() => {
+    if (!stale && !missing && (archived || (project && !selection.opened))) {
+      setSelection({ id: project?.id ?? '', opened: !!project })
+    }
+  }, [stale, missing, archived, project?.id, selection.opened])
   // Unsubmitted text and account selections belong to one project. Keep them
   // in this window only, never in localStorage, the project or the IPC history.
   const [drafts, setDrafts] = useState(() => new Map<string, TeamDraft>())
@@ -214,10 +243,11 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
     })
   }
   useEffect(() => {
-    const open = new Set(state.projects.filter(item => !item.archived).map(item => item.id))
+    const closed = new Set(state.projects.filter(item => item.archived).map(item => item.id))
+    if (!closed.size) return
     setDrafts(previous => {
-      if (Array.from(previous.keys()).every(id => open.has(id))) return previous
-      return new Map(Array.from(previous).filter(([id]) => open.has(id)))
+      if (!Array.from(previous.keys()).some(id => closed.has(id))) return previous
+      return new Map(Array.from(previous).filter(([id]) => !closed.has(id)))
     })
   }, [state.projects])
   const main = useRef<HTMLElement>(null)
@@ -231,13 +261,13 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
   const currentVisit = useRef(visit)
   useLayoutEffect(() => {
     currentVisit.current = visit
-    setToast(previous => previous?.owner === visit.owner ? previous : undefined)
-  }, [visit])
+    if (toast && (stale || missing || toast.owner !== visit.owner)) setToast(undefined)
+  }, [visit, stale, missing, toast])
   const notify = useCallback((message: string) => {
     if (currentVisit.current === visit) setToast({ owner: visit.owner, message })
   }, [visit])
   const selectProject = useCallback((id: string) => {
-    setSelectedId(id)
+    setSelection({ id, opened: false })
     setLocation({ page: 'overview' })
   }, [])
   const addProject = () => op.run(async () => {
@@ -275,7 +305,7 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
   return <AppContext.Provider value={{ state, project, go: setLocation, refresh, notify, addProject, selectProject,
     focus: location.focus, teamDraft, saveTeamDraft }}>
     <div className="shell">
-      <Sidebar page={location.page} />
+      <Sidebar page={location.page} stale={stale} missing={missing} />
       <main className="page-scroll" ref={main}>
         <div className="page">
           <header className="page-head">
@@ -285,15 +315,24 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
               <Languages size={16} />{t('English', '中文')}
             </button>
           </header>
-          {(fault || op.error) && <Alert tone="bad">{fault || op.error}</Alert>}
+          {(stale || missing) && <Alert tone="bad">
+            <span data-testid="state-unconfirmed">{missing
+              ? t('暂时无法核对所选工程。请重试刷新，无需重复添加。', 'The selected project could not be verified. Retry the refresh without adding it again.')
+              : t('保护状态待确认。这里显示的是上次的信息。', 'Protection is unconfirmed. You’re seeing the last known information.')}</span>
+            {fault && <p>{fault}</p>}
+            <button className="inline-link" data-testid="retry-state" disabled={op.busy}
+              onClick={() => op.run(() => refresh())}><RefreshCw size={13} /> {t('重试刷新', 'Retry refresh')}</button>
+          </Alert>}
+          {op.error && <Alert tone="bad">{op.error}</Alert>}
           {state.interrupted && <div className="interrupted">
             <Alert>{t('上次未正常退出。已读取保存的记录，请检查中断的协作任务。', 'The last session ended unexpectedly. Saved records are available. Check any interrupted runs.')}</Alert>
             <button className="text-button" onClick={acknowledge} disabled={op.busy}>{t('知道了', 'Dismiss')}</button>
           </div>}
-          <CurrentPage location={location} key={[project?.id, location.page, location.mode, location.run, location.snapshot].join(':')} />
+          {(!missing || location.page === 'settings') && <CurrentPage location={location} stale={stale}
+            key={[project?.id, location.page, location.mode, location.run, location.snapshot].join(':')} />}
         </div>
       </main>
-      {toast && toast.owner === owner && <div className="toast" role="status">
+      {!stale && !missing && toast && toast.owner === owner && <div className="toast" role="status">
         <CircleCheck size={18} /><span>{toast.message}</span>
         <button aria-label={t('关闭提示', 'Dismiss message')} onClick={() => setToast(undefined)}><X size={16} /></button>
       </div>}

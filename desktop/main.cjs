@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 const { pathToFileURL, fileURLToPath } = require('node:url')
 const { ServiceBridge, serviceEnvironment, instanceGuard, quitGuard } = require('./bridge.cjs')
-const { windowLayout, followDisplays, trayProjectLabels, loginStatus, incompletePortable } = require('./display.cjs')
+const { windowLayout, followDisplays, trayProjectLabels, trayIndicator, loginStatus, incompletePortable } = require('./display.cjs')
 
 const root = app.getAppPath()
 const uiDir = path.join(root, 'out', 'ui')
@@ -31,7 +31,7 @@ const operations = new Set([
   'run_history_review', 'run_history_approve',
   'proposals', 'proposal_preview', 'integrate', 'remove_profile', 'acknowledge'
 ])
-let bridge, main, tray
+let bridge, main, tray, indicator
 let language = 'zh'
 let trayEnabled = true
 let quitting = false
@@ -94,6 +94,7 @@ function safeMessage(err) {
 }
 
 function serviceStopped() {
+  indicator?.fail()
   if (quitting || exitCheck.pending || restarting) return
   if (Date.now() - lastFailure < 60000) {
     main?.show()
@@ -111,7 +112,7 @@ function launchService() {
   bridge = new ServiceBridge({
     root, data, packaged: app.isPackaged, resources: process.resourcesPath, onStopped: serviceStopped
   })
-  bridge.request('state').then(handleState).catch(() => {})
+  bridge.request('state').then(handleState).catch(() => indicator?.fail())
 }
 
 function showWindow() {
@@ -155,6 +156,7 @@ const exitCheck = quitGuard({
 function finishQuit() {
   if (readyToQuit) return
   readyToQuit = true
+  indicator = null
   tray?.destroy()
   app.quit()
 }
@@ -172,6 +174,7 @@ async function trayOperation(project) {
     await bridge.request(project.active ? 'pause' : 'resume', { project: project.id })
     handleState(await bridge.request('state'))
   } catch (err) {
+    indicator?.fail()
     showWindow()
     await dialog.showMessageBox(main, { type: 'warning', message: safeMessage(err) })
   }
@@ -187,14 +190,17 @@ function handleState(value) {
     value.blocked_agents = value.agents.map(agent => agent.id)
     for (const project of value.projects) project.session_native = false
   }
+  if (quitting || readyToQuit) return value
   language = value.language
   trayEnabled = value.tray
   const projects = value.projects.filter(p => !p.archived)
   const signature = JSON.stringify([language, trayEnabled, projects.map(p =>
-    [p.id, p.active, p.error, p.name, p.root, p.agent, !!p.profile, p.profile_label, p.latest?.files === 0])])
-  if (menuSignature === signature) return value
+    [p.id, p.active, p.name, p.root, p.agent, !!p.profile, p.profile_label])])
+  const changed = menuSignature !== signature
   menuSignature = signature
   if (!trayEnabled) {
+    if (!changed) return value
+    indicator = null
     tray?.destroy()
     tray = null
     if (!main?.isVisible()) showWindow()
@@ -203,15 +209,21 @@ function handleState(value) {
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 20, height: 20 }))
     tray.on('click', showWindow)
+    indicator = trayIndicator(text => {
+      if (quitting || readyToQuit) return
+      // A disappearing native tray must not interrupt service/exit handling.
+      try { tray?.setToolTip(text) } catch { /* the window remains available */ }
+    })
   }
-  const active = projects.filter(p => p.active && !p.error && p.latest?.files !== 0).length
+  // The menu can stay unchanged while a linked session or a file save fails.
+  indicator.update(value, main && !main.isDestroyed() && main.isVisible() && !main.isMinimized())
+  if (!changed) return value
   const labels = trayProjectLabels(projects)
-  tray.setToolTip('Agent Blackbox · ' + translate('保护中的工程 ', 'Projects protected ') + active)
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: translate('打开 Agent Blackbox', 'Open Agent Blackbox'), click: showWindow },
     { type: 'separator' },
     ...projects.map((p, index) => ({
-      label: (p.active ? translate('暂停保护', 'Pause') : translate('继续保护', 'Resume')) +
+      label: (p.active ? translate('暂停记录', 'Pause recording') : translate('继续记录', 'Resume recording')) +
         '  ' + labels[index],
       click: () => trayOperation(p)
     })),
@@ -385,6 +397,12 @@ function initialize() {
     }
   })
   followDisplays(main, screen)
+  // Hide and minimize can suspend renderer polling. Do not query the service
+  // or replay a cached count on show. The next state reply updates the tip.
+  main.on('hide', () => indicator?.hide())
+  main.on('minimize', () => indicator?.hide())
+  main.on('unresponsive', () => indicator?.fail())
+  main.webContents.on('render-process-gone', () => indicator?.fail())
   main.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   // Native browser menu is hidden. Keep familiar zoom shortcuts available
   // without exposing reload or navigation to a different page.
@@ -413,7 +431,10 @@ function initialize() {
     if (!main || event.sender !== main.webContents || event.senderFrame !== main.webContents.mainFrame ||
         event.senderFrame.url !== entry) return { ok: false, message: 'Unavailable' }
     try { return { ok: true, result: await dispatch(method, params) } }
-    catch (error) { return { ok: false, message: safeMessage(error) } }
+    catch (error) {
+      if (method === 'state' || method === 'settings') indicator?.fail()
+      return { ok: false, message: safeMessage(error) }
+    }
   })
   launchService()
   main.loadFile(path.join(uiDir, 'index.html'))

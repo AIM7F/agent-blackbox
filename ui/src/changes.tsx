@@ -2,14 +2,29 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, FileMinus2, FilePenLine, FilePlus2, RefreshCw, Search, ShieldCheck } from 'lucide-react'
 import { api } from './api'
 import type { Change, Preview } from './api'
-import { readableError, useApp, useOperation, useProject } from './app-context'
+import { profileName, projectProfile, readableError, useApp, useOperation, useProject } from './app-context'
 import { diffLines } from './diff'
 import { useLanguage } from './locale'
 import { Alert, Empty, Modal, Spinner } from './shared'
 
 export type Comparison =
-  | { type: 'snapshot'; id: string; at: string }
+  | { type: 'snapshot'; id: string; at: string; label: string }
   | { type: 'proposal'; id: string; at: string; blocked: boolean }
+
+// Keep the local source identity visible when multiple profiles protect one checkout.
+export function VersionSource({ source, inPlace = false }: {
+  source: Extract<Comparison, { type: 'snapshot' }>; inPlace?: boolean
+}) {
+  const project = useProject()
+  const { t, time } = useLanguage()
+  return <div className="break" data-testid="version-source">
+    <p>{inPlace ? t('以下操作将修改工程', 'These changes will update') : t('来源工程', 'Source project')}
+      {' · '}<strong><bdi>{project.name}</bdi></strong> · <bdi>{profileName(projectProfile(project))}</bdi>
+      {!project.profile && t(' · 默认环境', ' · Default environment')}</p>
+    <div dir="ltr" className="hint" data-testid="version-source-path">{project.root}</div>
+    <p>{t('来源版本', 'Source version')} · {source.label} · <time dateTime={source.at}>{time(source.at)}</time></p>
+  </div>
+}
 
 export const filesPerPage = 80
 
@@ -264,8 +279,10 @@ export function Changes({ source, onClose, onApplied }: {
     </>}
   </>}>
     {confirm ? <>
-      <p>{t('以下操作将修改工程', 'These changes will update')} <strong>{project.name}</strong></p>
-      <div className="hint break">{project.root}</div>
+      {source.type === 'snapshot' ? <VersionSource source={source} inPlace /> : <>
+        <p>{t('以下操作将修改工程', 'These changes will update')} <strong>{project.name}</strong></p>
+        <div className="hint break">{project.root}</div>
+      </>}
       <Alert>{t(`新建 ${chosen.length - removed - replaced} 项，替换 ${replaced} 项，删除 ${removed} 项。操作前先保存安全备份。`,
         `Add ${chosen.length - removed - replaced}, replace ${replaced}, delete ${removed}. A safety backup will be made first.`)}</Alert>
       <div className="confirm-files" key={confirmOffset} tabIndex={0}>{chosen.slice(confirmOffset, confirmOffset + filesPerPage).map(c =>

@@ -98,6 +98,51 @@ function trayProjectLabels(projects) {
   })
 }
 
+// A tray icon can outlive renderer polling. Retain no counts to replay on
+// restore. Only an existing, successful foreground state response supplies them.
+function trayIndicator(write) {
+  let language = 'zh', needsCheck = false, previous = ''
+  const t = (zh, en) => language === 'zh' ? zh : en
+  function render(message) {
+    const text = 'Agent Blackbox · ' + message
+    if (text !== previous) {
+      write(text)
+      previous = text
+    }
+  }
+  function hide() {
+    render(needsCheck
+      ? t('保护状态待确认，请打开核对', 'Protection status unconfirmed. Open to check.')
+      : t('打开查看最新保护状态', 'Open to check protection status'))
+  }
+  function fail() {
+    needsCheck = true
+    hide()
+  }
+  return {
+    update(state, visible) {
+      language = state.language
+      if (state.interrupted || state.storage_warning) return fail()
+      const current = state.projects.filter(p => !p.archived)
+      const active = current.filter(p => p.active)
+      const recorded = active.filter(p => !p.error && !p.session_error && !p.session_partial &&
+        p.last_saved && Number.isSafeInteger(p.latest?.files) && p.latest.files > 0).length
+      const pending = active.length - recorded
+      needsCheck = pending > 0
+      if (!visible) return hide()
+      const parts = [t('上次检查', 'Last check')]
+      if (recorded) parts.push(t(recorded + ' 项记录中', recorded + ' recording'))
+      if (pending) parts.push(t(pending + ' 项待核对', pending + (pending === 1 ? ' needs review' : ' need review')))
+      if (current.length > active.length) {
+        parts.push(t('暂停的工程记录至上次保存', 'Paused projects are covered through the last save'))
+      }
+      if (!current.length) parts.push(t('没有正在记录的工程', 'No active projects'))
+      render(parts.join(' · '))
+    },
+    hide, fail
+  }
+}
+
 function loginStatus(app, platform, portable, options) {
   const unsupported = { autostart_supported: false, autostart: false }
   if (platform !== 'win32' || portable || !app.isPackaged) return unsupported
@@ -132,4 +177,4 @@ function incompletePortable(resources, fs) {
   } finally { fs.closeSync(fd) }
 }
 
-module.exports = { windowLayout, followDisplays, trayProjectLabels, loginStatus, incompletePortable }
+module.exports = { windowLayout, followDisplays, trayProjectLabels, trayIndicator, loginStatus, incompletePortable }

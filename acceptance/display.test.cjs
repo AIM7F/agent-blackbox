@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
 const { test } = require('node:test')
-const { windowLayout, followDisplays, trayProjectLabels, loginStatus, incompletePortable } = require('../desktop/display.cjs')
+const { windowLayout, followDisplays, trayProjectLabels, trayIndicator, loginStatus, incompletePortable } = require('../desktop/display.cjs')
 
 const large = { id: 1, scaleFactor: 1, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }
 const small = { id: 2, scaleFactor: 1.5, workArea: { x: -911, y: 40, width: 911, height: 472 } }
@@ -111,6 +111,71 @@ test('tray disambiguates repeated names across drives and folders while keeping 
   assert(labels[2].includes('秋季') && labels[3].includes('one') && labels[4].includes('two'))
   assert(labels.every(value => !value.includes('User A')))
   assert.equal(labels.at(-1), 'Unique · codex · R&&D Lab')
+})
+
+test('tray drops the count on hide or minimize and ignores late background counts', () => {
+  const tips = []
+  const tray = trayIndicator(text => tips.push(text))
+  const saved = { active: true, last_saved: 'saved', latest: { files: 2 } }
+  const state = { language: 'en', projects: [saved] }
+  tray.update(state, false) // background startup
+  const neutral = 'Agent Blackbox · Open to check protection status'
+  assert.deepEqual(tips, [neutral])
+  tray.update(state, true)
+  assert.equal(tips.at(-1), 'Agent Blackbox · Last check · 1 recording')
+  tray.hide()
+  tray.hide() // redundant native event
+  tray.update({ ...state, projects: [saved, saved] }, false)
+  assert.equal(tips.at(-1), neutral)
+  assert.equal(tips.length, 3)
+  // Restoring a window has no cached count. The next foreground reply
+  // must be able to refresh the tooltip even with the same menu labels.
+  tray.update(state, true)
+  assert.equal(tips.at(-1), 'Agent Blackbox · Last check · 1 recording')
+  assert.equal(tips.length, 4)
+})
+
+test('tray excludes paused, archived, unverified and interrupted projects from the recording tally', () => {
+  let tip
+  const tray = trayIndicator(text => { tip = text })
+  const saved = { active: true, last_saved: 'saved', latest: { files: 2 }, name: 'private-name' }
+  const paused = { ...saved, active: false }
+  const state = { language: 'zh', projects: [
+    saved, paused, { ...saved, archived: true },
+    { ...saved, latest: null }, { ...saved, last_saved: null }, { ...saved, latest: { files: 0 } },
+    { ...saved, error: 'private diagnostic' }, { ...saved, session_error: 'disconnected' },
+    { ...saved, session_partial: true },
+  ] }
+  tray.update(state, true)
+  assert.equal(tip, 'Agent Blackbox · 上次检查 · 1 项记录中 · 6 项待核对 · 暂停的工程记录至上次保存')
+  tray.hide()
+  assert.equal(tip, 'Agent Blackbox · 保护状态待确认，请打开核对')
+  tray.update({ ...state, projects: [paused] }, true)
+  assert.equal(tip, 'Agent Blackbox · 上次检查 · 暂停的工程记录至上次保存')
+  tray.update({ ...state, projects: [{ ...saved, archived: true }] }, true)
+  assert.equal(tip, 'Agent Blackbox · 上次检查 · 没有正在记录的工程')
+})
+
+test('failed state, storage warning or unclean exit clears success until a new usable state', () => {
+  let tip
+  const tray = trayIndicator(text => { tip = text })
+  const state = { language: 'en', projects: [{ active: true, last_saved: 'saved', latest: { files: 1 } }] }
+  const unknown = 'Agent Blackbox · Protection status unconfirmed. Open to check.'
+  tray.update(state, true)
+  tray.fail()
+  assert.equal(tip, unknown)
+  tray.hide()
+  assert.equal(tip, unknown)
+  for (const warning of [{ interrupted: true }, { storage_warning: 'private details' }]) {
+    tray.update(state, true)
+    assert.match(tip, /1 recording$/)
+    tray.update({ ...state, ...warning }, true)
+    assert.equal(tip, unknown)
+  }
+  tray.update(state, false)
+  assert.equal(tip, 'Agent Blackbox · Open to check protection status')
+  tray.update({ ...state, projects: [{ ...state.projects[0], session_error: 'stopped' }] }, true)
+  assert.equal(tip, 'Agent Blackbox · Last check · 1 needs review')
 })
 
 test('launch at sign-in reports the operating system setting, never queries unsupported platforms', () => {

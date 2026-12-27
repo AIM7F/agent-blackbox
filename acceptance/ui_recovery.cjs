@@ -65,6 +65,16 @@ const sent = op => calls.filter(call => call.op === op)
 let stale = false, problems = 0, stage = 'local renderer files'
 let serviceDown = false, rescans = 0
 const versions = [snapshot], events = []
+const workProjectId = 'sample-work'
+const workSnapshot = {
+  id: 'work-backup', at: '2026-01-02T11:30:00Z', reason: 'before-restore',
+  files: 1, changes: 1, paths: ['work-only.md'], git: {}, skipped: 0,
+}
+const histories = new Map([
+  [project.id, { versions, events }],
+  [workProjectId, { versions: [workSnapshot], events: [] }],
+])
+const historyCalls = []
 
 function synthetic(op, params) {
   if (op === 'state') {
@@ -74,7 +84,10 @@ function synthetic(op, params) {
   }
   if (op === 'runs') return { items: [], total: 0, busy_id: null, busy_offset: null }
   if (op === 'history' || op === 'events') {
-    const items = op === 'history' ? versions : events
+    const scope = histories.get(params.project)
+    assert(scope, 'An unexpected project requested history')
+    if (op === 'history') historyCalls.push(params)
+    const items = op === 'history' ? scope.versions : scope.events
     return items.slice(params.offset, params.offset + params.limit)
   }
   if (op === 'files') return changes.map(item => item.path)
@@ -147,6 +160,14 @@ function synthetic(op, params) {
     case 'copy': return null // Synthetic IPC only. Do not touch the system clipboard.
     case 'choose_packet':
       return { markdown: '# Incoming\n\n<strong>Example</strong>', json: '{}', packet: {} }
+    case 'rescue_preview': {
+      const source = histories.get(params.project)?.versions.find(row => row.id === params.snapshot)
+      assert(source, 'A different project owns this version')
+      const paths = source === workSnapshot ? source.paths : changes.slice(0, 40).map(c => c.path)
+      return { snapshot: source.id, files: source.files, directories: 0, bytes: 831, skipped: 0,
+        paths, paths_omitted: source.files - paths.length,
+        destination: 'X:\\Recovered\\Sample', proof: 'synthetic-preview-only' }
+    }
     case 'save_packet':
       if (saveResult === 'denied') throw new Error('The synthetic location refused this file.')
       return saveResult !== 'cancelled'
@@ -206,6 +227,13 @@ async function run() {
     const click = name => id(name).click()
     const button = name => page.getByRole('button', { name, exact: true })
     const modal = page.locator('dialog[open]')
+    const checkVersionSource = async (owner, version = snapshot, label = 'Initial save') => {
+      await expect(id('version-source-path')).toHaveText(owner.root)
+      await expect(id('version-source')).toContainText('Codex CLI')
+      await expect(id('version-source')).toContainText(owner.profile ? owner.profile_label : 'Default environment')
+      await expect(id('version-source')).toContainText(label)
+      await expect(id('version-source').locator('time')).toHaveAttribute('datetime', version.at)
+    }
     const esc = async () => { await page.keyboard.press('Escape'); await expect(modal).toHaveCount(0) }
     const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     const checkSummary = async expected => {
@@ -274,6 +302,17 @@ async function run() {
       await click('nav-timeline')
       await click('timeline-events')
       await expect(page.locator('.timeline')).toContainText('Some events may be missing.')
+      Object.assign(project, { session_error: 'Synthetic log unavailable.', session_native: false })
+      await refresh()
+      await click('nav-recovery')
+      await button('Hand off').click()
+      await expect(id('handoff-session-warning')).toContainText('Session recording may have stopped.')
+      await expect(id('handoff-session-warning')).toContainText('verify the current project files separately')
+      assert.equal(sent('handoff').length, 0)
+      Object.assign(project, { session_error: null, session_native: true })
+      await refresh()
+      await expect(id('handoff-session-warning')).toHaveCount(0)
+      await click('nav-timeline')
     })
     await group('native-resume-denial-and-unlink-consent', async () => {
       await click('nav-recovery')
@@ -334,6 +373,9 @@ async function run() {
       await click('packet-transfer')
       await click('packet-import')
       await expect(modal).toContainText(project.root)
+      await expect(id('packet-import-limits')).toContainText('12,000')
+      await expect(id('packet-import-limits')).toContainText('800')
+      await expect(id('packet-import-limits')).toContainText('Keep the original JSON and project files.')
       await expect(id('packet-import-preview')).toContainText('<strong>Example</strong>')
       await expect(id('packet-import-preview').locator('strong')).toHaveCount(0)
       await esc()
@@ -399,6 +441,8 @@ async function run() {
       await click('select-matches')
       await click('review-file-write')
       await expect(modal.getByRole('heading')).toBeFocused()
+      await checkVersionSource(project)
+      await expect(id('version-source')).not.toContainText('Initial save · versio')
       await expect(modal.locator('.confirm-files > div')).toHaveCount(1)
       await expect(modal.locator('.confirm-files')).toContainText('example-83.py')
       assert.equal(sent('restore').length, 0)
@@ -575,8 +619,11 @@ async function run() {
       assert.equal(sent('start').length, 0)
     })
     await group('timeline-pagination-and-no-change-capture', async () => {
+      const twins = ['d14a6bfe3278405198a7b92ef465acad', 'd14a6b1354294ed5b040230af77e8233']
       for (let n = 1; n <= 81; n++) {
-        versions.push({ ...snapshot, id: 'v' + n, changes: n })
+        versions.push({ ...snapshot, id: twins[n - 1] ?? 'v' + n, changes: n <= 2 ? 1 : n,
+          at: n === 2 ? '2026-01-01T10:00:00.410Z' : snapshot.at,
+          reason: n === 79 ? 'manual' : snapshot.reason })
         events.push({ id: 'e' + n, kind: 'note', text: 'Entry ' + n, at: snapshot.at })
       }
       project.snapshots = versions.length
@@ -584,12 +631,42 @@ async function run() {
       await refresh()
       await click('nav-timeline')
       await expect(id('snapshot')).toHaveCount(80)
+      await expect(id('snapshot').last().locator('strong')).toHaveText('Manual save')
+      const labels = []
+      for (const index of [1, 2]) {
+        const row = id('snapshot').nth(index)
+        const version = versions[index]
+        const title = await row.locator('strong').innerText()
+        const prefix = /^Initial save · ([0-9a-f]{7,12})$/.exec(title)?.[1]
+        assert(prefix && version.id.startsWith(prefix))
+        labels.push(title)
+        await row.click()
+        await expect(page.locator('.selected-save h2')).toHaveText(title)
+        await click('rescue-copy')
+        await checkVersionSource(project, version, title)
+        assert.deepEqual(sent('rescue_preview').at(-1),
+          { op: 'rescue_preview', project: project.id, snapshot: version.id })
+        await click('rescue-cancel')
+        await expect(modal).toHaveCount(0)
+        await click('compare-restore')
+        await expect(modal.locator('.line-diff')).toContainText('TARGET')
+        assert.deepEqual(previewCalls.at(-1), { project: project.id, snapshot: version.id, path: 'example-1.py' })
+        await click('review-file-write')
+        await checkVersionSource(project, version, title)
+        await esc()
+      }
+      assert.notEqual(labels[0], labels[1])
+      assert.equal(sent('restore').length, 1)
+      assert.equal(sent('rescue_save').length, 0)
       await button('Next page').click()
       await expect(id('snapshot')).toHaveCount(2)
       await expect(id('snapshot').last()).toContainText('81 changes')
       await expect(button('Next page')).toBeDisabled()
+      versions.splice(1, 2, versions[2], versions[1])
       await button('Previous page').click()
       await expect(id('snapshot')).toHaveCount(80)
+      await expect(id('snapshot').nth(1).locator('strong')).toHaveText(labels[1])
+      await expect(id('snapshot').nth(2).locator('strong')).toHaveText(labels[0])
       await button('Save version').click()
       await expect(page.locator('.toast')).toContainText('No changes since the last save.')
       assert.deepEqual(sent('capture'), [{ op: 'capture', project: project.id }])
@@ -936,6 +1013,40 @@ async function run() {
       await expect(id('packet-held')).toHaveCount(0)
       await expect(id('packet-preview')).not.toContainText('Second profile only')
       assert.deepEqual(calls.slice(before), [])
+      // Keep the same-ID draft test above. For recovery use two real registration
+      // identities protecting the same path, with independent synthetic histories.
+      const named = { ...alternate, id: workProjectId, latest: workSnapshot, snapshots: 1, events: 0,
+        last_saved: workSnapshot.at, last_checked: workSnapshot.at }
+      assert.equal(named.root, project.root)
+      assert.equal(named.name, project.name)
+      assert.notEqual(named.profile, project.profile)
+      assert.notEqual(named.id, project.id)
+      assert.notEqual(named.latest.id, snapshot.id)
+      state.projects = [project, named, sibling]
+      await refresh()
+      const historyStart = historyCalls.length
+      await selectProject(named)
+      await click('nav-timeline')
+      await expect(id('snapshot')).toHaveCount(1)
+      await expect(id('snapshot')).toContainText('Pre-restore backup')
+      const reads = historyCalls.slice(historyStart)
+      assert(reads.length > 0 && reads.every(read => read.project === named.id && read.saved === true))
+      await click('rescue-copy')
+      await checkVersionSource(named, workSnapshot, 'Pre-restore backup')
+      assert.deepEqual(sent('rescue_preview').at(-1),
+        { op: 'rescue_preview', project: named.id, snapshot: workSnapshot.id })
+      assert.deepEqual(sent('restore').map(({ project, snapshot }) => [project, snapshot]),
+        [[project.id, snapshot.id]])
+      await expect(id('rescue-paths')).toContainText('work-only.md')
+      await expect(id('rescue-paths')).not.toContainText('example-1.py')
+      await expect(id('version-source')).not.toContainText('Default environment')
+      await expect(id('rescue-destination')).toHaveValue('X:\\Recovered\\Sample')
+      await click('rescue-cancel')
+      await expect(modal).toHaveCount(0)
+      assert.equal(sent('rescue_save').length, 0)
+      await selectProject(sibling)
+      await click('quick-handoff')
+      await checkGenerated('en', sibling)
     })
     await group('keyboard-recipient-retains-focus-without-taking-it-back', async () => {
       const before = calls.length

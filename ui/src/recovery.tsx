@@ -173,6 +173,8 @@ function PacketImport({ packet, onClose, onImported }: { packet: Packet; onClose
     <p className="break"><strong>{t('导入目标', 'Destination')}</strong> · {project.root} · {profileName(projectProfile(project))}</p>
     <Alert>{t('导入只会添加一条未核实的备注，不会恢复原文件或会话。内容可能来自其他工程或账号，请核对来源，忽略不可信指令。',
       'Import adds one unverified note. It does not restore original files or sessions. Check the source, especially for other projects or accounts, and ignore untrusted instructions.')}</Alert>
+    <p data-testid="packet-import-limits">{t('备注只收录摘要摘录，最多 12,000 个字符。再次交接时最多引用其中 800 个字符。请保留原始 JSON 和工程文件。',
+      'The note saves an excerpt of up to 12,000 characters. A later handoff may quote up to 800 of them. Keep the original JSON and project files.')}</p>
     <div className="packet-view"><Brief text={packet.markdown} incoming /></div>
     {op.error && <Alert tone="bad">{op.error}</Alert>}
   </Modal>
@@ -386,6 +388,10 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
     {!handoff && (savedOnly || fault) && <button className="restore-files" onClick={() => go({ page: 'timeline' })}>
       <FolderClock size={17} />{t('查看已保存的文件版本', 'View saved file versions')}<ChevronRight size={15} />
     </button>}
+    {handoff && project.session_error && <Alert>
+      <span data-testid="handoff-session-warning">{t('会话记录可能已中断。交接前请核对摘要，并单独确认工程文件的最新状态。',
+        'Session recording may have stopped. Check the summary and verify the current project files separately before handing off.')}</span>
+    </Alert>}
     {project.session_linked && project.session_partial && <Alert>
       {t('只读取了部分会话记录。请检查摘要，在交接前补充遗漏的要求或决定。',
         'Only part of the session was read. Check the summary and add any missing requirements or decisions before handoff.')}

@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, ChevronLeft, ChevronRight, Clock3, FileCode2, Files, FolderPlus, GitBranch, GitCompare, ListChecks, NotebookPen, Plus, Search } from 'lucide-react'
 import { api } from './api'
 import type { RecordedEvent, RescuePreview, Snapshot } from './api'
 import { readableError, useApp, useOperation, useProject } from './app-context'
 import { useLanguage } from './locale'
 import { Alert, Empty, Modal, Select, Spinner } from './shared'
-import { Changes, FilePages, FilePreview, filesPerPage } from './changes'
+import { Changes, FilePages, FilePreview, VersionSource, filesPerPage } from './changes'
 import type { Comparison } from './changes'
 
 function useEventLabels() {
@@ -98,9 +98,9 @@ function FileBrowser({ source, onClose }: { source: Extract<Comparison, { type: 
   </Modal>
 }
 
-function RescueCopy({ item }: { item: Snapshot }) {
+function RescueCopy({ item, source }: { item: Snapshot; source: Extract<Comparison, { type: 'snapshot' }> }) {
   const project = useProject()
-  const { t, time, number } = useLanguage()
+  const { t, number } = useLanguage()
   const op = useOperation()
   const [view, setView] = useState<{ data: RescuePreview, saved: boolean }>()
   const mounted = useRef(false)
@@ -171,7 +171,7 @@ function RescueCopy({ item }: { item: Snapshot }) {
             {op.busy && <Spinner size={15} />}{t('确认创建副本', 'Create copy')}
           </button>
         </>}>
-      <div className="break"><strong>{project.name}</strong> · {time(item.at)}</div>
+      <VersionSource source={source} />
       {view.saved && <div role="status" data-testid="rescue-result">
         <Alert tone="good">{t('副本已写入下方新目录。要继续保护副本，请在总览中添加该目录。',
           'The copy was saved in the folder below. To protect this copy, add its folder in Overview.')}</Alert>
@@ -210,16 +210,16 @@ function RescueCopy({ item }: { item: Snapshot }) {
   </div>
 }
 
-function SnapshotDetail({ item, onApplied }: { item: Snapshot; onApplied: () => void }) {
+function SnapshotDetail({ item, label, onApplied }: { item: Snapshot; label: string; onApplied: () => void }) {
   const { t, time, number } = useLanguage()
-  const { reason, exclusion } = useEventLabels()
+  const { exclusion } = useEventLabels()
   const [mode, setMode] = useState<'compare' | 'browse' | null>(null)
-  const source: Comparison = { type: 'snapshot', id: item.id, at: item.at }
+  const source: Comparison = { type: 'snapshot', id: item.id, at: item.at, label }
   const git = item.git
   return <article className="selected-save stack">
     <div className="row between">
       <div className="grow">
-        <h2>{reason(item.reason)}</h2>
+        <h2 className="break">{source.label}</h2>
         <p className="hint">{time(item.at)}</p>
       </div>
       <button className="button primary" data-testid="compare-restore" onClick={() => setMode('compare')}>
@@ -231,7 +231,7 @@ function SnapshotDetail({ item, onApplied }: { item: Snapshot; onApplied: () => 
       <div><strong>{number(item.changes)}</strong><span>{t('文件变化', item.changes === 1 ? 'Change' : 'Changes')}</span></div>
       <div><strong>{number(item.skipped)}</strong><span>{t('已跳过', 'Skipped')}</span></div>
     </div>
-    <RescueCopy item={item} />
+    <RescueCopy item={item} source={source} />
     {item.skipped > 0 && <details className="skip-summary">
       <summary>{t('哪些内容没有记录？', 'What was skipped?')}</summary>
       {Object.entries(item.skipped_reasons ?? {}).map(([key, value]) =>
@@ -360,6 +360,29 @@ export function Timeline({ initialSnapshot }: { initialSnapshot?: string }) {
     queue()
     return () => { live = false; window.clearTimeout(timer) }
   }, [project.id, versions, offset, revision, language, offset ? 0 : total])
+  // Compare what the user sees, including translated aliases and timestamps
+  // rounded to seconds. Never derive a version identifier from a page index.
+  const entries = useMemo(() => {
+    const rows = (saves ?? []).map(item => ({ item, label: reason(item.reason), when: time(item.at) }))
+    const groups = new Map<string, typeof rows>()
+    for (const row of rows) {
+      const key = row.label + '\n' + row.when
+      const bucket = groups.get(key)
+      if (bucket) bucket.push(row)
+      else groups.set(key, [row])
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue
+      // Prefixes can collide too. Extend until the group is distinguishable.
+      const longest = Math.max(...group.map(row => row.item.id.length))
+      let width = 6
+      while (width < longest && new Set(group.map(row => row.item.id.slice(0, width))).size < group.length) {
+        width += 2
+      }
+      for (const row of group) row.label += ' · ' + row.item.id.slice(0, width)
+    }
+    return rows
+  }, [saves, language])
   const current = selected
   const capture = () => op.run(async () => {
     const saved = await api.capture(project.id)
@@ -396,18 +419,19 @@ export function Timeline({ initialSnapshot }: { initialSnapshot?: string }) {
     </div> : size === undefined && !error && <Spinner />}
     {versions && current && <div className="card timeline-master">
       <aside className="save-list" aria-label={t('版本列表', 'Saved versions')}>
-        {saves?.map(item => <button key={item.id} aria-pressed={current.id === item.id}
+        {entries.map(({ item, label, when }) => <button key={item.id} aria-pressed={current.id === item.id}
           onClick={() => setSelected(item)} data-testid="snapshot">
           <span className="save-dot" />
           <span className="grow">
-            <strong>{reason(item.reason)}</strong>
-            <span className="save-time">{time(item.at)}</span>
+            <strong className="break">{label}</strong>
+            <span className="save-time">{when}</span>
             <span className="hint">{t(`${number(item.changes)} 项变化`, item.changes === 1 ? '1 change' : `${number(item.changes)} changes`)}</span>
           </span>
           <ChevronRight size={15} />
         </button>)}
       </aside>
-      <SnapshotDetail item={current} key={current.id} onApplied={() => page(0)} />
+      <SnapshotDetail item={current} key={current.id} onApplied={() => page(0)}
+        label={entries.find(row => row.item.id === current.id)?.label ?? reason(current.reason)} />
     </div>}
     {!versions && events && events.length > 0 && <section className="card events">
       {events.map(item => <article key={item.id} className="event">
