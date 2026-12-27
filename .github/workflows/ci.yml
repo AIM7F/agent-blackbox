@@ -140,6 +140,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Chromium test runtime unavailable." }
           node acceptance/ui_states.cjs
           if ($LASTEXITCODE -ne 0) { throw "Renderer state tests failed." }
+          node acceptance/ui_notice.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Project notification scope checks failed." }
           node acceptance/ui_recovery.cjs
           if ($LASTEXITCODE -ne 0) { throw "Recipient and recovery tests failed." }
           node acceptance/ui_selection.cjs

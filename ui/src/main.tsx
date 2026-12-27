@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useRef, useState } from 'react'
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -19,10 +19,11 @@ import './base.css'
 import './layout.css'
 import './workspace.css'
 
-function NewProject({ path, onPath, onClose }: {
+function NewProject({ path, onPath, onClose, onProtected }: {
   path: string, onPath: (path: string) => void, onClose: () => void
+  onProtected: (id: string, message: string) => void
 }) {
-  const { state, selectProject, refresh, notify } = useApp()
+  const { state, refresh } = useApp()
   const { t } = useLanguage()
   const op = useOperation()
   const [agentKey, setAgentKey] = useState('')
@@ -33,9 +34,8 @@ function NewProject({ path, onPath, onClose }: {
   const start = () => op.run(async () => {
     const project = await api.protect({ root: path, agent: chosen.id, profile: chosen.profile, profile_label: chosen.label })
     await refresh()
-    selectProject(project.id)
     onClose()
-    notify(project.latest?.files === 0 ? t('已开始监控，暂时没有可恢复的文件。', 'Watching for changes. No recoverable files yet.')
+    onProtected(project.id, project.latest?.files === 0 ? t('已开始监控，暂时没有可恢复的文件。', 'Watching for changes. No recoverable files yet.')
       : t('保护已开启，正在记录工程变化。', 'Protection is on. Project changes will be recorded.'))
   })
   const changePath = () => op.run(async () => {
@@ -160,12 +160,14 @@ function CurrentPage({ location }: { location: Location }) {
 }
 
 const blankDraft: TeamDraft = { goal: '', selection: null, composing: false }
+const settingsOwner = Symbol('settings')
+type Notice = { owner: string | typeof settingsOwner | undefined; message: string }
 
 function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?: boolean) => Promise<void>, fault: string }) {
   const { t, language } = useLanguage()
   const [selectedId, setSelectedId] = useState('')
   const [location, setLocation] = useState<Location>({ page: 'overview' })
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<Notice>()
   const [folder, setFolder] = useState('')
   const op = useOperation()
   const projects = state.projects.filter(p => !p.archived)
@@ -196,7 +198,19 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
   const main = useRef<HTMLElement>(null)
   const pageHeading = useRef<HTMLHeadingElement>(null)
   const initialized = useRef(false)
-  const notify = useCallback((message: string) => setToast(message), [])
+  // Each visit owns its callbacks. A late reply from A must neither replace
+  // B's message nor reappear when the user switches back to A.
+  // Settings can manage a project other than the one in the sidebar.
+  const owner = location.page === 'settings' ? settingsOwner : project?.id
+  const visit = useMemo<Pick<Notice, 'owner'>>(() => ({ owner }), [owner])
+  const currentVisit = useRef(visit)
+  useLayoutEffect(() => {
+    currentVisit.current = visit
+    setToast(previous => previous?.owner === visit.owner ? previous : undefined)
+  }, [visit])
+  const notify = useCallback((message: string) => {
+    if (currentVisit.current === visit) setToast({ owner: visit.owner, message })
+  }, [visit])
   const selectProject = useCallback((id: string) => {
     setSelectedId(id)
     setLocation({ page: 'overview' })
@@ -212,7 +226,7 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
   })
   useEffect(() => {
     if (!toast) return
-    const timer = window.setTimeout(() => setToast(''), 5200)
+    const timer = window.setTimeout(() => setToast(current => current === toast ? undefined : current), 5200)
     return () => window.clearTimeout(timer)
   }, [toast])
   useEffect(() => {
@@ -254,11 +268,12 @@ function Workspace({ state, refresh, fault }: { state: State, refresh: (rescan?:
           <CurrentPage location={location} key={[project?.id, location.page, location.mode, location.run, location.snapshot].join(':')} />
         </div>
       </main>
-      {toast && <div className="toast" role="status">
-        <CircleCheck size={18} /><span>{toast}</span>
-        <button aria-label={t('关闭提示', 'Dismiss message')} onClick={() => setToast('')}><X size={16} /></button>
+      {toast && toast.owner === owner && <div className="toast" role="status">
+        <CircleCheck size={18} /><span>{toast.message}</span>
+        <button aria-label={t('关闭提示', 'Dismiss message')} onClick={() => setToast(undefined)}><X size={16} /></button>
       </div>}
       {folder && <NewProject path={folder} onPath={setFolder}
+        onProtected={(id, message) => { selectProject(id); setToast({ owner: id, message }) }}
         onClose={() => { void api.forgetSelection('project'); setFolder('') }} />}
     </div>
   </AppContext.Provider>
