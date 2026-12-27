@@ -4,8 +4,11 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 from typing import Iterable
 from uuid import UUID
+
+from ..vault_paths import is_link
 
 
 NAMES = {
@@ -69,6 +72,11 @@ def _locations(*, path_only: bool = False) -> Iterable[Path]:
                     yield Path(base) / suffix
     for entry in os.get_exec_path():
         yield Path(entry.strip('"'))
+    # Finder-launched apps often lack the shell's Homebrew PATH. Prefer an
+    # existing PATH installation, and retain agy's explicit PATH-only policy.
+    if not path_only and sys.platform == "darwin":
+        yield Path("/opt/homebrew/bin")
+        yield Path("/usr/local/bin")
 
 
 def _inside(path: Path, root: Path | None) -> bool:
@@ -141,31 +149,107 @@ def detect() -> list[dict]:
             argv = _resolve(agent)
         except ValueError:
             argv = []
+        # Do not probe account folders or conflate an invalid *default* with
+        # the absence of a CLI usable with a separately authorized profile.
+        try:
+            _default_path(agent)
+            valid = True
+        except ValueError:
+            valid = False
         agents.append({
             "id": agent, "name": name, "available": bool(argv),
-            "path": argv[-1] if argv else None,
+            "path": argv[-1] if argv else None, "default_profile_valid": valid,
         })
     return agents
+
+
+def _default_path(agent: str) -> Path:
+    """A selector must be absolute and local. Check syntax only, never sign-in."""
+    if agent == "antigravity":
+        path = Path.home() / ".gemini" / "antigravity-cli"
+    else:
+        custom = os.environ.get(_CONFIG[agent])
+        path = Path(custom) if custom else Path.home() / _DEFAULT_HOME[agent]
+    if not local_path(path):
+        raise ValueError("invalid_directory")
+    return path
+
+
+def invalid_profile_scopes(agent: str, folder: Path, *, project: bool = False) -> Iterable[Path]:
+    """Reserve possible private paths for a rejected selector, never use them to launch.
+
+    Only recover from a syntactically unusable override. Do not hide errors
+    resolving an otherwise valid account. Don't follow or stat UNC paths.
+    """
+    value = os.environ.get(_CONFIG[agent]) if agent in _CONFIG else None
+    if not value or local_path(Path(value)):
+        raise ValueError("invalid_directory")
+    home = Path.home()
+    if not local_path(home):
+        raise ValueError("invalid_directory")
+    yield home / _DEFAULT_HOME[agent]
+    relative = Path(value)
+    if str(relative).startswith(("\\\\", "//")):
+        # Windows verbatim local paths and POSIX double slashes can still
+        # refer to a local directory despite being refused as selectors.
+        if os.name != "nt":
+            yield Path("/" + str(relative).lstrip("/"))
+        elif str(relative).startswith(("\\\\?\\", "\\\\.\\")):
+            local = Path(str(relative)[4:])
+            if not local_path(local):
+                raise ValueError("invalid_directory")
+            yield local
+        return
+    # A malformed launcher setting can have been interpreted relative to
+    # the original working directory, user home, or selected checkout.
+    for base in (Path.cwd(), home):
+        candidate = Path(os.path.normpath(base / relative))
+        if local_path(candidate):
+            yield candidate
+    if relative.parts[:1] == ("~",):
+        yield Path(os.path.normpath(home.joinpath(*relative.parts[1:])))
+    parts = relative.parts[1:] if relative.anchor else relative.parts
+    if ".." in parts:
+        parts = parts[len(parts) - parts[::-1].index(".."):]
+    if not parts or os.name == "nt" and any(os.path.isreserved(p) for p in parts):
+        return
+    # A relative location may have been created by an external CLI in
+    # another working directory. Guard a matching suffix or a parent of it.
+    suffix = Path(*parts)
+    for parent in (folder, *folder.parents):
+        if Path(*parent.parts[-len(parts):]) == suffix:
+            yield parent
+    for n in range(1, min(len(parts), len(folder.parts) + 1)):
+        if Path(*folder.parts[-n:]) == Path(*parts[:n]):
+            yield folder.joinpath(*parts[n:])
+    # Only inspect metadata inside a verified project root. In particular
+    # never follow a pending restore destination or a renamed old checkout.
+    if not project:
+        return
+    candidate = folder
+    for part in parts:
+        candidate /= part
+        try:
+            info = candidate.lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return
+        if is_link(info):
+            # Keep the possible scope reserved, without following the link.
+            break
+    yield folder.joinpath(*parts)
 
 
 def profile_home(agent: str, profile: Path | None = None) -> Path:
     """Gemini's selector points to a home, the other selectors to config directories."""
     check_agent(agent)
-    if agent == "antigravity":
-        if profile is not None:
-            raise ValueError("invalid_profile")
-        # This is agy's settings directory. GEMINI_CLI_HOME belongs to the
-        # separate Gemini CLI and cannot be used as an Antigravity selector.
-        return (Path.home() / ".gemini" / "antigravity-cli").resolve()
     if profile is not None:
+        if agent == "antigravity":
+            raise ValueError("invalid_profile")
         return directory(profile)
-    custom = os.environ.get(_CONFIG[agent])
-    if custom:
-        path = Path(custom)
-        if not local_path(path):
-            raise ValueError("invalid_directory")
-        return path.resolve()
-    return (Path.home() / _DEFAULT_HOME[agent]).resolve()
+    resolved = _default_path(agent).resolve()
+    if not local_path(resolved):
+        raise ValueError("invalid_directory")
+    return resolved
 
 
 def session_directory(agent: str, root: Path, profile: Path | None = None) -> Path:

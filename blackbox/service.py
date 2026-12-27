@@ -11,7 +11,7 @@ import time
 from . import __version__, adapters, continuity
 from .connections import configured_fields, launch_config, requires_proxy, library_route
 from .privacy import contains_secret, is_sensitive_path
-from .projects import AGENTS, Projects, checked_text, config_directory
+from .projects import AGENTS, Projects, checked_text, confirmed_missing_checkout
 from .storage import Registry, local_folder, overlaps
 from .messages import message
 from .vault_io import directory_identity, trusted_directory, write_new_export
@@ -231,6 +231,9 @@ class Service:
 
     def _start(self, row, method, params):
         confirm(params)
+        scope = params.get("scope", "team")
+        if scope not in ("team", "implementation", "tests", "docs") or method == "handoff" and scope != "team":
+            raise ValueError("invalid_scope")
         self.projects.root(row)
         if not row["active"] or row["archived"]:
             raise ValueError("paused")
@@ -273,7 +276,8 @@ class Service:
         if method == "handoff":
             run = scheduler._new_run(goal, agents, context=context, handoff=True)
         else:
-            run = scheduler.start(goal, agents, context=context)
+            run = (scheduler.start(goal, agents, context=context) if scope == "team"
+                   else scheduler.start(goal, agents, context=context, scope=scope))
         if method == "start" and not self._public(row["id"])["goal"]:
             self.projects.set_fields(row, {"goal": goal})
         self.db.record(row["id"], "request" if method == "start" else "note", goal, source="user")
@@ -312,6 +316,15 @@ class Service:
             return self._state()
         if method == "settings":
             return self._settings(params["fields"])
+        if method == "prepare_quit":
+            # Private desktop action. Shutdown, EOF and crash cleanup never
+            # authorize additional access to project files or session logs.
+            confirm(params)
+            expires = params.get("expires")
+            if (set(params) != {"confirmed", "expires"} or type(expires) is not int
+                    or not 0 < expires < 2**53 or self._closed):
+                raise ValueError("invalid_request")
+            return self.projects.prepare_quit(expires)
         if method == "acknowledge":
             self.db.set_values(interrupted=False)
             self.db.interrupted = False
@@ -388,15 +401,10 @@ class Service:
         # ones. Never inspect a sibling checkout, log or vault to check this.
         if not row["latest"]:
             raise ValueError("rescue_unavailable")
-        peers = self.db.rows(
-            "SELECT CASE WHEN json_valid(latest) THEN json_extract(latest, '$.id') END AS checkpoint "
-            "FROM projects WHERE root_key=? AND root_device=? AND root_number=? "
-            "AND id<>? AND latest IS NOT NULL",
-            (row["root_key"], row["root_device"], row["root_number"], row["id"]),
-        )
         return RescueVault(self.projects.project_dir(row["id"]) / "history",
                            row["root_key"], row["root_device"], row["root_number"],
-                           checkpoint=row["latest"], other_ids=tuple(p["checkpoint"] for p in peers))
+                           checkpoint=row["latest"], other_ids=self.projects.peer_checkpoints(row),
+                           project_id=row["id"])
 
     def _history_source(self, row, params):
         # The desktop viewer never opens the checkout or replays its pending
@@ -434,15 +442,19 @@ class Service:
             raise ValueError("rescue_destination")
         projects = self.db.rows("SELECT root,root_device,root_number FROM projects")
         reserved = [self.data, *(Path(item["root"]) for item in projects)]
-        reserved.extend(config_directory(p["id"], p["profile"]) for p in self.projects.profiles())
+        try:
+            self.projects.check_profile_scopes(destination, destination=True)
+        except ValueError as exc:
+            raise ValueError("rescue_destination") from exc
         if any(overlaps(destination, folder) for folder in reserved):
             raise ValueError("rescue_destination")
-        # The source or a named account folder may have been renamed on the
+        # The source or a default or named account may have been renamed on the
         # same volume. Check the selected destination's ancestors against the
         # stored identities. Never look up a missing checkout to do so.
         owned = {(r["root_device"], r["root_number"]) for r in projects}
         owned.update((r["device"], r["folder_number"]) for r in self.db.rows(
-            "SELECT device,folder_number FROM profile_bindings"))
+            "SELECT device,folder_number FROM profile_bindings UNION "
+            "SELECT device,folder_number FROM project_bindings WHERE device<>''"))
         for folder in (parent, *parent.parents):
             device, number = directory_identity(folder)
             if (str(device), str(number)) in owned:
@@ -506,10 +518,13 @@ class Service:
             try:
                 busy = self._has_busy(row)
             except ValueError as exc:
-                # A historical queue may be inaccessible because its parent
-                # now overlaps another project. The library has one owner and
-                # this project is locked. Never bypass a loaded scheduler.
-                if str(exc) not in {"project_overlap", "overlap"} or key in self.schedulers:
+                # The original checkout may be gone or overlap a newer project.
+                # The library has one owner and this project is locked. Only
+                # freezing a cold record is safe. Never bypass a live queue.
+                if key in self.schedulers:
+                    raise
+                if str(exc) not in {"project_overlap", "overlap"} and not (
+                        str(exc) == "root_changed" and confirmed_missing_checkout(row)):
                     raise
                 busy = False
                 self.db.execute("UPDATE projects SET error=? WHERE id=?", (str(exc), key))
@@ -658,12 +673,8 @@ class Service:
             self._sync_written(row)
             return result
         if method == "workspace_path":
-            run = self._scheduler(row).get(params["run"])
-            job = next((t for t in run["tasks"] if t["id"] == params["task"]), None)
-            if not job or not job.get("workspace"):
-                raise ValueError("invalid_run")
-            folder = local_folder(job["workspace"])
-            scope = self.projects.project_dir(key) / "collaboration" / "work" / run["id"]
+            folder = self._scheduler(row).workspace_path(params["run"], params["task"])
+            scope = self.projects.project_dir(key) / "collaboration" / "work" / params["run"]
             if not folder.is_relative_to(scope):
                 raise ValueError("invalid_run")
             return str(folder)

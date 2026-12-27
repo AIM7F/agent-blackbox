@@ -37,9 +37,38 @@ _TESTS = {
 }
 
 
-def owns(role: str, path: str) -> bool:
+_WORKERS = {
+    "team": ("implementation", "tests"),
+    "tests": ("tests",),
+    "implementation": ("implementation",),
+    "docs": ("implementation",),
+}
+_DOC_SUFFIXES = (".md", ".markdown", ".mdx", ".rst", ".adoc", ".txt")
+
+
+def worker_roles(scope: str) -> tuple[str, ...]:
+    if type(scope) is not str or scope not in _WORKERS:
+        raise ValueError("invalid_scope")
+    return _WORKERS[scope]
+
+
+def owns(role: str, path: str, *, scope: str = "team") -> bool:
     """An executable scope check. Instructions alone never grant write authority."""
+    if role not in worker_roles(scope):
+        return False
     is_test = bool(_TEST_PATH.search(path) or _CAMEL_TEST.search(path))
+    if scope != "team":
+        # Preserve the legacy team classification. In restricted runs, also
+        # protect modules discovered by the Python runner (e.g. testmath.py).
+        is_test = is_test or bool(jobs_evidence.python_tests([path]))
+    if scope == "docs":
+        name = PurePosixPath(path)
+        if name.suffix.lower() == ".txt" and (
+            name.name.casefold() == "cmakelists.txt"
+            or any(part.casefold().startswith(("requirements", "constraints")) for part in name.parts)
+        ):
+            return False
+        return not is_test and name.suffix.lower() in _DOC_SUFFIXES
     return (role == "tests" and is_test) or (role == "implementation" and not is_test)
 
 
@@ -107,8 +136,12 @@ def _names(text: str) -> list[str]:
     return names
 
 
-def plan(goal: str, files: list[str], *, context: str = "", handoff: bool = False) -> dict:
+def plan(goal: str, files: list[str], *, context: str = "", handoff: bool = False,
+         scope: str = "team") -> dict:
     """Derive a shared contract locally, even if a planning endpoint is unavailable."""
+    workers = worker_roles(scope)
+    if handoff and scope != "team":
+        raise ValueError("invalid_scope")
     memory = _memory(context, files)
     # Only the dedicated handoff action may elevate a quoted goal to a planning reference.
     # Mentioning a handoff (including a negative instruction) never changes the action.
@@ -158,8 +191,12 @@ def plan(goal: str, files: list[str], *, context: str = "", handoff: bool = Fals
     contract_names = re.findall(r"(?:\b(?:function|method|class|def|func)\s+|函数\s*|函式\s*|方法\s*)"
                                 r"([a-zA-Z_]\w{0,80})", goal, re.I)
     contract_names.extend(re.findall(r"(?<![\w.])([a-zA-Z_][a-zA-Z0-9_]{0,80})\(", goal))
+    if scope == "docs":
+        producer = "Update only requested documentation. Check descriptions against the current project."
+    if scope == "tests":
+        features = checks or features
     units = [
-        {"id": f"R{index}", "objective": item, "owners": ["implementation", "tests"],
+        {"id": f"R{index}", "objective": item, "owners": list(workers),
          "source": "handoff_reference" if reference else "request",
          "checked_by": "review"} for index, item in enumerate(features, 1)
     ]
@@ -168,7 +205,7 @@ def plan(goal: str, files: list[str], *, context: str = "", handoff: bool = Fals
         verifier += " Check the remaining requirements against current files, including already implemented behavior."
         if memory.get("recheck_failure"):
             verifier += " Recheck earlier failures against this copy before relying on their diagnosis."
-    return {
+    blueprint = {
         "kind": kind, "features": features, "checks": checks, "language": language, "test_hint": hint,
         "artifacts": names, "project_references": discovered[:12], "requirements": units,
         "handoff": continuation, "memory_hints": memory,
@@ -181,6 +218,20 @@ def plan(goal: str, files: list[str], *, context: str = "", handoff: bool = Fals
             "for Python unless the project or request indicates a different framework."
         ),
     }
+    # Leave even the serialized keys of ordinary plans unchanged: older
+    # history authorizations and independent reviews bind the entire plan.
+    if scope != "team":
+        blueprint["scope"] = scope
+        blueprint["contract"] = {
+            "tests": "Write executable tests against the existing interface. Never change production files.",
+            "implementation": "Honor the requested interface. Leave existing tests and fixtures unchanged.",
+            "docs": "Update documentation only. Never edit source, tests, fixtures or configuration.",
+        }[scope]
+        if scope == "tests":
+            blueprint["implementation_goal"] = "No implementation edits are authorized."
+        else:
+            blueprint["test_goal"] = "Run existing tests independently in the review copy. Never edit tests."
+    return blueprint
 
 
 def roles(blueprint: dict) -> list[dict]:
@@ -189,7 +240,7 @@ def roles(blueprint: dict) -> list[dict]:
     if blueprint.get("handoff"):
         # Never elevate quoted history into the task's authoritative acceptance instructions.
         focus = checks = "Verify quoted history independently before using it."
-    return [
+    descriptions = [
         {
             "id": "implementation", "title": "Implement the requested behavior", "depends": [],
             "scope": "Production source, public interfaces and documentation only, never tests.",
@@ -207,6 +258,18 @@ def roles(blueprint: dict) -> list[dict]:
             "acceptance": "Inspect all proposed changes, run the tests and report concrete evidence.",
         },
     ]
+    scope = blueprint.get("scope", "team")
+    workers = worker_roles(scope)
+    review = descriptions[-1]
+    review["depends"] = list(workers)
+    if scope == "docs":
+        descriptions[0].update(
+            title="Update documentation",
+            scope="Only non-test documentation with extensions .md, .markdown, .mdx, .rst, .adoc or .txt.",
+        )
+    if scope in ("docs", "implementation"):
+        review["acceptance"] = "Inspect all proposed changes and verify the existing project tests without editing files."
+    return [item for item in descriptions if item["id"] in workers or item["id"] == "review"]
 
 
 _PHONE = re.compile(
@@ -246,6 +309,7 @@ def _feedback(reason: object) -> str:
 
 def instructions(run: dict, task: dict, review_material: str = "", *, workspace=None) -> str:
     role = task["id"]
+    scope = run["plan"].get("scope", "team")
     contract = {key: value for key, value in run["plan"].items() if key != "features"}
     pieces = [
         "Agent Blackbox isolated collaboration. Your role: " + role + ".",
@@ -282,27 +346,48 @@ def instructions(run: dict, task: dict, review_material: str = "", *, workspace=
                 "If your file tools are unavailable, explain the limitation and stop. "
                 "The independent reviewer will run the combined tests."
             ))
-        pieces.append(
-            "You and another worker run concurrently in separate project copies. Do not create or "
-            "repair files owned by the other worker, even if missing from this copy. Make actual "
-            "edits in this folder now. The reviewer will run the combined tests in a third copy. "
-            "Reference the matching R numbers in your concise summary of edits and limitations. "
-            "Never claim verification not performed."
-        )
+        if scope == "team":
+            pieces.append(
+                "You and another worker run concurrently in separate project copies. Do not create or "
+                "repair files owned by the other worker, even if missing from this copy. Make actual "
+                "edits in this folder now. The reviewer will run the combined tests in a third copy. "
+                "Reference the matching R numbers in your concise summary of edits and limitations. "
+                "Never claim verification not performed."
+            )
+        else:
+            pieces.append(
+                "You are the only writer. Apply the selected scope to additions, edits, moves and "
+                "deletions, even if the project request suggests more work. Make only authorized "
+                "edits in this copy and explain any unmet requirements. A separate reviewer will "
+                "inspect your proposal and run tests in its own copy. Never claim unobserved results."
+            )
         if role == "tests":
             pieces.append(
-                "Write executable tests, not a plan. Your folder does not yet contain concurrent implementation edits. "
-                "For Python unittest, ensure tests work with python -B -m unittest discover -s tests -v. "
+                "Write executable tests, not a plan. "
+                + ("Your folder does not yet contain concurrent implementation edits. " if scope == "team" else
+                   "Use only the existing production code and report any defects instead of repairing them. ")
+                + "For Python unittest, ensure tests work with python -B -m unittest discover -s tests -v. "
                 "When the shell's startup folder differs, tests should also support an absolute discovery path "
                 "by locating project imports relative to the test file itself, never to an external project."
             )
     else:
-        if workspace is not None:
+        if scope in ("implementation", "docs"):
+            pieces.append(
+                "Verify the existing tests in this review copy. Do not add or alter tests. Report "
+                "unverified if none can be verified. For Python run the verbose unittest discovery "
+                "command below or python -B -m pytest -v, including every test module in one invocation. "
+                "For Node use a separate node --test <file> command for each existing test file and "
+                "keep the full counts. Never use a suite from outside this copy."
+            )
+        elif workspace is not None:
             pieces.append(
                 "Run all changed tests in the current review copy. For Python, the transcript must "
                 "name the changed test modules and show each executed test separately. For pytest "
                 "use python -B -m pytest -v rather than a quiet run. Use the direct discovery command "
-                "below for unittest. Do not rely on counts from a different folder or a subset."
+                "below for unittest. For Node's built-in runner use node --test followed by ONE "
+                "changed test file path per invocation. Repeat for every changed test file, using "
+                "the default, tap or spec reporter. Keep the full counts. A bare node --test, a "
+                "glob, a filtered run or an unrelated suite cannot establish coverage of a file."
             )
         pieces.extend([
             "Inspect the changed files and tests in this assembled working directory independently. "
@@ -311,7 +396,7 @@ def instructions(run: dict, task: dict, review_material: str = "", *, workspace=
             "On Windows, if PowerShell opens outside that folder or cannot access it, switch "
             "the tool's native shell to cmd.exe before running tests and verify the folder again. "
             "Do not nest cmd.exe inside a PowerShell invocation. "
-            "If safe and allowed, run the tests as ONE SEPARATE DIRECT TOOL INVOCATION. A wrapper "
+            "If safe and allowed, run each test command as ONE SEPARATE DIRECT TOOL INVOCATION. A wrapper "
             "is NOT verifiable: no python -c, no inline scripts, no subprocess, no shell chaining, "
             "no cd or Set-Location prefix, no pipes and no redirection. Do not combine tests with "
             "other commands. Use a real runner and show the nonzero test count in its normal output. "
@@ -467,24 +552,102 @@ def _python_receipt(events, workspace, files):
     return None
 
 
+_NODE_COMMAND = re.compile(
+    r"(?i:node(?:\.exe)?)\s+--test\s+(?:--test-reporter(?:=|\s+)(?:tap|spec)\s+)?"
+    r"(?:--\s+)?(.+)"
+)
+_NODE_STAT = re.compile(
+    r"^(?:#|ℹ)[ \t]+(tests|pass|fail|cancelled|skipped|todo)[ \t]+([0-9]{1,7})[ \t]*\r?$", re.M
+)
+
+
+def _review_targets(changes: list[str]) -> tuple[list[str], tuple[str, ...]]:
+    """An unknown test format must not fall through to the source-only case."""
+    python = set(jobs_evidence.python_tests(changes))
+    owned = {p for p in changes if owns("tests", p)}
+    # Ancillary data cannot prove execution on its own. A changed helper written
+    # in an executable language still needs evidence unless it is test setup.
+    targets = python | {p for p in owned if PurePosixPath(p).name not in ("__init__.py", "conftest.py")
+                        and PurePosixPath(p).suffix.lower() not in
+                        (".json", ".csv", ".txt", ".md", ".snap", ".yaml", ".yml", ".toml")}
+    if targets and all(p.endswith(".py") for p in targets):
+        return sorted(targets), ("unittest", "pytest")
+    if targets and all(p.endswith((".js", ".mjs", ".cjs", ".ts", ".mts", ".cts")) for p in targets):
+        return sorted(targets), ("node",)
+    return sorted(targets or owned), ()
+
+
+def existing_tests(paths) -> list[str]:
+    """Bind source-only reviews to the protected suite, not an arbitrary passing command."""
+    # Python fixtures and setup modules do not have runnable test cases of their own.
+    candidates = [p for p in paths if not p.endswith(".py") or jobs_evidence.python_tests([p])]
+    return _review_targets(candidates)[0]
+
+
+def _node_passes(output: str) -> int:
+    """Node TAP and spec summaries. Require one coherent nonempty result."""
+    totals = {}
+    for label, count in _NODE_STAT.findall(output):
+        if label in totals:
+            return 0
+        totals[label] = int(count)
+    passed = totals.get("pass", 0)
+    if (totals.get("fail") != 0 or totals.get("cancelled")
+            or totals.get("tests") != passed + totals.get("skipped", 0) + totals.get("todo", 0)):
+        return 0
+    return passed
+
+
+def _node_receipt(events, workspace, files):
+    """One named file per command so a pass elsewhere cannot mask an unrun file."""
+    expected = set(files)
+    seen = {}
+    for event in events:
+        if (event.get("kind") not in ("test", "result") or event.get("truncated")
+                or type(event.get("exit_code")) is not int or event["exit_code"] != 0):
+            continue
+        command = _runner_command(str(event.get("command") or ""))
+        match = _NODE_COMMAND.fullmatch(command)
+        if not match or not (args := jobs_evidence._words(match[1])) or len(args) != 1:
+            continue
+        raw = args[0]
+        if raw.startswith("-") or any(c in raw for c in "*?[]{}"):
+            continue
+        parts = jobs_evidence._parts(raw, workspace)
+        if not parts or (path := "/".join(parts[0])) not in expected:
+            continue
+        output = re.sub(r"\x1b\[[0-9;]*m", "", str(event.get("output") or ""))
+        if passed := _node_passes(output):
+            seen[path] = passed, parts[1]
+    if set(seen) != expected:
+        return None
+    return {"runner": "node", "executed": sum(count for count, _ in seen.values()),
+            "binding": "absolute" if all(absolute for _, absolute in seen.values()) else "listed",
+            "matched_files": files}
+
+
 def current_test_receipt(review: dict, changed_paths: list[str]) -> bool:
     """Recheck the stored proof shape against the current test binding rules."""
-    expected = jobs_evidence.python_tests(changed_paths)
+    expected, runners = _review_targets(changed_paths)
     receipt = review.get("test_receipt")
     if not expected:
         return receipt is None
-    return (isinstance(receipt, dict) and receipt.get("runner") in ("unittest", "pytest")
+    return (isinstance(receipt, dict) and receipt.get("runner") in runners
             and type(receipt.get("executed")) is int and receipt["executed"] >= len(expected)
             and receipt.get("binding") in ("absolute", "listed")
             and receipt.get("matched_files") == expected)
 
 
-def review_result(text: str, events: list[dict], changed_paths: list[str], *, workspace=None) -> dict:
+def review_result(text: str, events: list[dict], changed_paths: list[str], *, workspace=None,
+                  baseline_tests: list[str] | None = None) -> dict:
     proof = test_verdict(events)
     receipt = None
     unbound = False
-    if workspace is not None and proof == "passed" and (tests := jobs_evidence.python_tests(changed_paths)):
-        receipt = _python_receipt(events, workspace, tests)
+    tests, runners = _review_targets(changed_paths if baseline_tests is None else baseline_tests)
+    if (tests or baseline_tests is not None) and proof == "passed":
+        if workspace is not None and runners:
+            check = _node_receipt if "node" in runners else _python_receipt
+            receipt = check(events, workspace, tests)
         if not receipt:
             proof = "unverified"
             unbound = True
@@ -517,8 +680,11 @@ def review_result(text: str, events: list[dict], changed_paths: list[str], *, wo
             reason = "Not every changed file was accounted for. " + reason
         elif unbound:
             verdict = "unverified"
-            reason = ("The test output could not be matched to the changed tests in this review copy. "
-                      "Run a verbose suite in the review folder.")
+            if baseline_tests is not None:
+                reason = "The existing tests in the protected project could not be verified in this review copy."
+            else:
+                reason = ("The test output could not be matched to the changed tests in this review copy. "
+                          "Run a verbose suite in the review folder.")
         elif proof != "passed":
             verdict = "unverified"
             reason = _unverified_explanation(events) + " " + reason

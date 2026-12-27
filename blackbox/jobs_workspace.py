@@ -49,6 +49,13 @@ def _folder(path: Path, create: bool = False, *, inherit: bool = False) -> None:
         raise ValueError("An isolated workspace directory was replaced. Review the local data folder.")
 
 
+def _principal() -> str:
+    if os.name == "nt":
+        from .jobs_windows import process_sid
+        return process_sid()
+    return str(os.getuid())
+
+
 class WorkerScratch:
     """An exclusively created sibling of one new attempt, with no cleanup by name or wildcard."""
 
@@ -138,6 +145,41 @@ class Workspaces:
         if type(attempt) is not int or attempt < 1:
             raise ValueError("Invalid task attempt.")
         return self.runs / run_id / f"{role}-{attempt}"
+
+    def workspace_identity(self, run_id: str, task: dict) -> str | None:
+        """A move preserves these local object IDs. A copied directory does not.
+
+        No stored absolute workspace path is ever followed. A system without
+        stable file IDs can still work in place but cannot prove a relocation.
+        """
+        folder = self.path(run_id, task["id"], task["attempt"])
+        try:
+            owner = _principal()
+            locations = (self.root, self.vault.data, self.data, self.runs, folder.parent, folder)
+            ids = []
+            for directory in locations:
+                info = directory.lstat()
+                if (is_link(info) or not stat.S_ISDIR(info.st_mode) or not info.st_ino
+                        or directory.resolve(strict=True) != directory):
+                    return None
+                ids.append(identity(info))
+            queue = (self.data / "queue.sqlite3").lstat()
+            check_regular(queue)
+            if not owner or not queue.st_ino:
+                return None
+            record = ["workspace-v1", os.name, owner, run_id, task["id"], task["attempt"], ids, identity(queue)]
+            return digest(json.dumps(record, separators=(",", ":")).encode())
+        except (AttributeError, OSError, ValueError, RuntimeError):
+            return None
+
+    def check_workspace(self, run_id: str, task: dict, *, moved: bool = False) -> Path:
+        """Older unstamped records are usable only at their original location."""
+        folder = self.path(run_id, task["id"], task["attempt"])
+        proof = task.get("_workspace_identity")
+        if moved or proof is not None:
+            if not proof or self.workspace_identity(run_id, task) != proof:
+                raise ValueError("workspace_moved")
+        return folder
 
     def scratch(self, run: dict, task: dict) -> WorkerScratch:
         return WorkerScratch(self.path(run["id"], task["id"], task["attempt"]))
@@ -241,7 +283,7 @@ class Workspaces:
         self, run: dict, task: dict, *, baseline: dict[str, str] | None = None
     ) -> dict[str, str | None]:
         """Capture bounded proposals. A rejected file may never become an implicit deletion."""
-        workspace = self.path(run["id"], task["id"], task["attempt"])
+        workspace = self.check_workspace(run["id"], task)
         for folder in (self.data, self.runs, workspace.parent, workspace):
             _folder(folder)
         if baseline is None:
@@ -357,30 +399,45 @@ class Workspaces:
         return True
 
     def preview(self, run: dict) -> list[dict]:
-        """Mark changes to the live tree since the workers started as explicit conflicts."""
+        rows, _ = self.merge_comparison(run)
+        return rows
+
+    def merge_comparison(self, run: dict) -> tuple[list[dict], dict[str, str]]:
+        """Return public proposal rows and the private, reviewed pre-merge file set."""
         policy = IgnoreRules(self.root)
         if policy.fingerprint != run["_ignore"]:
             raise ValueError("The project's exclusion policy changed. Start a new collaboration.")
         before = self.current()
-        base = self.vault.manifest(run["_snapshot"])
-        # Later selections were verified together with previously integrated files.
-        # A changed or reappearing prerequisite invalidates that combined review.
-        drifted = not self.matches(before, run["_applied"], run["_proposal"])
+        # The reviewer ran against every protected dependency. Only previous
+        # selections from this same proposal may differ from the original base.
+        expected = self.vault.manifest(run["_snapshot"])
+        applied = set(run["_applied"])
+        for path in applied:
+            value = run["_proposal"][path]
+            if value is None:
+                expected.pop(path, None)
+            else:
+                expected[path] = value
+        # A hidden file at a pending addition or a previously deleted path
+        # is not proof of absence, even when selecting a different proposal.
+        drifted = before != expected or any(
+            path not in expected and not self._absent(path) for path in run["_proposal"]
+        )
+        classification = "tests" if run["plan"].get("scope") else "team"
         rows = []
         for path, proposed in sorted(run["_proposal"].items()):
             policy.check(path)
             current = before.get(path)
-            if path in run["_applied"]:
+            if path in applied:
                 continue
-            collision = drifted or current != base.get(path) or path in run["conflicts"]
-            if current is None and not self._absent(path):
-                collision = True
             rows.append({
-                "path": path, "before": current, "after": proposed, "conflict": collision,
+                "path": path, "before": current, "after": proposed,
+                "conflict": drifted or path in run["conflicts"],
+                **({"review_drift": True} if drifted else {}),
                 "kind": "deleted" if proposed is None else "added" if current is None else "modified",
-                "source": "tests" if owns("tests", path) else "implementation",
+                "source": "tests" if owns("tests", path, scope=classification) else "implementation",
             })
-        return rows
+        return rows, expected
 
     def proposal_preview(self, run: dict, path: str) -> dict:
         validate_path(path)

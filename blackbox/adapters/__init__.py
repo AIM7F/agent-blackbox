@@ -7,13 +7,13 @@ from ._claude import ClaudeReader
 from ._codex import CodexReader
 from ._gemini import GeminiReader
 from ._launch import (
-    build_job, build_resume, check_agent, child_environment, detect, directory, profile_home,
-    session_directory,
+    build_job, build_resume, check_agent, child_environment, detect, directory,
+    invalid_profile_scopes, profile_home, session_directory,
 )
 
 __all__ = [
     "build_job", "build_resume", "child_environment", "detect", "parse_output",
-    "profile_home", "read_session", "session_directory",
+    "invalid_profile_scopes", "profile_home", "read_session", "session_directory",
 ]
 
 _READERS = {

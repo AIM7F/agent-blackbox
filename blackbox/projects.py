@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import stat
 import subprocess
 from threading import Event, RLock, Thread
 import time
@@ -15,7 +16,7 @@ from .observer import DirectoryObserver
 from .privacy import is_sensitive_path, redact
 from .storage import Registry, dump, fresh_id, local_folder, overlaps, utc
 from .vault import RescueVault, Vault
-from .vault_paths import path_key
+from .vault_paths import is_link, path_key
 
 AGENTS = ("codex", "claude", "gemini", "antigravity")
 FIELDS = ("goal", "constraints", "architecture", "notes", "next_steps")
@@ -35,6 +36,27 @@ def checked_text(value, limit=16000, *, required=False) -> str:
 
 def identity(folder: Path) -> str:
     return os.path.normcase(str(folder.resolve()))
+
+
+def confirmed_missing_checkout(row) -> bool:
+    """Only ENOENT below a present, unlinked root permits freezing a cold queue."""
+    raw = row["root"]
+    if not isinstance(raw, str) or not raw or "\0" in raw or raw.startswith(("\\\\", "//")):
+        return False
+    path = Path(raw)
+    if (not path.is_absolute() or ".." in path.parts or os.path.normcase(str(path)) != row["root_key"]
+            or os.name == "nt" and (path.drive.startswith("\\") or ":" in raw[2:])):
+        return False
+    for part in (*reversed(path.parents), path):
+        try:
+            info = part.lstat()
+        except FileNotFoundError:
+            return part != Path(path.anchor)
+        except (OSError, ValueError):
+            return False
+        if is_link(info) or not stat.S_ISDIR(info.st_mode):
+            return False
+    return False
 
 
 def _scope_parts(folder: Path) -> tuple[str, ...]:
@@ -138,6 +160,60 @@ class Projects:
             observer.close()
         self._last_errors.pop(key, None)
 
+    def prepare_quit(self, expires: int) -> dict:
+        """One final normal poll for a user exit. Never called by close or EOF."""
+        # A request queued behind a long write must not start a late scan.
+        # A transaction already in progress is allowed to finish normally.
+        remaining = min(10.0, expires / 1000 - time.time())
+        if remaining <= 0 or self._exit.is_set():
+            raise ValueError("invalid_request")
+        deadline = time.monotonic() + remaining
+        projects = self.db.projects(active_only=True)
+        checked = unconfirmed = 0
+        for index, item in enumerate(projects):
+            budget = deadline - time.monotonic()
+            if budget <= 0 or self._exit.is_set():
+                unconfirmed += len(projects) - index
+                break
+            key = item["id"]
+            lock = self.lock(key)
+            if not lock.acquire(timeout=min(0.5, budget)):
+                unconfirmed += 1
+                continue
+            try:
+                # Re-read authorization after acquiring the same lock as Pause,
+                # Archive, Unlink and the observer. Do not resolve a stale log.
+                row = self.db.project(key)
+                if not row["active"] or row["archived"]:
+                    continue
+                if row["error"] or self._exit.is_set() or time.monotonic() >= deadline:
+                    unconfirmed += 1
+                    continue
+                self.profile(row, preview=True)
+                if self._exit.is_set() or time.monotonic() >= deadline:
+                    unconfirmed += 1
+                    continue
+                self.capture(row, "auto")
+                if row["log_path"]:
+                    if row["session_error"] or self._exit.is_set() or time.monotonic() >= deadline:
+                        unconfirmed += 1
+                        continue
+                    self._refresh_session(row)
+                    latest = self.db.project(key)
+                    if latest["session_error"] or (
+                            latest["log_stamp"] != row["log_stamp"] and self.db.rows(
+                                "SELECT 1 FROM session_capture WHERE project=? AND partial=1", (key,))):
+                        unconfirmed += 1
+                        continue
+                checked += 1
+            except Exception:
+                # A disconnected drive or unavailable account must not prevent
+                # other active projects from being saved or expose its path.
+                unconfirmed += 1
+            finally:
+                lock.release()
+        return {"checked": checked, "unconfirmed": unconfirmed}
+
     def close(self):
         self._exit.set()
         self._watcher.join()
@@ -189,15 +265,22 @@ class Projects:
             raise ValueError("invalid_profile")
         label = checked_text(label, 80, required=True)
         folder = local_folder(profile)
-        if identity(folder) == identity(adapters.profile_home(agent)) or label.casefold() == "default":
+        try:
+            default = identity(adapters.profile_home(agent))
+        except ValueError as exc:
+            if str(exc) != "invalid_directory":
+                raise
+            # An unusable process default cannot select this explicit account.
+            # Keep the invalid selector's reserved paths in the checks below.
+            default = None
+        if identity(folder) == default or label.casefold() == "default":
             raise ValueError("profile_duplicate")
         config = config_directory(agent, str(folder))
         if agent == "gemini" and not config.is_dir():
             raise ValueError("gemini_home_required")
         if overlaps(config, self.data) or any(overlaps(config, Path(p["root"])) for p in self.db.projects()):
             raise ValueError("overlap")
-        if any(overlaps(config, config_directory(p["id"], p["profile"])) for p in self.profiles()):
-            raise ValueError("overlap")
+        self.check_profile_scopes(config)
         info = local_folder(str(config)).stat()
         name = identity(folder)
         try:
@@ -244,12 +327,54 @@ class Projects:
                     pass  # Unavailable or unknown history must retain its scope.
             yield row
 
+    def _profile_scopes(self, folder: Path, *, project=False, registering=False):
+        """Reserve configured and previously bound accounts without selecting one."""
+        unavailable = set()
+        for registered in self.profiles():
+            agent, profile = registered["id"], registered["profile"]
+            try:
+                directory = config_directory(agent, profile)
+            except ValueError as exc:
+                if profile is not None or str(exc) != "invalid_directory":
+                    raise
+                # A stale relative/UNC selector must not disable protection for
+                # other tools. Never use these candidates as account bindings.
+                unavailable.add(agent)
+                for home in adapters.invalid_profile_scopes(agent, folder, project=project):
+                    yield agent, config_directory(agent, str(home))
+            else:
+                yield agent, directory
+        # A valid change of default must not turn an earlier account into
+        # ordinary source, a transcript for another account, or an export target.
+        for row in self.db.rows("SELECT DISTINCT agent,profile_key FROM projects WHERE profile IS NULL"):
+            agent = row["agent"]
+            previous = config_directory(agent, row["profile_key"])
+            # Explicitly registering the old folder under a name is supported.
+            # Current defaults and named profiles were already reserved above.
+            if registering and previous == folder and agent not in unavailable:
+                continue
+            yield agent, previous
+
+    def check_profile_scopes(self, folder: Path, *, project=False, destination=False) -> None:
+        for _, config in self._profile_scopes(folder, project=project, registering=not (project or destination)):
+            if overlaps(folder, config):
+                raise ValueError("overlap")
+        if project:
+            # Match moved account folders against the already validated
+            # checkout and its ancestors, without opening any stored location.
+            owned = {(r["device"], r["folder_number"]) for r in self.db.rows(
+                "SELECT device,folder_number FROM profile_bindings UNION "
+                "SELECT device,folder_number FROM project_bindings WHERE device<>''")}
+            if owned:
+                for parent in (folder, *folder.parents):
+                    info = parent.lstat()
+                    if (str(info.st_dev), str(info.st_ino)) in owned:
+                        raise ValueError("overlap")
+
     def _check_location(self, folder: Path):
         if overlaps(folder, self.data):
             raise ValueError("overlap")
-        for registered in self.profiles():
-            if overlaps(folder, config_directory(registered["id"], registered["profile"])):
-                raise ValueError("overlap")
+        self.check_profile_scopes(folder, project=True)
 
     def root(self, row) -> Path:
         # Include archived/offline projects. Never touch their folders to check
@@ -257,20 +382,20 @@ class Projects:
         retry = self.db.setting(_UNCLAIMED + row["id"], False)
         folder = Path(row["root"])
         _separate_projects(folder, self._registered_roots(folder if retry else None), adding=retry)
-        # After a restart another provider's default profile can be located
-        # inside an existing checkout. Check it even before reusing a vault.
-        self._check_location(folder)
-        if retry:
-            self.profile(row, preview=True)
         try:
             root = local_folder(row["root"], project=True)
             info = root.stat()
             if (identity(root), str(info.st_dev), str(info.st_ino)) != (
                     row["root_key"], row["root_device"], row["root_number"]):
                 raise ValueError("root_changed")
-            return root
         except (ValueError, OSError) as exc:
             raise ValueError("root_changed") from exc
+        # After a restart another provider's default profile can be located
+        # inside an existing checkout. Check it before reusing the vault.
+        self._check_location(root)
+        if retry:
+            self.profile(row, preview=True)
+        return root
 
     def profile(self, row, *, preview=False, confirmed=False) -> Path | None:
         if row["profile"]:
@@ -299,11 +424,25 @@ class Projects:
             raise ValueError("linked_folder")
         return folder
 
+    def peer_checkpoints(self, row) -> tuple[str, ...]:
+        # Do not read another scope's checkout, conversation or archive.
+        peers = self.db.rows(
+            "SELECT CASE WHEN json_valid(latest) THEN json_extract(latest, '$.id') END AS checkpoint "
+            "FROM projects WHERE root_key=? AND root_device=? AND root_number=? "
+            "AND id<>? AND latest IS NOT NULL",
+            (row["root_key"], row["root_device"], row["root_number"], row["id"]),
+        )
+        return tuple(p["checkpoint"] for p in peers)
+
     def vault(self, row: dict) -> Vault:
         root = self.root(row)
         key = row["id"]
         if key not in self._vaults:
-            self._vaults[key] = Vault(root, self.project_dir(key) / "history")
+            current = self.db.project(key)
+            if (current["snapshots"] or current["last_saved"]) and not current["latest"]:
+                raise ValueError("history_mismatch")
+            self._vaults[key] = Vault(root, self.project_dir(key) / "history", project_id=key,
+                                      checkpoint=current["latest"], other_ids=self.peer_checkpoints(current))
         return self._vaults[key]
 
     def public(self, row, language: str) -> dict:
@@ -490,10 +629,9 @@ class Projects:
         selected = config_directory(row["agent"], row["profile"])
         before = folder_identity(selected)
         native = False
-        for scope in self.profiles():
-            folder = config_directory(scope["id"], scope["profile"])
+        for agent, folder in self._profile_scopes(parent):
             if parent.is_relative_to(folder):
-                if scope["id"] != row["agent"] or folder != selected:
+                if agent != row["agent"] or folder != selected:
                     raise ValueError("session_profile_mismatch")
                 log_directory = {"codex": "sessions", "claude": "projects", "gemini": "tmp"}[row["agent"]]
                 if not parent.is_relative_to(folder / log_directory):

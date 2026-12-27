@@ -26,7 +26,7 @@ import zlib
 
 from .privacy import is_sensitive_path, redact
 from .vault_git import git_stamp, git_status
-from .vault_io import ProjectFiles, directory_identity, new_project, trusted_directory, writer_lock
+from .vault_io import ProjectFiles, directory_identity, folder_proof, new_project, trusted_directory, writer_lock
 from .vault_paths import (
     MAX_ENTRIES, MAX_FILE_BYTES, MAX_PROJECT_BYTES, TEMP_PREFIX, Excluded,
     IgnoreRules, _agent_log_path, check_project_root, check_regular, decode_source, digest, identity, is_link, path_key,
@@ -137,6 +137,23 @@ def _metadata(db: sqlite3.Connection, key: str) -> str | None:
 def _latest(db: sqlite3.Connection) -> dict | None:
     row = db.execute("SELECT detail FROM snapshots ORDER BY seq DESC LIMIT 1").fetchone()
     return json.loads(row[0]) if row else None
+
+
+def _registered_history(db: sqlite3.Connection, checkpoint: str, other_ids: tuple[str, ...]) -> bool:
+    """A vault can be ahead of the index after a crash. Find its last known commit."""
+    try:
+        registered = json.loads(checkpoint)
+        anchor = registered.get("id") if isinstance(registered, dict) else None
+        if not isinstance(anchor, str) or not re.fullmatch("[0-9a-f]{32}", anchor):
+            return False
+        rows = db.execute("SELECT detail FROM snapshots WHERE id=? LIMIT 2", (anchor,)).fetchall()
+        if len(rows) != 1 or json.loads(rows[0][0]) != registered:
+            return False
+        return all(isinstance(key, str) and re.fullmatch("[0-9a-f]{32}", key)
+                   and not db.execute("SELECT 1 FROM snapshots WHERE id=? LIMIT 1", (key,)).fetchone()
+                   for key in other_ids)
+    except (ValueError, TypeError, RecursionError):
+        return False
 
 
 def _versions(db: sqlite3.Connection, snapshot_id: str | None = None) -> dict[str, tuple[str, int]]:
@@ -437,11 +454,148 @@ def _scan(root: Path, db: sqlite3.Connection, rules: IgnoreRules,
     return result
 
 
+class _Publication:
+    """One durable witness per operation. A matching digest alone proves no ownership."""
+
+    PREFIX = "publication-v2:"
+
+    def __init__(self, db, backup, op):
+        self.db, self.op = db, op
+        self.key = self.PREFIX + op["nonce"]
+        self.binding = digest(_pack([backup, op]).encode())
+        self.record = {"state": "planned", "directories": {}}
+
+    def encoded(self) -> str:
+        # Bind the receipt to the exact backup, operation and state. Detect a
+        # missing/swapped/partially corrupted row before attempting any undo.
+        return _pack([digest(_pack([self.binding, self.record]).encode()), self.record])
+
+    def load(self) -> None:
+        value = _metadata(self.db, self.key)
+        _, self.record = json.loads(value)
+        if (self.encoded() != value or self.record["state"] not in
+                ("planned", "prepared", "collision", "published", "settled")):
+            raise ValueError("pending_recovery")
+        for path, proof in self.record["directories"].items():
+            if not self.op["path"].startswith(validate_path(path) + "/") or len(proof) != 3 or not proof[1]:
+                raise ValueError("pending_recovery")
+
+    def _save(self, state: str) -> None:
+        # Each transition commits separately with synchronous=FULL. In
+        # particular, never commit the final snapshot from a callback.
+        if self.db.in_transaction:
+            raise ValueError("pending_recovery")
+        self.record["state"] = state
+        with self.db:
+            if self.db.execute("UPDATE metadata SET value=? WHERE key=?",
+                               (self.encoded(), self.key)).rowcount != 1:
+                raise ValueError("pending_recovery")
+
+    @staticmethod
+    def _file_stamp(info):
+        if info is None:
+            return None
+        check_regular(info)
+        if not info.st_ino or info.st_nlink != 1:
+            raise ValueError("pending_recovery")
+        return stamp(info)
+
+    def observe(self, event, parent, current, staged):
+        state = self.record["state"]
+        if event == "directory" and state == "planned":
+            if not current.st_ino or not self.op["path"].startswith(validate_path(parent) + "/"):
+                raise ValueError("pending_recovery")
+            self.record["directories"][parent] = folder_proof(current)
+            self._save(state)
+            return
+        if event == "prepared" and state == "planned":
+            if (not parent[1] or (current is None) != (self.op["before"] is None)
+                    or (staged is None) != (self.op["after"] is None)):
+                raise ValueError("pending_recovery")
+            self._file_stamp(current)
+            self.record.update(parent=list(parent), temporary=self._file_stamp(staged),
+                               staged_id=list(identity(staged)) if staged is not None else None)
+        elif state == "prepared" and list(parent) == self.record["parent"]:
+            if event == "published":
+                if (list(identity(current)) if current is not None else None) != self.record["staged_id"]:
+                    raise ValueError("pending_recovery")
+                self.record["final"] = self._file_stamp(current)
+            elif event != "collision" or self.op["before"] is not None:
+                raise ValueError("pending_recovery")
+        else:
+            raise ValueError("pending_recovery")
+        self._save(event)
+
+    def _verify(self, parent, current):
+        if (self.record["state"] != "published" or list(parent) != self.record["parent"]
+                or self._file_stamp(current) != self.record["final"]):
+            raise ValueError("pending_recovery")
+
+    def verify(self, files: ProjectFiles):
+        target = files.target(self.op["path"])
+        try:
+            info = target.lstat()
+        except FileNotFoundError:
+            info = None
+        self._verify(directory_identity(target.parent), info)
+
+    def _undo_check(self, event, parent, current, staged):
+        if event == "prepared":
+            # Recheck under the writer's pinned parent just before mutation.
+            self._verify(parent, current)
+
+    def rollback(self, files: ProjectFiles, rules: IgnoreRules):
+        state = self.record["state"]
+        if state == "settled":
+            return
+        op = self.op
+        if state == "planned":
+            # A crash while staging may leave bytes with no identity receipt.
+            # Never adopt a sibling or even look at the unstarted target.
+            try:
+                files.target(rules.check(op["path"])).with_name(TEMP_PREFIX + op["nonce"]).lstat()
+            except FileNotFoundError:
+                return
+            raise ValueError("pending_recovery")
+        path = rules.check(op["path"])
+        target = files.target(path)
+        if list(directory_identity(target.parent)) != self.record["parent"]:
+            # A replacement folder can make a moved file look like a successful undo.
+            raise ValueError("pending_recovery")
+        if state in ("prepared", "collision") and self.record["temporary"] is not None:
+            try:
+                files.cleanup_entry(target.with_name(TEMP_PREFIX + op["nonce"]), self.record["temporary"])
+            except FileNotFoundError:
+                pass
+        if state == "collision":
+            return  # Exclusive publication failed. The winning file belongs to someone else.
+        actual, _ = files.current(path)
+        if actual != op["before"]:
+            if state != "published" or actual != op["after"]:
+                raise ValueError("pending_recovery")
+            self.verify(files)
+            raw = None if op["before"] is None else _content(self.db, op["before"])
+            with files.publication(self._undo_check, undo=True):
+                files.write(path, raw, actual, op["mode"], op["nonce"])
+            if files.current(path)[0] != op["before"]:
+                raise ValueError("pending_recovery")
+        self._save("settled")
+
+
 class Vault:
     """A vault is permanently bound to one project root and one private data directory."""
 
-    def __init__(self, root: Path, data: Path):
+    def __init__(self, root: Path, data: Path, *, project_id: str | None = None,
+                 checkpoint: str | None = None, other_ids: tuple[str, ...] = ()):
         root, data = Path(root).absolute(), Path(data).absolute()
+        self.project_id = project_id
+        self._checkpoint = checkpoint
+        self._other_ids = other_ids
+        if project_id is not None and not re.fullmatch("[0-9a-f]{32}", project_id):
+            raise ValueError("history_mismatch")
+        if checkpoint is not None and not (data / "vault.sqlite3").is_file():
+            # A missing indexed database must never be replaced by a blank library.
+            raise ValueError("history_mismatch")
         directory_identity(root)
         self.root = root.resolve(strict=True)
         check_project_root(self.root)
@@ -474,9 +628,14 @@ class Vault:
                 try:
                     check_regular(Path(str(self._database) + suffix).lstat())
                 except FileNotFoundError:
+                    if not suffix and self._checkpoint is not None:
+                        raise ValueError("history_mismatch") from None
                     if not suffix and not setup:
                         raise OSError("Project history is unavailable.") from None
-            db = sqlite3.connect(self._database, timeout=30)
+            if not setup or self._checkpoint is not None:
+                db = sqlite3.connect(self._database.as_uri() + "?mode=rw", uri=True, timeout=30)
+            else:
+                db = sqlite3.connect(self._database, timeout=30)
             try:
                 db.execute("PRAGMA foreign_keys=ON")
                 db.execute("PRAGMA trusted_schema=OFF")
@@ -486,13 +645,35 @@ class Vault:
                     if version not in (0, 1):
                         raise ValueError("This vault requires a newer Agent Blackbox version.")
                     if version == 0:
+                        if self._checkpoint is not None:
+                            raise ValueError("history_mismatch")
                         db.execute("PRAGMA journal_mode=WAL")
                         db.executescript(_SCHEMA)
                         with db:
                             db.execute("INSERT OR IGNORE INTO metadata VALUES('binding', ?)", (self._binding(),))
+                            if self.project_id is not None:
+                                db.execute("INSERT INTO metadata VALUES('project_id', ?)", (self.project_id,))
                             db.execute("PRAGMA user_version=1")
                 if _metadata(db, "binding") != self._binding():
                     raise ValueError("This vault belongs to a different project or directory.")
+                # Different account registrations can use the exact same checkout.
+                # Prove the owner BEFORE replaying any recovery journal.
+                if self.project_id is not None:
+                    owner = _metadata(db, "project_id")
+                    if setup:
+                        if self._checkpoint is not None and not _registered_history(
+                                db, self._checkpoint, self._other_ids):
+                            raise ValueError("history_mismatch")
+                        if owner is None:
+                            if self._checkpoint is None and (
+                                    db.execute("SELECT 1 FROM snapshots LIMIT 1").fetchone()
+                                    or db.execute("SELECT 1 FROM recovery LIMIT 1").fetchone()):
+                                raise ValueError("history_mismatch")
+                            with db:
+                                db.execute("INSERT INTO metadata VALUES('project_id', ?)", (self.project_id,))
+                            owner = _metadata(db, "project_id")
+                    if owner != self.project_id:
+                        raise ValueError("history_mismatch")
                 if not write:
                     db.execute("PRAGMA query_only=ON")
                     db.execute("BEGIN")
@@ -556,6 +737,14 @@ class Vault:
         budget.verify()
         return metadata
 
+    def require_queue_history(self, checkpoints) -> None:
+        """Bind a legacy unlabelled queue to the selected library before resuming it."""
+        with self._open() as db:
+            for key in checkpoints:
+                if (not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key)
+                        or not db.execute("SELECT 1 FROM snapshots WHERE id=? LIMIT 1", (key,)).fetchone()):
+                    raise ValueError("history_mismatch")
+
     def history(self, limit: int = 100, offset: int = 0) -> list[dict]:
         with self._open() as db:
             return _history(db, limit, offset)
@@ -588,7 +777,9 @@ class Vault:
                 "snapshots": db.execute("SELECT count(*) FROM snapshots").fetchone()[0],
                 "skipped": latest["skipped"] if latest else 0,
                 "skipped_reasons": latest["skipped_reasons"] if latest else {},
-                "pending_recovery": bool(db.execute("SELECT 1 FROM recovery").fetchone()),
+                "pending_recovery": bool(db.execute(
+                    "SELECT 1 FROM recovery UNION ALL SELECT 1 FROM metadata WHERE key GLOB ? LIMIT 1",
+                    (_Publication.PREFIX + "*",)).fetchone()),
                 "database_bytes": self._database.stat().st_size,
             }
 
@@ -663,10 +854,14 @@ class Vault:
             return self._apply(db, desired, expected, "restore", {})
 
     def apply_changes(self, changes: dict[str, bytes | None], expected: dict,
-                      reason: str = "merge") -> dict:
+                      reason: str = "merge", *, expected_manifest: dict[str, str] | None = None) -> dict:
         """Apply reviewed scheduler output through the same guarded transaction."""
         if not isinstance(changes, dict):
             raise ValueError("The proposed file set is invalid.")
+        if expected_manifest is not None:
+            if type(expected_manifest) is not dict:
+                raise ValueError("review_drift")
+            expected_manifest = expected_manifest.copy()
         self._check_selection(list(changes), expected)
         desired = {}
         new_content = {}
@@ -679,19 +874,20 @@ class Vault:
                 new_content[key] = content
                 desired[path] = (key, None)
         with self._open(write=True) as db:
-            return self._apply(db, desired, expected, reason, new_content)
+            return self._apply(db, desired, expected, reason, new_content, expected_manifest)
 
     def _apply(self, db: sqlite3.Connection, desired: dict, expected: dict, reason: str,
-               new_content: dict[str, bytes]) -> dict:
+               new_content: dict[str, bytes], expected_manifest: dict[str, str] | None = None) -> dict:
         """Commit a backup and undo log *before* touching any project file."""
         rules = IgnoreRules(self.root)
         operations = []
-        missing_dirs = set()
         write_size = 0
         for path, (key, mode) in sorted(desired.items()):
             rules.check(path)
             before, previous_mode = self._files.current(path)
             if before != expected[path]:
+                if expected_manifest is not None:
+                    raise ValueError("review_drift")
                 raise ValueError("A file changed after preview. Review the changes again.")
             if before == key:
                 continue
@@ -700,10 +896,6 @@ class Vault:
                 write_size += len(raw)
                 if write_size > MAX_PROJECT_BYTES:
                     raise ValueError("Too many bytes for one operation.")
-                parent = Path(path).parent
-                while parent.parts and not (self.root / parent).exists():
-                    missing_dirs.add(parent.as_posix())
-                    parent = parent.parent
             operations.append({
                 "path": path, "before": before, "after": key,
                 "mode": previous_mode, "new_mode": mode if mode is not None else previous_mode,
@@ -721,17 +913,24 @@ class Vault:
         with db:
             backup = self._capture(db, "before-" + reason, True)
             originals, directories, _, _ = _snapshot_index(db, backup["id"])
+            if expected_manifest is not None and {p: item[0] for p, item in originals.items()} != expected_manifest:
+                raise ValueError("review_drift")
             _check_snapshot_paths(originals, directories, desired)
             for op in operations:
                 if originals.get(op["path"], (None,))[0] != op["before"]:
                     raise ValueError("The backup differs from the preview. No files were changed.")
                 if op["before"] is not None:
                     _content(db, op["before"])  # Verify old, possibly deduplicated bytes.
-            log = {"backup": backup["id"], "items": operations, "ignore": rules.fingerprint,
-                   "created_dirs": sorted(missing_dirs, key=lambda d: (d.count("/"), d), reverse=True)}
+            # Prefix the policy fingerprint so an older binary also refuses to
+            # replay this journal using its former digest-only rollback.
+            steps = [_Publication(db, backup["id"], op) for op in operations]
+            log = {"protocol": 2, "backup": backup["id"], "items": operations,
+                   "ignore": _Publication.PREFIX + rules.fingerprint}
             journal = _pack(log)
-            available_space(self.data, 2 * len(journal.encode()) + library_space + (target_space if shared else 0))
+            available_space(self.data, 2 * len(journal.encode()) + len(steps) * 2048
+                            + library_space + (target_space if shared else 0))
             db.execute("INSERT INTO recovery VALUES(1,?)", (journal,))
+            db.executemany("INSERT INTO metadata VALUES(?,?)", ((s.key, s.encoded()) for s in steps))
 
         try:
             # The safety snapshot may have consumed some of the target volume.
@@ -748,16 +947,21 @@ class Vault:
                 if current_rules.fingerprint != rules.fingerprint:
                     raise ValueError("Exclusions changed during the file operation.")
                 current_rules.check(op["path"])
-                self._files.write(op["path"], raw, op["before"], op["new_mode"], op["nonce"])
+                with self._files.publication(steps[index].observe):
+                    self._files.write(op["path"], raw, op["before"], op["new_mode"], op["nonce"])
+                steps[index].verify(self._files)
                 if raw is not None:
                     target_space -= len(raw)
                     checked += len(raw)
             with db:
                 after = self._capture(db, reason, True)
                 verified = _versions(db, after["id"])
-                for op in operations:
+                for step in steps:
+                    op = step.op
                     if verified.get(op["path"], (None,))[0] != op["after"]:
                         raise ValueError("File contents changed during application.")
+                    step.verify(self._files)
+                db.executemany("DELETE FROM metadata WHERE key=?", ((s.key,) for s in steps))
                 db.execute("DELETE FROM recovery")
         except BaseException:
             # The backup and undo journal have committed. If rollback cannot
@@ -772,53 +976,74 @@ class Vault:
         return {"backup": backup, "snapshot": after, "restored": len(operations)}
 
     def _recover(self, db: sqlite3.Connection) -> bool:
-        """Replay an interrupted undo log idempotently, never overwriting a third value."""
-        row = db.execute("SELECT journal FROM recovery WHERE singleton=1").fetchone()
-        if row is None:
-            return True
-        journal = json.loads(row[0])
+        """Undo only proven publications, retaining ambiguous work for safe recovery."""
+        errors = (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError,
+                  IndexError, OverflowError, RecursionError)
         try:
+            row = db.execute("SELECT journal FROM recovery WHERE singleton=1").fetchone()
+            receipts = db.execute("SELECT count(*) FROM metadata WHERE key GLOB ?",
+                                  (_Publication.PREFIX + "*",)).fetchone()[0]
+            if row is None:
+                return receipts == 0
+            journal = json.loads(row[0])
+            legacy = "protocol" not in journal
             rules = IgnoreRules(self.root)
-            if journal["ignore"] != rules.fingerprint:
+            prefix = "" if legacy else _Publication.PREFIX
+            items = journal["items"]
+            if (journal["ignore"] != prefix + rules.fingerprint
+                    or not isinstance(items, list) or not 0 < len(items) <= MAX_ENTRIES
+                    or (not legacy and journal["protocol"] != 2)
+                    or receipts != (0 if legacy else len(items))):
                 return False
             backup = _versions(db, journal["backup"])
-        except (OSError, ValueError):
+            self._check_selection([op["path"] for op in items], {op["path"]: op["before"] for op in items})
+            steps = []
+            for op in items:
+                path = op["path"]
+                if (not re.fullmatch("[0-9a-f]{32}", op["nonce"])
+                        or backup.get(path, (None,))[0] != op["before"]):
+                    return False
+                if legacy:
+                    # Legacy journals contain the whole plan with no evidence
+                    # that any one item was published. Never infer a write.
+                    target = self._files.target(rules.check(path))
+                    try:
+                        target.with_name(TEMP_PREFIX + op["nonce"]).lstat()
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        return False
+                    if self._files.current(path)[0] != op["before"]:
+                        return False
+                else:
+                    step = _Publication(db, journal["backup"], op)
+                    step.load()
+                    steps.append(step)
+            if len({s.key for s in steps}) != len(steps):
+                return False
+        except errors:
             return False
+
         complete = True
-        for op in reversed(journal["items"]):
+        created = {}
+        for step in reversed(steps):
             try:
-                path = rules.check(op["path"])
-                if not re.fullmatch("[0-9a-f]{32}", op["nonce"]):
-                    return False
-                if backup.get(path, (None,))[0] != op["before"]:
-                    return False
-                temp = self._files.target(path).with_name(TEMP_PREFIX + op["nonce"])
-                try:
-                    check_regular(temp.lstat())
-                    temp.unlink()
-                except FileNotFoundError:
-                    pass
-                actual, _ = self._files.current(path)
-                if actual == op["before"]:
-                    continue
-                if actual != op["after"]:
-                    complete = False
-                    continue
-                raw = None if op["before"] is None else _content(db, op["before"])
-                self._files.write(path, raw, actual, op["mode"], op["nonce"])
-            except (OSError, ValueError):
+                step.rollback(self._files, rules)
+                created.update(step.record["directories"])
+            except errors:
                 complete = False
-        for path in journal["created_dirs"]:
+        if not complete:
+            return False
+        for path in sorted(created, key=lambda d: (d.count("/"), d), reverse=True):
             try:
-                folder = self._files.target(rules.check(path))
-                directory_identity(folder)
-                folder.rmdir()  # Never recursively remove externally created data.
+                self._files.cleanup_entry(self._files.target(rules.check(path)), created[path], folder=True)
             except (OSError, ValueError):
+                # A replaced or occupied directory is no longer ours to remove.
                 pass
-        if complete:
-            with db:
-                db.execute("DELETE FROM recovery")
-        return complete
+        with db:
+            db.executemany("DELETE FROM metadata WHERE key=?", ((s.key,) for s in steps))
+            db.execute("DELETE FROM recovery")
+        return True
 
     def prune(self, keep: int) -> dict:
         """Explicit retention, never automatic. Reclaim only unreferenced blocks."""
@@ -983,9 +1208,11 @@ class RescueVault:
     """Read registered snapshots without opening, recreating or repairing a lost checkout."""
 
     def __init__(self, data: Path, root_key: str, root_device: str, root_number: str, *,
-                 checkpoint: str | None = None, other_ids: tuple[str, ...] = ()):
+                 checkpoint: str | None = None, other_ids: tuple[str, ...] = (),
+                 project_id: str | None = None):
         try:
             self.data = Path(data)
+            self._project_id = project_id
             self._data_identity = trusted_directory(self.data)
             self._original = Path(root_key)
             self._folder = (int(root_device), int(root_number))
@@ -1000,17 +1227,8 @@ class RescueVault:
         # A vault commit can precede the registry update, including two
         # snapshots for a restore. Match the last indexed snapshot anywhere
         # in this transaction, never require it to still be the newest.
-        registered = json.loads(self._checkpoint)
-        anchor = registered.get("id") if isinstance(registered, dict) else None
-        if not isinstance(anchor, str) or not re.fullmatch("[0-9a-f]{32}", anchor):
+        if not _registered_history(db, self._checkpoint, self._other_ids):
             raise ValueError("rescue_unavailable")
-        rows = db.execute("SELECT detail FROM snapshots WHERE id=? LIMIT 2", (anchor,)).fetchall()
-        if len(rows) != 1 or json.loads(rows[0][0]) != registered:
-            raise ValueError("rescue_unavailable")
-        for key in self._other_ids:
-            if (not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key)
-                    or db.execute("SELECT 1 FROM snapshots WHERE id=? LIMIT 1", (key,)).fetchone()):
-                raise ValueError("rescue_unavailable")
 
     @contextmanager
     def _read(self) -> Iterator[sqlite3.Connection]:
@@ -1027,6 +1245,8 @@ class RescueVault:
                         db.execute("BEGIN")
                         if (db.execute("PRAGMA user_version").fetchone()[0] != 1
                                 or _metadata(db, "binding") != self._expected):
+                            raise ValueError("rescue_unavailable")
+                        if self._project_id is not None and _metadata(db, "project_id") not in (None, self._project_id):
                             raise ValueError("rescue_unavailable")
                         if self._checkpoint is not None:
                             self._check_registration(db)

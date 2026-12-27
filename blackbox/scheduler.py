@@ -18,7 +18,10 @@ from typing import Any
 
 from . import adapters
 from .jobs_activity import Activity, category
-from .jobs_plan import current_test_receipt, instructions, owns, plan, review_events, review_result, roles
+from .jobs_plan import (
+    current_test_receipt, existing_tests, instructions, owns, plan, review_events, review_result, roles,
+    worker_roles,
+)
 from .jobs_process import execute
 from .jobs_workspace import Workspaces
 from .privacy import contains_secret, redact
@@ -41,11 +44,21 @@ _PROVIDERS = ("codex", "claude", "gemini", "antigravity")
 _HOME_KEYS = {"codex": "CODEX_HOME", "claude": "CLAUDE_CONFIG_DIR", "gemini": "GEMINI_CLI_HOME"}
 _DAG = {"implementation": [], "tests": [], "review": ["implementation", "tests"]}
 _CORRUPT = "This collaboration record is incomplete. Start a new run from a protected snapshot."
+_MOVED = "The original workspace could not be verified at this location. The saved record is unchanged."
 _DENIED = {"status": "failed", "error": "agent_disabled",
            "detail": "This agent is no longer authorized. Select another approved agent."}
 _ROUTE_ERROR = {"status": "failed", "error": "route_unavailable",
                 "detail": "The required local launch settings could not be verified. No agent was started."}
 _LOOPBACK = re.compile(r"http://(?:127\.0\.0\.1|localhost|\[::1\]):([1-9][0-9]{0,4})/?", re.I)
+
+
+class _MovedWorkspace(ValueError):
+    """A well-formed old run that must not be opened or dispatched here."""
+
+    def __init__(self, run: dict):
+        super().__init__("workspace_moved")
+        self.goal = run.get("goal")
+        self.agents = run["_agents"]
 
 
 @dataclass
@@ -120,12 +133,13 @@ def _failure(code: int, message: str) -> tuple[str, str]:
 
 def _combine(run: dict) -> None:
     proposals, sources, conflicts = {}, {}, set()
+    scope = run["plan"].get("scope", "team")
     for task in run["tasks"]:
         if task["id"] == "review":
             continue
         for path, value in task["_changes"].items():
             key = path_key(path)
-            if not owns(task["id"], path):
+            if not owns(task["id"], path, scope=scope):
                 conflicts.add(path)
             if key in sources:
                 conflicts.update([path, sources[key]])
@@ -135,6 +149,31 @@ def _combine(run: dict) -> None:
     run["_proposal"] = proposals
     run["changes"] = len(proposals)
     run["conflicts"] = sorted(conflicts)
+
+
+def _fingerprint(value) -> str:
+    return sha256(json.dumps(value, separators=(",", ":")).encode()).hexdigest()
+
+
+def _scope_binding(run: dict) -> str:
+    """Detect an altered file scope or a changed test target set after a restart."""
+    contract = [[task[k] for k in ("id", "scope", "acceptance", "depends")] for task in run["tasks"]]
+    return _fingerprint(["scope-v1", run["id"], run["_snapshot"], run["plan"]["scope"],
+                         contract, run.get("_suite_digest")])
+
+
+def _dependencies(run: dict) -> dict:
+    scope = run["plan"].get("scope", "team")
+    if scope == "team":
+        if "_scope_binding" in run or "_suite_digest" in run:
+            raise ValueError
+        return _DAG
+    writers = worker_roles(scope)
+    if (run.get("_handoff") or run["plan"].get("handoff")
+            or run.get("_scope_binding") != _scope_binding(run)
+            or any(r["owners"] != list(writers) for r in run["plan"]["requirements"])):
+        raise ValueError
+    return {**{role: [] for role in writers}, "review": list(writers)}
 
 
 def _history_binding(run: dict) -> str:
@@ -176,13 +215,19 @@ def _review_binding(run: dict, verdict: dict, evidence: list) -> str:
 def _current_approval(run: dict) -> bool:
     task = _task(run, "review")
     verdict, evidence = run["review"], task.get("evidence")
+    targets = list(run["_proposal"])
+    if run["plan"].get("scope") in ("implementation", "docs"):
+        receipt = verdict.get("test_receipt")
+        targets = receipt.get("matched_files") if isinstance(receipt, dict) else None
+        if not isinstance(targets, list) or not targets or _fingerprint(targets) != run.get("_suite_digest"):
+            return False
     return (verdict["verdict"] == "approve" and verdict.get("tests") == "passed"
             and bool(run["_proposal"]) and not run["conflicts"]
             and all(t["status"] == "done" and t["attempt"] > 0 for t in run["tasks"])
             and verdict.get("reviewed_files") == sorted(run["_proposal"])
             and type(task.get("exit_code")) is int and task["exit_code"] == 0 and not task.get("error")
             and isinstance(evidence, list) and bool(evidence)
-            and current_test_receipt(verdict, list(run["_proposal"]))
+            and current_test_receipt(verdict, targets)
             and bool(task.get("_review_binding"))
             and task["_review_binding"] == _review_binding(run, verdict, evidence))
 
@@ -294,6 +339,18 @@ class Scheduler:
                 owner = self._db.execute("SELECT value FROM metadata WHERE key='scope'").fetchone()
                 if owner[0] != identity:
                     raise ValueError("This queue belongs to another protected project.")
+                registered = getattr(self.vault, "project_id", None)
+                if isinstance(registered, str):
+                    marker = self._db.execute("SELECT value FROM metadata WHERE key='project_id'").fetchone()
+                    if marker is None:
+                        # Before queue ownership was recorded, every valid run
+                        # referenced its own protected project's immutable base.
+                        refs = self._db.execute("SELECT CASE WHEN json_valid(payload) "
+                                                "THEN json_extract(payload, '$._snapshot') END FROM runs")
+                        self.vault.require_queue_history(item[0] for item in refs)
+                        self._db.execute("INSERT INTO metadata VALUES ('project_id',?)", (registered,))
+                    elif marker[0] != registered:
+                        raise ValueError("history_mismatch")
             self._recover()
         except BaseException:
             self._pool.shutdown()
@@ -348,22 +405,35 @@ class Scheduler:
         try:
             run = json.loads(raw)
             tasks = run["tasks"]
+            dependencies = _dependencies(run)
             if (run["id"] != run_id or not re.fullmatch("[a-f0-9]{32}", run_id)
                     or not isinstance(run["_context"], str) or len(run["_context"]) > 32_000
                     or not isinstance(run["plan"].get("requirements", []), list)
                     or any(not isinstance(r, dict) for r in run["plan"].get("requirements", []))
-                    or [t["id"] for t in tasks] != list(_DAG)):
+                    or [t["id"] for t in tasks] != list(dependencies)):
                 raise ValueError
+            moved = []
             for task in tasks:
                 role, choice = task["id"], task["_choice"]
-                if (task["depends"] != _DAG[role] or type(choice) is not int or choice < 0
+                if (task["depends"] != dependencies[role] or type(choice) is not int or choice < 0
                         or run["_agents"][choice]["id"] != task["agent"]
                         or run["_agents"][choice]["label"] != task["label"]):
+                    raise ValueError
+                scope = run["plan"].get("scope", "team")
+                if scope != "team" and any(
+                    value is None or not owns(role, path, scope=scope)
+                    for path, value in task.get("_seed", {}).items()
+                ):
                     raise ValueError
                 if task["attempt"]:
                     path = self._work.path(run_id, role, task["attempt"])
                     if str(path) != task["workspace"]:
-                        raise ValueError
+                        # Lexical check only. Never resolve, open or query the old location.
+                        prior = Path(task["workspace"])
+                        if (not prior.is_absolute() or ".." in prior.parts or "\0" in str(prior)
+                                or str(prior).startswith(("\\\\", "//")) or prior.parts[-3:] != path.parts[-3:]):
+                            raise ValueError
+                        moved.append(task)
             if run["_mode"] == "committing" and not run.get("_commit"):
                 raise ValueError
             applied = run["_applied"] + run.get("_commit", [])
@@ -383,9 +453,22 @@ class Scheduler:
                     raise ValueError
             if run["_context"]:
                 _history_binding(run)  # validate recipient and snapshot fields before any preview
+            if moved:
+                # Require every moved attempt to identify the same physical directory,
+                # queue, vault and OS user. A matching suffix alone is never evidence.
+                try:
+                    for task in moved:
+                        folder = self._work.check_workspace(run_id, task, moved=True)
+                        task["workspace"] = str(folder)
+                    for agent in run["_agents"]:
+                        self._verify_profile(agent)
+                except (OSError, ValueError):
+                    raise _MovedWorkspace(run) from None
             if _expire_review(run):
                 _derive_state(run)
             return run
+        except _MovedWorkspace:
+            raise
         except (TypeError, ValueError, IndexError, KeyError, AttributeError, RecursionError):
             raise ValueError(_CORRUPT) from None
 
@@ -442,6 +525,16 @@ class Scheduler:
             self._flush_pending()
             return self._view(self._load(run_id))
 
+    def workspace_path(self, run_id: str, task_id: str) -> Path:
+        """Only expose a current, validated attempt, never a path supplied by the caller."""
+        with self._lock:
+            task = _task(self._load(run_id), task_id)
+            if (not task.get("workspace") or not task.get("attempt")
+                    or task.get("_quarantined_attempt") == task["attempt"]):
+                raise ValueError("invalid_run")
+            folder = self._work.check_workspace(run_id, task)
+            return local_folder(str(folder))
+
     def _view(self, run: dict) -> dict:
         """A volatile completion is neither a live process nor a durable success."""
         result = _public(run)
@@ -476,9 +569,13 @@ class Scheduler:
             for key, created, raw in rows:
                 try:
                     result.append(self._view(self._decode(key, raw)))
-                except ValueError:
-                    result.append({"id": key, "at": created, "updated": created, "goal": _CORRUPT,
-                                   "status": "blocked", "error": "queue_corrupt", "detail": _CORRUPT,
+                except ValueError as exc:
+                    moved = isinstance(exc, _MovedWorkspace)
+                    detail = _MOVED if moved else _CORRUPT
+                    result.append({"id": key, "at": created, "updated": created,
+                                   "goal": exc.goal if moved and isinstance(exc.goal, str) else detail,
+                                   "status": "blocked", "error": "workspace_moved" if moved else "queue_corrupt",
+                                   "detail": detail,
                                    "tasks": [], "review": dict(_PENDING), "changes": 0,
                                    "conflicts": [], "authorized": []})
             return result
@@ -512,11 +609,13 @@ class Scheduler:
         with self._lock:
             for run_id, raw in self._db.execute("SELECT id,payload FROM runs"):
                 try:
-                    run = self._decode(run_id, raw)
+                    agents = self._decode(run_id, raw)["_agents"]
+                except _MovedWorkspace as exc:
+                    agents = exc.agents  # A frozen queue still reserves its original profile.
                 except ValueError:
                     continue
                 if any(a["id"] == provider and a.get("profile") and Path(a["profile"]) == Path(profile)
-                       for a in run["_agents"]):
+                       for a in agents):
                     return True
             return False
 
@@ -661,10 +760,14 @@ class Scheduler:
             # An unavailable authorization source can never grant new access.
             return False
 
-    def start(self, goal: str, agents: list[dict], *, context: str = "") -> dict:
-        return self._new_run(goal, agents, context=context, handoff=False)
+    def start(self, goal: str, agents: list[dict], *, context: str = "", scope: str = "team") -> dict:
+        return self._new_run(goal, agents, context=context, handoff=False, scope=scope)
 
-    def _new_run(self, goal: str, agents: list[dict], *, context: str, handoff: bool) -> dict:
+    def _new_run(self, goal: str, agents: list[dict], *, context: str, handoff: bool,
+                 scope: str = "team") -> dict:
+        worker_roles(scope)
+        if handoff and scope != "team":
+            raise ValueError("invalid_scope")
         if not isinstance(goal, str) or not goal.strip() or len(goal) > 32_000 or "\0" in goal:
             raise ValueError("Enter one project request, up to 32,000 characters.")
         if not isinstance(context, str) or len(context) > 32_000 or "\0" in context:
@@ -690,7 +793,7 @@ class Scheduler:
                 raise ValueError("A current protected baseline is required.")
             baseline = self.vault.manifest(snapshot["id"])
             context = redact(context)
-            blueprint = plan(goal, list(baseline), context=context, handoff=handoff)
+            blueprint = plan(goal, list(baseline), context=context, handoff=handoff, scope=scope)
             run = {
                 "id": fresh_id(), "at": utc(), "goal": goal, "_context": context,
                 "_agents": selected, "_snapshot": snapshot["id"], "_mode": "active", "_handoff": handoff,
@@ -709,6 +812,12 @@ class Scheduler:
                     "workspace": None, "files": [], "_changes": {}, "output": "", "evidence": [],
                     "attempts": [], "_retries": 0, "feedback": "", "error": None, "activity": None,
                 })
+            if scope != "team":
+                if scope in ("implementation", "docs"):
+                    # Retain only the target fingerprint, not an extra copy of
+                    # every private baseline test path in the public plan.
+                    run["_suite_digest"] = _fingerprint(existing_tests(baseline))
+                run["_scope_binding"] = _scope_binding(run)
             if context:
                 run["_history_approval"] = _history_binding(run)
             self._save(run)
@@ -740,6 +849,7 @@ class Scheduler:
             if key in self._active or not _eligible(run, task):
                 continue
             task["attempt"] = self._next_attempt(run_id, task)
+            task.pop("_workspace_identity", None)
             folder = self._work.path(run_id, task["id"], task["attempt"])
             task.update(status="running", detail="Preparing a separate working copy.", started_at=utc(),
                         finished_at=None, workspace=str(folder), pid=None, output="", evidence=[], error=None,
@@ -866,7 +976,8 @@ class Scheduler:
                     "detail": "Preparing the work folder timed out before the agent started."}
         if active.cancel.is_set():
             return {}
-        self._update_live(key, _materialized=task["attempt"])
+        task["_workspace_identity"] = self._work.workspace_identity(run["id"], task)
+        self._update_live(key, _materialized=task["attempt"], _workspace_identity=task["_workspace_identity"])
         material = self._work.review_material(run) if review else ""
         prompt = instructions(run, task, material, workspace=workspace) if review else instructions(run, task, material)
         profile = Path(agent["profile"]) if agent["profile"] else None
@@ -937,8 +1048,10 @@ class Scheduler:
             issue, message = _failure(result.code, diagnostic + "\n" + result.stderr)
             return {**fields, "status": "failed", "error": issue, "detail": message}
         self._update_live(key, status="collecting", detail="Checking the files and recording evidence.")
+        scope = run["plan"].get("scope", "team")
         if review:
             expected = self.vault.manifest(run["_snapshot"])
+            suite = existing_tests(expected) if scope in ("implementation", "docs") else None
             for path, value in additions.items():
                 if value is None:
                     expected.pop(path, None)
@@ -947,10 +1060,11 @@ class Scheduler:
             if self._work.collect(run, task, baseline=expected):
                 return {**fields, "status": "failed", "error": "review_write",
                         "detail": "The reviewer modified its working copy. The review cannot be trusted."}
-            verdict = review_result(parsed["text"], review_events(parsed), list(additions), workspace=workspace)
+            verdict = review_result(parsed["text"], review_events(parsed), list(additions), workspace=workspace,
+                                    baseline_tests=suite)
             verdict["reason"] = self._clean(verdict["reason"], run, settings)
             return self._completed_review(run, verdict, fields)
-        return {**fields, **self._result(task["id"], self._work.collect(run, task))}
+        return {**fields, **self._result(task["id"], self._work.collect(run, task), scope=scope)}
 
     @staticmethod
     def _completed_review(run: dict, verdict: dict, fields: dict) -> dict:
@@ -960,10 +1074,10 @@ class Scheduler:
         return result
 
     @staticmethod
-    def _result(role: str, proposals: dict) -> dict:
+    def _result(role: str, proposals: dict, *, scope: str = "team") -> dict:
         if not proposals:
             return {"status": "failed", "error": "no_changes", "detail": "No eligible file changes were found."}
-        conflicts = [p for p in proposals if not owns(role, p)]
+        conflicts = [p for p in proposals if not owns(role, p, scope=scope)]
         return {
             "_changes": proposals, "files": list(proposals),
             "status": "blocked" if conflicts else "done",
@@ -1054,7 +1168,8 @@ class Scheduler:
             task["_retries"] += 1
             self._retain_partial(run, task)
             choices = run["_agents"]
-            if task["error"] == "offline" and not _fixed_provider(run, choices[task["_choice"]]):
+            keep_reviewer = task["id"] == "review" and run["plan"].get("scope", "team") != "team"
+            if task["error"] == "offline" and not keep_reviewer and not _fixed_provider(run, choices[task["_choice"]]):
                 backup = next((i for i, a in enumerate(choices) if a["id"] != task["agent"]), None)
                 if backup is not None:
                     self._assign(task, choices, backup)
@@ -1149,21 +1264,22 @@ class Scheduler:
             proposals = self._work.collect(run, task)
         except (ValueError, OSError):
             return
-        task["_seed"] = {
-            path: value for path, value in proposals.items() if owns(task["id"], path) and value is not None
-        }
+        scope = run["plan"].get("scope", "team")
+        task["_seed"] = {path: value for path, value in proposals.items()
+                         if value is not None and owns(task["id"], path, scope=scope)}
 
     def _prepare_manual(self, run: dict, task: dict) -> None:
         if task["id"] == "review":
             raise ValueError("Independent review must use a separate agent. Reassign it or take over a source task.")
         if task.get("_materialized") == task["attempt"]:
-            folder = self._work.path(run["id"], task["id"], task["attempt"])
+            folder = self._work.check_workspace(run["id"], task)
             if folder.is_dir() and local_folder(str(folder)).is_relative_to(self.data):
                 task["workspace"] = str(folder)
                 return
         attempt = self._next_attempt(run["id"], task)
         folder = self._work.materialize(run, {**task, "attempt": attempt}, task.get("_seed", {}), threading.Event())
         task.update(workspace=str(folder), attempt=attempt, _materialized=attempt)
+        task["_workspace_identity"] = self._work.workspace_identity(run["id"], task)
 
     @staticmethod
     def _invalidate_review(run: dict, task: dict) -> None:
@@ -1194,7 +1310,8 @@ class Scheduler:
             # historical requirement when only its new summary was shown to the user.
             handoff = run.get("_handoff", run["goal"] in _LEGACY_HANDOFF_GOALS and run["plan"].get("handoff"))
             baseline = self.vault.manifest(run["_snapshot"])
-            checked = plan(run["goal"], list(baseline), context=text, handoff=handoff)
+            checked = plan(run["goal"], list(baseline), context=text, handoff=handoff,
+                           scope=run["plan"].get("scope", "team"))
             if (checked != run["plan"] or any(task[k] != expected[k]
                     for task, expected in zip(run["tasks"], roles(checked))
                     for k in ("id", "scope", "acceptance"))):
@@ -1281,6 +1398,13 @@ class Scheduler:
                     if action == "reassign":
                         if task.get("error") == "quota" and selected["id"] == task["agent"] and choice != task["_choice"]:
                             raise ValueError("Do not switch accounts to bypass a provider's quota.")
+                    # Retrying just the reviewer would spend another turn testing
+                    # the old baseline. Preserve the review and all workers.
+                    if (task_id == "review" and action in ("retry", "reassign")
+                            and not run["_applied"] and run.get("_proposal")
+                            and any(row.get("review_drift") for row in self._work.preview(run))):
+                        self._previews.pop(run_id, None)
+                        raise ValueError("review_drift")
                     if action == "complete" and task["status"] != "manual":
                         raise ValueError("Take over the task before saving manual work.")
                     if action == "takeover" and task_id == "review":
@@ -1319,7 +1443,7 @@ class Scheduler:
                 if action == "complete":
                     changes = self._work.collect(run, task)
                     self._invalidate_review(run, task)
-                    task.update(self._result(task_id, changes))
+                    task.update(self._result(task_id, changes, scope=run["plan"].get("scope", "team")))
                     task.update(finished_at=utc(), pid=None, exit_code=None, evidence=[], output="Manual edits.")
                     self._archive(task)
                 elif action == "takeover":
@@ -1377,7 +1501,11 @@ class Scheduler:
             if run["status"] != "ready" or not _current_approval(run):
                 raise ValueError("An independent review with passing test evidence is required before integration.")
             previous = self._previews.get(run_id, {})
-            current = {item["path"]: item for item in self._work.preview(run)}
+            rows, expected_manifest = self._work.merge_comparison(run)
+            if any(row.get("review_drift") for row in rows):
+                self._previews.pop(run_id, None)
+                raise ValueError("review_drift")
+            current = {item["path"]: item for item in rows}
             changes = {}
             for path in paths:
                 row = current.get(path)
@@ -1391,7 +1519,8 @@ class Scheduler:
             run.update(_mode="committing", _commit=paths, detail="Creating a safety backup and applying approved files.")
             self._save(run)
             try:
-                receipt = self.vault.apply_changes(changes, expected, reason="merge")
+                receipt = self.vault.apply_changes(changes, expected, reason="merge",
+                                                   expected_manifest=expected_manifest)
             except BaseException:
                 run.pop("_commit", None)
                 run["_mode"] = "active"

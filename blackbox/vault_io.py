@@ -12,8 +12,8 @@ from typing import Iterator
 from uuid import uuid4
 
 from .vault_paths import (
-    Excluded, TEMP_PREFIX, check_portable_tree, check_regular, decode_source, digest,
-    identity, is_link, read_regular, validate_path,
+    Excluded, MAX_FILE_BYTES, TEMP_PREFIX, check_portable_tree, check_regular, decode_source, digest,
+    identity, is_link, read_regular, stamp, validate_path,
 )
 
 
@@ -113,7 +113,7 @@ def trusted_directory(path: Path) -> tuple[int, int]:
     return identity(info)
 
 
-def _publish_new(staging: Path, destination: Path) -> None:
+def _publish_new(staging: Path, destination: Path, *, directory: int | None = None) -> None:
     """Publish a completed file or folder without replacing an existing entry."""
     if os.name == "nt":
         os.rename(staging, destination)
@@ -124,13 +124,22 @@ def _publish_new(staging: Path, destination: Path) -> None:
 
     libc = ctypes.CDLL(None, use_errno=True)
     src, dst = os.fsencode(staging), os.fsencode(destination)
+    if directory is not None and any(p.name != str(p) or p.name == ".." for p in (staging, destination)):
+        raise ValueError("invalid_directory")
     if sys.platform == "linux" and hasattr(libc, "renameat2"):
-        result = libc.renameat2(-100, src, -100, dst, 1)  # AT_FDCWD, RENAME_NOREPLACE
-    elif sys.platform == "darwin" and hasattr(libc, "renamex_np"):
-        result = libc.renamex_np(src, dst, 4)  # RENAME_EXCL
+        fd = -100 if directory is None else directory  # AT_FDCWD for absolute paths only
+        publish, args = libc.renameat2, (fd, src, fd, dst, 1)  # RENAME_NOREPLACE
+    elif sys.platform == "darwin" and directory is not None and hasattr(libc, "renameatx_np"):
+        publish, args = libc.renameatx_np, (directory, src, directory, dst, 4)  # RENAME_EXCL
+    elif sys.platform == "darwin" and directory is None and hasattr(libc, "renamex_np"):
+        publish, args = libc.renamex_np, (src, dst, 4)  # RENAME_EXCL
     else:
         raise ValueError("rescue_incomplete")
-    if result:
+    pair = (ctypes.c_int, ctypes.c_char_p)
+    publish.argtypes = (*pair, *pair, ctypes.c_uint) if len(args) == 5 else (
+        ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+    publish.restype = ctypes.c_int
+    if publish(*args):
         raise OSError(ctypes.get_errno(), "rescue_incomplete")
 
 
@@ -139,6 +148,36 @@ def new_project(destination: Path, owner: tuple[int, int]) -> Iterator[Path]:
     """Publish only a verified new tree. Never scrub an unknown or altered directory."""
     parent = destination.parent
     staging = destination.with_name(destination.name + ".incomplete")
+    if os.name != "nt":
+        if trusted_directory(parent) != owner:
+            raise ValueError("rescue_stale")
+        with _posix_parent(parent, owner, parent) as (fd, verify):
+            try:
+                _current_at(fd, destination.name, None)
+                os.mkdir(staging.name, 0o700, dir_fd=fd)
+            except FileExistsError:
+                raise ValueError("rescue_destination") from None
+            try:
+                initial = os.stat(staging.name, dir_fd=fd, follow_symlinks=False)
+                created = identity(initial)
+                if (not stat.S_ISDIR(initial.st_mode) or initial.st_dev != owner[0]
+                        or initial.st_uid != os.geteuid() or stat.S_IMODE(initial.st_mode) != 0o700):
+                    raise ValueError("rescue_incomplete")
+                verify()
+                if trusted_directory(staging) != created:
+                    raise ValueError("rescue_incomplete")
+                yield staging
+                verify()
+                if identity(os.stat(staging.name, dir_fd=fd, follow_symlinks=False)) != created:
+                    raise ValueError("rescue_incomplete")
+                _publish_new(Path(staging.name), Path(destination.name), directory=fd)
+                os.fsync(fd)
+                verify()
+                if identity(os.stat(destination.name, dir_fd=fd, follow_symlinks=False)) != created:
+                    raise ValueError("rescue_incomplete")
+            except (ValueError, OSError) as exc:
+                raise ValueError("rescue_incomplete") from exc
+        return
     with _pin_directory(parent):
         if trusted_directory(parent) != owner:
             raise ValueError("rescue_stale")
@@ -200,12 +239,217 @@ def write_new_export(destination: Path, owner: tuple[int, int], body: bytes) -> 
                     pass
 
 
+@contextmanager
+def _posix_parent(root: Path, owner: tuple[int, int], parent: Path, *, create=False, observe=None):
+    """Walk from / without following links. Keep every directory open through publication."""
+    if (not root.is_absolute() or root == Path("/") or root.anchor != "/" or ".." in parent.parts
+            or not parent.is_relative_to(root) or not hasattr(os, "O_NOFOLLOW")
+            or not hasattr(os, "O_DIRECTORY")):
+        raise ValueError("invalid_directory")
+    links = []
+
+    def verify():
+        for ancestor, name, expected in links:
+            item = os.stat(name, dir_fd=ancestor, follow_symlinks=False)
+            if not stat.S_ISDIR(item.st_mode) or identity(item) != expected:
+                raise Excluded("link_or_special")
+
+    with ExitStack() as stack:
+        flags = os.O_DIRECTORY | os.O_NOFOLLOW
+        # Traversing an ancestor only requires search permission on Linux.
+        search = flags | getattr(os, "O_PATH", os.O_RDONLY)
+        fd = os.open("/", search)
+        stack.callback(os.close, fd)
+        for depth, name in enumerate(parent.parts[1:], 2):
+            inside = depth > len(root.parts)
+            access = flags | os.O_RDONLY if depth >= len(root.parts) else search
+            made = False
+            try:
+                child = os.open(name, access, dir_fd=fd)
+            except FileNotFoundError:
+                if not create or not inside:
+                    raise
+                verify()
+                os.mkdir(name, 0o700, dir_fd=fd)
+                made = True
+                os.fsync(fd)
+                child = os.open(name, access, dir_fd=fd)
+            stack.callback(os.close, child)
+            current = identity(os.fstat(child))
+            if ((depth == len(root.parts) and current != owner)
+                    or (inside and current[0] != owner[0])):
+                raise Excluded("link_or_special")
+            links.append((fd, name, current))
+            if made and observe:
+                verify()
+                observe("directory", "/".join(parent.parts[len(root.parts):depth]), os.fstat(child), None)
+            fd = child
+        verify()
+        yield fd, verify
+
+
+def _current_at(directory: int, name: str, expected: str | None):
+    """Verify the reviewed bytes on the exact directory used for the mutation."""
+    try:
+        item = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        if expected is None:
+            return None
+        raise ValueError("File edited after preview. Review the changes again.") from None
+    if expected is None:
+        raise FileExistsError
+    check_regular(item)
+    if item.st_size > MAX_FILE_BYTES:
+        raise Excluded("too_large")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as stream:
+        if stamp(os.fstat(stream.fileno())) != stamp(item):
+            raise Excluded("link_or_special")
+        data = stream.read(item.st_size + 1)
+        if (len(data) != item.st_size or digest(data) != expected
+                or stamp(os.fstat(stream.fileno())) != stamp(item)
+                or stamp(os.stat(name, dir_fd=directory, follow_symlinks=False)) != stamp(item)):
+            raise ValueError("File edited after preview. Review the changes again.")
+    decode_source(data)
+    return item
+
+
+def _recheck_at(directory: int, name: str, item: os.stat_result) -> None:
+    """Narrow the last race window after checking the directory chain."""
+    current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    if current.st_nlink != 1 or stamp(current) != stamp(item):
+        raise ValueError("File edited after preview. Review the changes again.")
+
+
+def _write_at(directory: int, verify, name: str, temp: str, content: bytes | None,
+              expected: str | None, mode: int, observe=None) -> None:
+    parent = identity(os.fstat(directory))
+    if content is None:
+        current = _current_at(directory, name, expected)
+        if current is not None:
+            if observe:
+                observe("prepared", parent, current, None)
+            verify()
+            _recheck_at(directory, name, current)
+            os.unlink(name, dir_fd=directory)
+            os.fsync(directory)
+            verify()
+            if observe:
+                observe("published", parent, None, None)
+        return
+
+    flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    with os.fdopen(os.open(temp, flags, 0o600, dir_fd=directory), "w+b") as stream:
+        fd = stream.fileno()
+        created = identity(os.fstat(fd))
+        published = False
+        try:
+            # Even a restrictive umask or a volume that ignores Unix mode bits
+            # must not make a restored file public while its bytes are staged.
+            os.fchmod(fd, 0o600)
+            info = os.fstat(fd)
+            if (stat.S_IMODE(info.st_mode) != 0o600 or info.st_uid != os.geteuid()
+                    or info.st_nlink != 1):
+                raise PermissionError("Private file permissions unavailable.")
+            stream.write(content)
+            stream.flush()
+            os.fsync(fd)
+            saved = os.fstat(fd)
+            stream.seek(0)
+            if saved.st_size != len(content) or stream.read(len(content) + 1) != content:
+                raise ValueError("Staged bytes failed verification.")
+            current = _current_at(directory, name, expected)
+            # Restoring content must not add grants or make an existing file
+            # executable. Newly created files only retain the owner's bits.
+            final_mode = mode & 0o700
+            if current is not None:
+                if current.st_uid != info.st_uid or (current.st_mode & 0o070 and current.st_gid != info.st_gid):
+                    raise PermissionError("Cannot preserve existing file ownership.")
+                final_mode = current.st_mode & 0o777
+            if not final_mode & 0o400:
+                raise PermissionError("Owner read permission is required.")
+            if observe:
+                observe("prepared", parent, current, saved)
+            verify()
+            _recheck_at(directory, temp, saved)
+            if current is None:
+                try:
+                    _publish_new(Path(temp), Path(name), directory=directory)
+                except FileExistsError:
+                    if observe:
+                        observe("collision", parent, None, None)
+                    raise
+            else:
+                _recheck_at(directory, name, current)
+                os.replace(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
+            published = True
+            if identity(os.stat(name, dir_fd=directory, follow_symlinks=False)) != created:
+                raise Excluded("link_or_special")
+            if final_mode != 0o600:
+                os.fchmod(fd, final_mode)
+                if stat.S_IMODE(os.fstat(fd).st_mode) != final_mode:
+                    raise PermissionError("Cannot preserve file permissions.")
+                os.fsync(fd)
+            os.fsync(directory)
+            verify()
+            if observe:
+                published_info = os.fstat(fd)
+                _recheck_at(directory, name, published_info)
+                observe("published", parent, published_info, None)
+        finally:
+            if not published:
+                try:
+                    if identity(os.stat(temp, dir_fd=directory, follow_symlinks=False)) == created:
+                        os.unlink(temp, dir_fd=directory)
+                except FileNotFoundError:
+                    pass
+
+
+def folder_proof(item: os.stat_result) -> list[int]:
+    # Directory ctime changes for each child. Birth time is available on NTFS and APFS.
+    return [*identity(item), getattr(item, "st_birthtime_ns", 0)]
+
+
+def _windows_current(path: Path, expected: str | None):
+    if expected is None:
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return None
+        raise FileExistsError
+    data, item = read_regular(path)
+    decode_source(data)
+    if digest(data) != expected:
+        raise ValueError("File edited after preview. Review the changes again.")
+    return item
+
+
+def _check_entry(path: Path, item: os.stat_result) -> None:
+    now = path.lstat()
+    check_regular(now)
+    if stamp(now) != stamp(item) or now.st_nlink != 1:
+        raise ValueError("File edited after preview. Review the changes again.")
+
+
 class ProjectFiles:
     """All writes operate on one unchanged, non-reparse project root."""
 
     def __init__(self, root: Path):
         self.root = root
         self.identity = directory_identity(root)
+        self._observe = None
+        self._undo = False
+
+    @contextmanager
+    def publication(self, observe, *, undo=False):
+        """Only installed by the vault's serialized writer, never by read-only calls."""
+        if self._observe is not None:
+            raise ValueError("pending_recovery")
+        self._observe, self._undo = observe, undo
+        try:
+            yield
+        finally:
+            self._observe, self._undo = None, False
 
     def verify(self) -> None:
         if directory_identity(self.root) != self.identity:
@@ -244,15 +488,61 @@ class ProjectFiles:
         self.verify()
         for part in path.relative_to(self.root).parts[:-1]:
             directory /= part
+            made = False
             if create:
-                directory.mkdir(exist_ok=True)
+                try:
+                    directory.mkdir()
+                    made = True
+                except FileExistsError:
+                    pass
             stack.enter_context(_pin_directory(directory))
             if directory_identity(directory)[0] != self.identity[0]:
                 raise Excluded("link_or_special")
+            if made and self._observe:
+                self._observe("directory", directory.relative_to(self.root).as_posix(), directory.lstat(), None)
+
+    def cleanup_entry(self, path: Path, expected, *, folder=False) -> None:
+        """Clean up only a witnessed entry. Never follow a substituted ancestor."""
+        def remove(info, directory=None):
+            if folder:
+                if is_link(info) or not stat.S_ISDIR(info.st_mode) or folder_proof(info) != expected:
+                    raise ValueError("pending_recovery")
+                if directory is None:
+                    path.rmdir()
+                else:
+                    os.rmdir(path.name, dir_fd=directory)
+            else:
+                check_regular(info)
+                if stamp(info) != expected or info.st_nlink != 1:
+                    raise ValueError("pending_recovery")
+                if directory is None:
+                    path.unlink()
+                else:
+                    os.unlink(path.name, dir_fd=directory)
+
+        if os.name != "nt":
+            with _posix_parent(self.root, self.identity, path.parent) as (parent, verify):
+                verify()
+                remove(os.stat(path.name, dir_fd=parent, follow_symlinks=False), parent)
+                os.fsync(parent)
+                verify()
+        else:
+            with ExitStack() as stack:
+                self._parents(stack, path, create=False)
+                remove(path.lstat())
 
     def make_directory(self, relative: str) -> tuple[int, int]:
         """Create one missing rescue directory, never adopt an existing path."""
         path = self.target(relative)
+        if os.name != "nt":
+            with _posix_parent(self.root, self.identity, path.parent) as (parent, verify):
+                os.mkdir(path.name, 0o700, dir_fd=parent)
+                os.fsync(parent)
+                verify()
+                info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+                if not stat.S_ISDIR(info.st_mode) or info.st_dev != self.identity[0]:
+                    raise Excluded("link_or_special")
+                return identity(info)
         with ExitStack() as stack:
             self._parents(stack, path, create=False)
             path.mkdir(mode=0o700)
@@ -263,34 +553,60 @@ class ProjectFiles:
               mode: int, nonce: str) -> None:
         """Publish a verified sibling temp file. Never follow a target link."""
         path = self.target(relative)
+        create = content is not None and not self._undo
+        observe = self._observe
+        if os.name != "nt":
+            with _posix_parent(self.root, self.identity, path.parent, create=create, observe=observe) as (parent, verify):
+                temp = path.with_name(TEMP_PREFIX + nonce)
+                _write_at(parent, verify, path.name, temp.name, content, expected, mode, observe)
+            return
         with ExitStack() as stack:
-            self._parents(stack, path, create=content is not None)
+            self._parents(stack, path, create=create)
+            parent = directory_identity(path.parent)
             if content is None:
-                if self.current(relative)[0] != expected:
-                    raise ValueError("File edited after preview. Review the changes again.")
+                current = _windows_current(path, expected)
                 if expected is not None:
+                    if observe:
+                        observe("prepared", parent, current, None)
+                    _check_entry(path, current)
                     path.unlink()
                     sync_directory(path.parent)
+                    if observe:
+                        observe("published", parent, None, None)
                 return
             temp = path.with_name(TEMP_PREFIX + nonce)
-            with temp.open("xb") as stream:
-                stream.write(content)
-                stream.flush()
-                os.fsync(stream.fileno())
+            created = None
             try:
-                if os.name != "nt":
-                    temp.chmod(mode & 0o777, follow_symlinks=False)
-                if read_regular(temp)[0] != content:
+                with temp.open("xb") as stream:
+                    created = identity(os.fstat(stream.fileno()))
+                    stream.write(content)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                saved, info = read_regular(temp)
+                if saved != content or identity(info) != created:
                     raise ValueError("Staged bytes failed verification.")
-                if self.current(relative)[0] != expected:
-                    raise ValueError("File edited after preview. Review the changes again.")
+                current = _windows_current(path, expected)
+                if observe:
+                    observe("prepared", parent, current, info)
+                _check_entry(temp, info)
                 if expected is not None:
+                    _check_entry(path, current)
                     os.replace(temp, path)
-                elif os.name == "nt":
-                    os.rename(temp, path)  # Windows refuses a concurrent new file.
                 else:
-                    os.link(temp, path, follow_symlinks=False)
-                    temp.unlink()
+                    try:
+                        os.rename(temp, path)  # Windows refuses a concurrent new file.
+                    except FileExistsError:
+                        if observe:
+                            observe("collision", parent, None, None)
+                        raise
+                created = None  # The temporary name no longer belongs to this call.
                 sync_directory(path.parent)
+                if observe:
+                    observe("published", parent, path.lstat(), None)
             finally:
-                temp.unlink(missing_ok=True)
+                if created is not None:
+                    try:
+                        if identity(temp.lstat()) == created:
+                            temp.unlink()
+                    except FileNotFoundError:
+                        pass
