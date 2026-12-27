@@ -83,7 +83,13 @@ class SandboxStorage(unittest.TestCase):
     def finish(self, copies, proof, *, keep=False, complete=True):
         out = StringIO()
         with redirect_stdout(out):
-            copies.finish(proof, keep=keep, complete=complete)
+            storage_ok = copies.finish(proof, keep=keep, complete=complete)
+        expected = lab.RETAINED not in out.getvalue()
+        self.assertIs(storage_ok, expected)
+        self.assertEqual(lab._run_exit("PASS", storage_ok), 0 if expected else 3)
+        self.assertEqual(lab._run_exit("INCOMPLETE", storage_ok), 1)
+        self.assertEqual(lab._run_exit("FAIL", storage_ok), 1)
+        self.assertEqual(lab._run_exit("PASS", None), 3)
         self.assertEqual(json.loads((copies.work / "report.json").read_bytes()), proof)
         self.assertEqual((copies.incoming / "unit.zip").read_bytes(), b"unit fixture")
         self.assertEqual((copies.incoming / "other.zip").read_bytes(), b"keep")
@@ -149,6 +155,10 @@ class SandboxStorage(unittest.TestCase):
             self.assertEqual(self.sources[name].read_bytes(), self.data[name])
 
     def test_keep_switch_failed_torn_or_unstopped_runs_never_release(self):
+        pending, ok = self.fixture("still-present")
+        with patch.object(pending, "_release", return_value=None):
+            self.assertIn(lab.RETAINED, self.finish(pending, ok))
+        self.retained(pending)
         for i, (keep, complete, change) in enumerate((
             (True, True, {}), (False, False, {}), (False, True, {"stopped": False}),
             (False, True, {"stopped": 1}), (False, True, {"result": "INCOMPLETE"}),

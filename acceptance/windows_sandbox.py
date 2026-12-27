@@ -355,7 +355,7 @@ class _Copies:
             if isinstance(receipt, Path):
                 raise SandboxFailure("unowned_staging_directory")
             receipt.write_text(text, encoding="utf-8")
-            return
+            return True
         try:
             if _chain(self.work) != self.parents:
                 raise SandboxFailure("changed_receipt_directory")
@@ -378,16 +378,35 @@ class _Copies:
             raise
         if keep:
             print("Package copies retained by request.", flush=True)
-            return
+            return True
         try:
             if (complete is not True or proof.get("stopped") is not True or proof.get("result") != "PASS"
                     or "error" in proof or "cli_failure" in proof
                     or any(proof["artifacts"][n] != self.files[n][3] for n in PACKAGES)):
                 raise SandboxFailure("unconfirmed_run")
             self._release(receipt, stamp, payload)
+            # A close may leave deletion pending. Never retry by name. An unknown
+            # outcome must stop a batch even if the guest evidence itself passed.
+            if _chain(self.incoming) != self.input_dirs:
+                raise SandboxFailure("changed_staging_directory")
+            for name in PACKAGES:
+                try:
+                    (self.incoming / name).lstat()
+                except FileNotFoundError:
+                    continue
+                raise SandboxFailure("staging_copy_present")
+            return True
         except Exception:
             # Storage diagnostics must never alter the original acceptance verdict.
             print(RETAINED, flush=True)
+            return False
+
+
+def _run_exit(result, storage_ok):
+    """Keep failed trials distinct from successful trials with unconfirmed cleanup."""
+    if result != "PASS":
+        return 1
+    return 0 if storage_ok is True else 3
 
 
 def stage(work, nonce, include_units=False, include_git=False, restart=False, drill=None, *, copies=None):
@@ -714,10 +733,10 @@ def exercise(work, seconds, session_zero=False, include_units=False, active_desk
         if not proof["stopped"]:
             proof["result"] = "INCOMPLETE"
             print("Disposal of this test sandbox could not be verified.", flush=True)
-        copies.finish(proof, keep=keep_packages, complete=complete)
+        storage_ok = copies.finish(proof, keep=keep_packages, complete=complete)
     print("Offline core:", proof["core_result"], "Unit suite:", json.dumps(proof["unit_summary"]), flush=True)
     print("Guest acceptance:", proof["result"], "Disposed:", proof["stopped"], flush=True)
-    return 0 if proof["result"] == "PASS" else 1
+    return _run_exit(proof["result"], storage_ok)
 
 
 if __name__ == "__main__":
