@@ -126,6 +126,8 @@ footer a{font-weight:600}
       <div>
         <dt><strong>240 / 240</strong> 背景儲存</dt>
         <dd>修正版在系統匣執行兩小時。每次寫入都能從對應版本讀回，最慢 2.149 秒。<a href="acceptance-results/windows-audit-desktop-120-review.json">長時間測試</a></dd>
+        <dt>服務測試未完成</dt>
+        <dd>另一次 5,001 個檔案的測試在回讀 474 次後，查詢歷史記錄超時。最後一次修改是否已儲存，仍無法確認。<a href="acceptance-results/windows-audit-service-interrupted.json">中斷紀錄</a></dd>
       </div>
       <div>
         <dt><strong>331 / 331</strong> 單元測試</dt>
@@ -179,6 +181,8 @@ footer a{font-weight:600}
       <div>
         <dt><strong>240 / 240</strong> Background saves</dt>
         <dd>The revised app ran in the tray for two hours. All versions matched their writes. The longest wait was 2.149 seconds. <a href="acceptance-results/windows-audit-desktop-120-review.json">Long-run results</a></dd>
+        <dt>Service trial interrupted</dt>
+        <dd>In a separate test with 5,001 files, a history query timed out after 474 verified edits. The final edit was never checked. <a href="acceptance-results/windows-audit-service-interrupted.json">Failed trial</a></dd>
       </div>
       <div>
         <dt><strong>331 / 331</strong> Unit tests</dt>

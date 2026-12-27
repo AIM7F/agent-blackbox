@@ -1,0 +1,88 @@
+{
+  "schema": "agent-blackbox.acceptance.v1",
+  "started_utc": "2026-12-26T21:03:53+00:00",
+  "mode": "packaged-interpreter",
+  "no_faults": true,
+  "host": {
+    "os": "Windows",
+    "release": "11",
+    "version": "10.0.26300",
+    "machine": "AMD64",
+    "harness_python": "3.13.15"
+  },
+  "source_sha256": null,
+  "network_scope": "no operating-system or per-process network denial injected",
+  "limits": [
+    "Generated projects and transcript fixtures. No real agent runs or account logins.",
+    "Restart means relaunching the service against its existing data, not rebooting Windows.",
+    "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+    "Sentinels cover known examples and do not establish universal secret detection."
+  ],
+  "stderr_lines": 0,
+  "cases": [
+    {
+      "case": "resource_observation",
+      "result": "FAIL",
+      "error_type": "TimeoutError",
+      "reason": "history received no reply within 30 seconds",
+      "location": "client.py:115",
+      "seconds": 36932.709
+    },
+    {
+      "case": "shutdown_integrity_and_secret_scan",
+      "result": "NOT_RUN"
+    }
+  ],
+  "soak": {
+    "initial_files": 5001,
+    "requested_seconds": 43200,
+    "phases": [
+      {
+        "workload": "periodic writes",
+        "elapsed_seconds": 14400.001,
+        "samples": 6186,
+        "autosaves_observed": 886,
+        "slowest_observation_seconds": 8.395,
+        "initial_data_bytes": 3744904,
+        "peak_sampled_data_bytes": 8316848,
+        "final_data_bytes": 8316848,
+        "cpu_seconds": 750.3125,
+        "percent_one_core": 5.211,
+        "initial_rss_bytes": 33202176,
+        "peak_sampled_rss_bytes": 40456192,
+        "final_rss_bytes": 38678528,
+        "process_peak_rss_to_date_bytes": 40611840,
+        "initial_private_commit_bytes": 22155264,
+        "final_private_commit_bytes": 27951104,
+        "p50_observation_seconds": 2.218,
+        "p95_observation_seconds": 2.563
+      },
+      {
+        "workload": "periodic writes",
+        "elapsed_seconds": 14400.001,
+        "samples": 6199,
+        "autosaves_observed": 887,
+        "slowest_observation_seconds": 12.684,
+        "initial_data_bytes": 8316848,
+        "peak_sampled_data_bytes": 9285088,
+        "final_data_bytes": 9285088,
+        "cpu_seconds": 724.2344,
+        "percent_one_core": 5.029,
+        "initial_rss_bytes": 38678528,
+        "peak_sampled_rss_bytes": 39804928,
+        "final_rss_bytes": 35852288,
+        "process_peak_rss_to_date_bytes": 40611840,
+        "initial_private_commit_bytes": 27951104,
+        "final_private_commit_bytes": 27983872,
+        "p50_observation_seconds": 2.205,
+        "p95_observation_seconds": 2.51
+      }
+    ],
+    "active_throughout": true,
+    "writes_verified": 2268
+  },
+  "first_protection_seconds": 8.882,
+  "cleanup_warning": "service exited before cleanup",
+  "finished_utc": "2026-12-27T07:19:37+00:00",
+  "result": "FAIL"
+}

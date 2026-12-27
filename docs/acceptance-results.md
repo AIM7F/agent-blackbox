@@ -10,6 +10,7 @@
 
 | 独立证据 | 结果与范围 |
 | --- | --- |
+| [两小时桌面](acceptance-results/windows-audit-desktop-120-review.json)与[五组服务超时](performance.md) | 托盘保存并回读 240/240。修正版服务另测 5,001 个文件，已核对 474 次，随后历史查询超时。五份失败报告留存，均未通过规定时长的验收。 |
 | [修正版](acceptance-results/windows-audit-package.json)与[源码包独立重建](acceptance-results/windows-audit-rebuild.json) | 安装程序 `e1520897…`、程序文件树 `b40fd88a…`、免安装 ZIP `fc853e22…`。重建后文件树和便携 ZIP 完全相同。安装程序摘要不同，未证实原因。 |
 | [离线安装与测试](acceptance-results/windows-audit-guest.json) | 331 项测试全部通过，0 跳过。14 项离线服务检查，安装和重装清单各 151 个文件。仅覆盖沙箱的系统身份、会话 0、指定目录。 |
 | [强制中断与重开](acceptance-results/windows-audit-application-restart.json) | 另一台新建的禁网 Windows 沙箱在第 3 版后中断新安装的应用。重开看到前三版，继续保存第 4 版。没有对主机实施断网或中断。 |

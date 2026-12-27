@@ -16,6 +16,24 @@ These memory figures are working sets of multiple processes. They may count shar
 
 **中文。** 修正版在系统托盘连续运行两小时，240 次修改逐次回读成功。95% 的确认延迟不超过 2.072 秒，最慢 2.149 秒。桌面进程合计工作集采样峰值为 441.54 MiB，可能重复包含共享内存。此项没有计入记录服务或编程代理。
 
+## Five interrupted service runs · 2026-12-27 UTC
+
+**Five failures retained.** Each test used an independent library of 5,001 generated files on the same Windows computer. All five reached the 30-second deadline for a `history` reply. The timestamps below are the times the harness finished, including cleanup. They do not establish the exact time the service became slow.
+
+| Tested service digest | Requested | Last verified write | Harness finished, UTC |
+| --- | ---: | ---: | --- |
+| [5626b34c, revised](acceptance-results/windows-audit-service-interrupted.json) | 8 h | 474 | 07:19:37 |
+| [2b41a043](acceptance-results/windows-delivery-service-interrupted.json) | 12 h | 1,669 | 07:20:39 |
+| [unrecorded in this build](acceptance-results/windows-upgrade-service-interrupted.json) | 12 h | 2,268 | 07:19:37 |
+| [7f1532a7](acceptance-results/windows-handoff-service-interrupted.json) | 16 h | 1,991 | 07:20:39 |
+| [5cfafff0](acceptance-results/windows-verified-service-interrupted.json) | 16 h | 2,107 | 07:19:37 |
+
+The last confirmed edit was read back byte for byte. The subsequent edit and final integrity scan remain unverified in each case. These counts are excluded from completed runs. A shared system stall, a slow scan and a delayed response reader are possibilities. No cause was isolated.
+
+The original harness at `cdcd17e` evaluated a complete line in [client.py](../acceptance/client.py). A late reply could be mistaken for the reply to shutdown. [run.py](../acceptance/run.py) assigned the same cleanup warning to a mismatched reply, a timeout and a broken pipe. The warning provides no proof of a prior service crash. Stderr counts could be incomplete if closing failed. The follow-up harness keeps failed requests failed, drains a matching late frame during shutdown, reports who initiated forced cleanup and records scheduling gaps. No provider or real project was involved.
+
+**中文。** 修正版试验在第 474 次核对保存后发生查询超时。同期其他四组也超时。最后一笔写入是否已保存、测试端是否延迟及服务是否自行退出均未查明。两小时托盘试验的成功记录另计。原报告保留，失败次数不由重跑覆盖。
+
 ## Long service runs on 5,001 generated files
 
 Each row links the original run and its independent consistency check. The rows cover different revisions tested concurrently on a shared machine, with no provider, live user data, forced interruption or system network changes. Each run used a new service process and a separate folder. Only the Python recording process is included. Keep the results separate from the tray measurements.

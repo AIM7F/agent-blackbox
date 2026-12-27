@@ -1,0 +1,69 @@
+{
+  "schema": "agent-blackbox.acceptance.v1",
+  "started_utc": "2026-12-26T21:47:31+00:00",
+  "mode": "packaged-interpreter",
+  "no_faults": true,
+  "host": {
+    "os": "Windows",
+    "release": "11",
+    "version": "10.0.26300",
+    "machine": "AMD64",
+    "harness_python": "3.13.15"
+  },
+  "source_sha256": "5cfafff02c820952bf35c66c24631a19e3f19aa93374cfdf24f4999917ec588f",
+  "network_scope": "no operating-system or per-process network denial injected",
+  "limits": [
+    "Generated projects and transcript fixtures. No real agent runs or account logins.",
+    "Restart means relaunching the service against its existing data, not rebooting Windows.",
+    "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+    "Sentinels cover known examples and do not establish universal secret detection."
+  ],
+  "stderr_lines": 0,
+  "cases": [
+    {
+      "case": "resource_observation",
+      "result": "FAIL",
+      "error_type": "TimeoutError",
+      "reason": "history received no reply within 30 seconds",
+      "location": "client.py:115",
+      "seconds": 34315.082
+    },
+    {
+      "case": "shutdown_integrity_and_secret_scan",
+      "result": "NOT_RUN"
+    }
+  ],
+  "soak": {
+    "initial_files": 5001,
+    "requested_seconds": 57600,
+    "phases": [
+      {
+        "workload": "periodic writes",
+        "elapsed_seconds": 19200.001,
+        "samples": 8259,
+        "autosaves_observed": 1182,
+        "slowest_observation_seconds": 8.29,
+        "initial_data_bytes": 3744904,
+        "peak_sampled_data_bytes": 8953312,
+        "final_data_bytes": 8953312,
+        "cpu_seconds": 993.7031,
+        "percent_one_core": 5.176,
+        "initial_rss_bytes": 33316864,
+        "peak_sampled_rss_bytes": 40296448,
+        "final_rss_bytes": 38105088,
+        "process_peak_rss_to_date_bytes": 40448000,
+        "initial_private_commit_bytes": 21983232,
+        "final_private_commit_bytes": 27557888,
+        "p50_observation_seconds": 2.225,
+        "p95_observation_seconds": 2.534
+      }
+    ],
+    "active_throughout": true,
+    "writes_verified": 2107
+  },
+  "first_protection_seconds": 6.586,
+  "cleanup_warning": "service exited before cleanup",
+  "finished_utc": "2026-12-27T07:19:37+00:00",
+  "sources_unchanged_on_disk": true,
+  "result": "FAIL"
+}

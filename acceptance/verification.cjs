@@ -9,7 +9,7 @@ const { pathToFileURL } = require('node:url')
 const { chromium, expect } = require('@playwright/test')
 const docs = path.resolve(__dirname, '..', 'docs')
 const summary = path.join(docs, 'verification.html')
-const expected = ['package', 'first-use', 'desktop-120-review', 'guest', 'application-restart', 'multi',
+const expected = ['package', 'first-use', 'desktop-120-review', 'service-interrupted', 'guest', 'application-restart', 'multi',
   'inspection', 'merge', 'rapid', 'spaced'].map(name => {
     const series = ['inspection', 'merge'].includes(name) ? 'delivery' : 'audit'
     return 'acceptance-results/windows-' + series + '-' + name + '.json'

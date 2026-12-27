@@ -1,0 +1,48 @@
+{
+  "schema": "agent-blackbox.acceptance.v1",
+  "started_utc": "2026-12-27T05:09:02+00:00",
+  "mode": "packaged-interpreter",
+  "no_faults": true,
+  "host": {
+    "os": "Windows",
+    "release": "11",
+    "version": "10.0.26300",
+    "machine": "AMD64",
+    "harness_python": "3.13.15"
+  },
+  "source_sha256": "5626b34c963c4d698db135556b2ecab6b900d7a06fce2fad83596ea0ff8695b6",
+  "network_scope": "no operating-system or per-process network denial injected",
+  "limits": [
+    "Generated projects and transcript fixtures. No real agent runs or account logins.",
+    "Restart means relaunching the service against its existing data, not rebooting Windows.",
+    "Process metrics exclude Electron, agent CLIs, Git and the test runner.",
+    "Sentinels cover known examples and do not establish universal secret detection."
+  ],
+  "stderr_lines": 0,
+  "cases": [
+    {
+      "case": "resource_observation",
+      "result": "FAIL",
+      "error_type": "TimeoutError",
+      "reason": "history received no reply within 30 seconds",
+      "location": "client.py:115",
+      "seconds": 7824.172
+    },
+    {
+      "case": "shutdown_integrity_and_secret_scan",
+      "result": "NOT_RUN"
+    }
+  ],
+  "soak": {
+    "initial_files": 5001,
+    "requested_seconds": 28800,
+    "phases": [],
+    "active_throughout": true,
+    "writes_verified": 474
+  },
+  "first_protection_seconds": 7.442,
+  "cleanup_warning": "service exited before cleanup",
+  "finished_utc": "2026-12-27T07:19:37+00:00",
+  "sources_unchanged_on_disk": true,
+  "result": "FAIL"
+}
