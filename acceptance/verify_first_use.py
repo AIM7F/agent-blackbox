@@ -2,7 +2,7 @@
 
     python -I -B acceptance/verify_first_use.py --package-report package.json trial.json
 
-This verifier knows the 0.1.0 package receipt and the first-use v1 producer.
+Pinned to 0.1.0 by default for historical records. Use --version 0.1.1 for a fresh first-use v1 trial.
 The trial has no separate version or ZIP digest. Its bindings are the executable,
 portable application tree and counts, against a caller-supplied trusted receipt.
 """
@@ -112,11 +112,12 @@ def read(path):
     return raw
 
 
-def check_package(package, trial):
+def check_package(package, trial, *, version="0.1.0"):
+    require(version in ("0.1.0", "0.1.1"), "unsupported_version")
     require(set(package) == {"result", "service_smoke", "source", "version",
                               *PACKAGE_HASHES, *PACKAGE_COUNTS}, "package_fields")
     require(package["result"] == "PASS" and package["service_smoke"] == "passed" and
-            package["source"] == "git-index" and package["version"] == "0.1.0", "package_status")
+            package["source"] == "git-index" and package["version"] == version, "package_status")
     require(all(positive(package[k]) for k in PACKAGE_COUNTS), "package_counts")
     require(all(type(package[k]) is str and re.fullmatch("[0-9a-f]{64}", package[k])
                 for k in PACKAGE_HASHES), "package_hash")
@@ -128,13 +129,13 @@ def check_package(package, trial):
             trial["inventory_files"] == package["files"] + 1, "inventory_size")
 
 
-def verify(package, trial):
+def verify(package, trial, *, version="0.1.0"):
     require(set(trial) == {"format", "status", "stage", "checks", "quit_count", "substitutions",
                             "provider_launch_requested", "binary_sha256", "tree_digest",
                             "inventory_files", "inventory_checks", "first_use", "elapsed_ms"}, "trial_fields")
     require(trial["format"] == "agent-blackbox.first-use.v1" and
             trial["stage"] == "complete" and trial["status"] == "PASS", "trial_status")
-    check_package(package, trial)
+    check_package(package, trial, version=version)
     require(positive(trial["inventory_checks"]) and trial["inventory_checks"] == 3 and
             positive(trial["quit_count"]) and trial["quit_count"] == 2, "launch_inventory")
     require(trial["provider_launch_requested"] is False and
@@ -173,13 +174,16 @@ def verify(package, trial):
 
 
 def review(argv):
+    version = "0.1.0"
+    if len(argv) >= 2 and argv[0] == "--version":
+        version, argv = argv[1], argv[2:]
     require(len(argv) == 3 and argv[0] == "--package-report" and
             all(s and not s.startswith("-") for s in argv[1:]), "arguments")
     package, trial = map(Path, argv[1:])
     require(package != trial, "distinct_inputs")
     pkg = read(package)
     data = read(trial)
-    report = verify(parse(pkg), parse(data))
+    report = verify(parse(pkg), parse(data), version=version)
     report["receipt_sha256"] = {
         "package_report": hashlib.sha256(pkg).hexdigest(),
         "first_use": hashlib.sha256(data).hexdigest(),
