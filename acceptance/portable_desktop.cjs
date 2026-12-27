@@ -111,8 +111,21 @@ function desktopClear(osEnv) {
     $ErrorActionPreference = 'Stop'
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
-    if ($identity.IsSystem -or $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 11 }
-    if (-not [Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { exit 12 }
+    if ($env:ABX_SESSION_ZERO_PROOF) {
+      # Only the controller of an isolated, disposable test guest may select
+      # this path. It cannot produce a standard interactive desktop receipt.
+      if (-not $identity.IsSystem -or [Diagnostics.Process]::GetCurrentProcess().SessionId -ne 0) { exit 16 }
+      if ($env:ABX_SESSION_ZERO_PROOF -cnotmatch '^[0-9a-f]{32}$' -or
+          -not (Test-Path -LiteralPath 'C:\Users\WDAGUtilityAccount' -PathType Container) -or
+          [IO.File]::ReadAllText('C:\ABXInput\nonce.txt') -cne $env:ABX_SESSION_ZERO_PROOF) { exit 16 }
+      $machine = Get-CimInstance Win32_ComputerSystem
+      if ($machine.Model -ne 'Virtual Machine' -or $machine.Manufacturer -ne 'Microsoft Corporation') { exit 16 }
+      if (@(Get-NetAdapter -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' }).Count) { exit 17 }
+      if (@(Get-NetRoute -ErrorAction Stop | Where-Object { $_.DestinationPrefix -in '0.0.0.0/0','::/0' }).Count) { exit 17 }
+    } else {
+      if ($identity.IsSystem -or $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 11 }
+      if (-not [Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { exit 12 }
+    }
     if ($env:ABX_TRIAL_DRIVE -notmatch '^[A-Z]:\\$') { exit 13 }
     $drive = [IO.DriveInfo]::new($env:ABX_TRIAL_DRIVE)
     if ($drive.DriveType.ToString() -notin @('Fixed', 'Removable') -or $drive.DriveFormat -ne 'NTFS') { exit 13 }
@@ -125,10 +138,11 @@ function desktopClear(osEnv) {
   `
   const shell = path.join(osEnv.SYSTEMROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   const result = spawnSync(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', probe],
-    { env: osEnv, windowsHide: true, shell: false, stdio: 'ignore' })
+    { env: osEnv, windowsHide: true, shell: false, stdio: 'ignore', timeout: 45000 })
   const reasons = {
     11: 'standard_user_required', 12: 'interactive_desktop_required', 13: 'local_ntfs_required',
     14: 'insufficient_free_space', 15: 'another_instance_open',
+    16: 'disposable_guest_required', 17: 'guest_not_offline',
   }
   requireCheck(result.status === 0 && !result.error, reasons[result.status] || 'preflight_failed')
 }
@@ -322,7 +336,8 @@ async function soak({ seconds, instance, read, projectId, project, data, initial
 async function exercise() {
   const { values } = parseArgs({
     options: { root: { type: 'string' }, sha256: { type: 'string' }, 'tree-sha256': { type: 'string' }, 'soak-seconds': { type: 'string' },
-      'first-use': { type: 'boolean' }, 'multi-project': { type: 'boolean' } },
+      'first-use': { type: 'boolean' }, 'multi-project': { type: 'boolean' },
+      'sandbox-session-zero': { type: 'boolean' } },
     allowPositionals: false, strict: true,
   })
   const requested = values['soak-seconds']
@@ -362,6 +377,20 @@ async function exercise() {
   }
   report.stage = 'preflight'
   const probeEnv = { ...osEnv, ABX_TRIAL_DRIVE: path.parse(base).root }
+  const guest = Boolean(values['sandbox-session-zero'])
+  if (guest) {
+    report.exercise = report.format
+    report.format = 'agent-blackbox.sandbox-window.v1'
+    report.context = 'offline-session-zero'
+    const nonce = process.env.ABX_GUEST_NONCE || ''
+    requireCheck(process.env.ABX_DISPOSABLE_GUEST === '1' && /^[0-9a-f]{32}$/.test(nonce) &&
+      /^C:\\GuestReview\\/i.test(base) && /^C:\\GuestReview\\/i.test(checkout),
+      'disposable_guest_required')
+    probeEnv.ABX_SESSION_ZERO_PROOF = nonce
+    report.nonce_sha256 = createHash('sha256').update(nonce).digest('hex')
+  } else {
+    requireCheck(!process.env.ABX_DISPOSABLE_GUEST && !process.env.ABX_GUEST_NONCE, 'explicit_guest_flag_required')
+  }
   desktopClear(probeEnv)
   localDirectory(base)
   const data = path.join(base, 'UserData')
@@ -426,7 +455,7 @@ async function exercise() {
     fs.mkdirSync(cwd)
     localDirectory(cwd)
     const instance = await electron.launch({
-      executablePath: exe, cwd, env, args: [], chromiumSandbox: true, timeout: 0,
+      executablePath: exe, cwd, env, args: [], chromiumSandbox: true, timeout: guest ? 90000 : 0,
     })
     let wrapper, unexpected = false
     try {
@@ -639,6 +668,37 @@ async function exercise() {
           'fixture_identity_changed')
         fs.renameSync(project, moved)
         fs.mkdirSync(parent)
+        if (guest) {
+          // Inspect the real renderer, IPC and installed service together.
+          // One save destination is supplied in lieu of the native dialog.
+          report.stage = 'saved_brief'
+          report.substitutions.push('native Markdown selection')
+          const target = path.join(scratch, 'saved-summary.md')
+          requireCheck(!fs.lstatSync(target, { throwIfNoEntry: false }), 'unexpected_brief')
+          await instance.evaluate(({dialog}, filePath) => {
+            let used = false
+            dialog.showSaveDialog = async (_window, options) => {
+              if (used || options.filters?.[0]?.extensions?.join('|') !== 'md') return { canceled: true }
+              used = true
+              return { canceled: false, filePath }
+            }
+          }, target)
+          await click('quick-recover')
+          await expect(id('packet-saved-only')).toBeVisible({ timeout: 25000 })
+          await expect(id('packet-preview')).toContainText('Saved records only')
+          for (const operation of ['edit-notes', 'handoff-start', 'packet-import']) {
+            await expect(id(operation)).toHaveCount(0)
+          }
+          await expect(id('packet-save-md')).toBeEnabled()
+          await click('packet-save-md')
+          await poll(() => fs.existsSync(target)).toBe(true)
+          requireCheck(regular(target).size <= 256 * 1024, 'brief_too_large')
+          const brief = fs.readFileSync(target, 'utf8')
+          requireCheck(brief.includes('Saved records only') && brief.includes('title.py') &&
+            !brief.includes(scratch) && !fs.existsSync(project) &&
+            fs.readFileSync(path.join(moved, 'notes.md'), 'utf8') === kept, 'archive_export_mismatch')
+          mark('saved_brief_export_after_folder_move_without_dispatch')
+        }
         await instance.evaluate(({dialog}, folder) => {
           dialog.showOpenDialog = async (_window, options) => {
             if (!options.properties.includes('openDirectory')) return { canceled:true, filePaths:[] }

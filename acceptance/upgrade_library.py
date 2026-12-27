@@ -1,8 +1,9 @@
 """Check a synthetic library across a pinned pair of Windows builds.
 
-The default repeats the historical 57c8240 to audited 0.1.0 check. Select
---transition audit-to-consent for audited 0.1.0 to 0.1.2. No account, user-supplied
-project, real data library, GUI or external agent is opened.
+The default repeats the historical 57c8240 to audited 0.1.0 check.
+The consent-to-summary transition checks 0.1.2 to 0.1.3, including a
+renamed synthetic project. No account, user-supplied project, real data
+library, GUI or external agent is opened.
 """
 import argparse
 from contextlib import contextmanager
@@ -41,9 +42,13 @@ PATCH = Build("0.1.1", "29c2474e1f3eb8ba89856c62fd1fa8c41f6a4eb0b782cfada08d4108
               "a7a88612f1bbcaf8e5aaec52a4f4848f9f893e2dc8d493900bcc471583930c44", 169888331)
 CONSENT = Build("0.1.2", "f4fd7eed2091df5502d64350bc2a4dd2af6b40865e7479abc6b434dd9b5755a8",
                 "d591cbb934f94e1890912d04270ea6df4767364b488bb0c0493ab25cbf465887", 169891130)
+# Independently measured 0.1.3 portable archive and packaged-interpreter sources.
+SUMMARY = Build("0.1.3", "b3d26ffea36a247cb1e2d99ac7c1e69631a9fc913f060256f071f60fed8d24b5",
+                "39435cf41af52ad6cb6be65e6a773e221fee0b5312d4ef6078bfa8ed43f11d90", 169893230)
 TRANSITIONS = {
     "base-to-audit": (BASE, AUDIT), "audit-to-patch": (AUDIT, PATCH),
     "audit-to-consent": (AUDIT, CONSENT), "patch-to-consent": (PATCH, CONSENT),
+    "consent-to-summary": (CONSENT, SUMMARY),
 }
 PREFIX = "Agent Blackbox/App/resources/runtime/"
 
@@ -102,6 +107,29 @@ def verify_pause(app, projects, key, versions, decision):
 def verify_menu(app, key, version, price):
     view = app.call("preview", project=key, snapshot=version, saved=True, path="Menu.md")
     require(view["after"] == price and view["after_hash"] == sha256(price.encode()).hexdigest(), "prior menu")
+
+
+def verify_saved_summary(app, key, versions):
+    """The ordinary packet and team path must stay closed for a missing checkout."""
+    require(app.call("packet", project=key, reject=True) == "root_changed", "live summary")
+    require(app.call("team_brief", project=key, saved=True, reject=True) == "root_changed", "team summary")
+    view = app.call("packet", project=key, saved=True, target=None, language="en")
+    packet = view["packet"]
+    require(view.get("saved_only") is True and packet["extensions"] == {"org.agentblackbox.history": "saved-only"}
+            and packet["runs"] == [] and packet["target"] is None, "archive scope")
+    require(packet["project"]["goal"] == "Cafe revision check"
+            and any(event["kind"] == "decision" and event["text"] == "Keep the revised hours."
+                    for event in packet["events"]), "archive context")
+    require("Saved records only" in view["markdown"] and "Keep the revised hours." in view["markdown"]
+            and any("Menu.md" in record["paths"] for record in [packet["snapshot"], *packet["recent_changes"]]),
+            "archive content")
+    require(json.loads(view["json"]) == packet and "OldNote.md" not in view["json"]
+            and "OldNote.md" not in view["markdown"], "archive exclusion")
+    inspected = app.call("inspect_packet", text=view["json"], language="zh")
+    require(inspected["packet"] == packet and "saved_only" not in inspected
+            and "协作队列和当前工程目录的实时状态未知" in inspected["markdown"], "archive round trip")
+    history = app.call("history", project=key, saved=True)
+    require([row["id"] for row in history] == versions, "archive history changed")
 
 
 def restore_menu(app, key, version, before, expected_paths, menu):
@@ -227,6 +255,19 @@ def trial(files, receipt):
                 require(menu.read_bytes() == previous_menu and hours.read_bytes() == b"10"
                         and sha256(note.read_bytes()).digest() == old_note_sha, "untouched work")
             receipt["checks"].append("restored_backup_and_reopened_paused_library")
+        if files.transition == "consent-to-summary":
+            # Both services are closed. Only this run's generated fixture is moved.
+            receipt["stage"] = "saved_summary_after_move"
+            moved = scope / "RelocatedCafe"
+            folder.rename(moved)
+            with session(scope, current, [marker], after.version) as (app, projects):
+                require(len(projects) == 1 and projects[0]["id"] == key and projects[0]["active"] is False,
+                        "moved paused project")
+                verify_saved_summary(app, key, final)
+            require(not folder.exists() and (moved / "Menu.md").read_bytes() == previous_menu
+                    and (moved / "sub/Hours.md").read_bytes() == b"10"
+                    and sha256((moved / "OldNote.md").read_bytes()).digest() == old_note_sha, "moved fixture")
+            receipt["checks"].append("moved_project_saved_summary_round_trip_without_live_or_team_access")
     receipt.update(stage="complete", result="PASS")
 
 

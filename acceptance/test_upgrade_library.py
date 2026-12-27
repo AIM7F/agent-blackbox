@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import upgrade_library as upgrade
+import verify_first_use
 
 
 class UpgradeContracts(unittest.TestCase):
@@ -33,6 +34,53 @@ class UpgradeContracts(unittest.TestCase):
             self.assertEqual(report[field], old[field])
         self.assertEqual(report["result"], "FAIL")
         self.assertEqual(report["checks"], [])
+
+    def test_summary_transition_binds_the_reviewed_package_and_measured_service(self):
+        transition = "consent-to-summary"
+        args = upgrade.options(["--transition", transition, "--before", "first.zip", "--after", "second.zip"])
+        first, second = upgrade.TRANSITIONS[args.transition]
+        self.assertEqual((first, second), (upgrade.CONSENT, upgrade.SUMMARY))
+        self.assertEqual((first.version, second.version), ("0.1.2", "0.1.3"))
+        self.assertEqual(first.archive, self.record("consent-package")["portable_sha256"])
+        self.assertEqual(first.source, self.record("consent-packed")["source_sha256"])
+        self.assertEqual(second.archive, verify_first_use.SUMMARY_PACKAGE["portable_sha256"])
+        self.assertEqual(second.size, verify_first_use.SUMMARY_PACKAGE["portable_bytes"])
+        self.assertEqual(second.source, "39435cf41af52ad6cb6be65e6a773e221fee0b5312d4ef6078bfa8ed43f11d90")
+        self.assertNotEqual(first.archive, second.archive)
+        self.assertNotEqual(first.source, second.source)
+        report = upgrade.receipt_for(transition)
+        self.assertEqual((report["result"], report["checks"]), ("FAIL", []))
+        self.assertEqual((report["updated_zip"], report["updated_source"]), (second.archive, second.source))
+        self.client.assert_not_called()
+
+    def test_saved_summary_requires_context_and_no_live_access(self):
+        packet = {"extensions": {"org.agentblackbox.history": "saved-only"}, "runs": [], "target": None,
+                  "project": {"goal": "Cafe revision check"}, "snapshot": {"paths": ["Menu.md"]},
+                  "recent_changes": [], "events": [{"kind": "decision", "text": "Keep the revised hours."}]}
+        text = "Saved records only. Keep the revised hours."
+        note = "协作队列和当前工程目录的实时状态未知"
+
+        def verify(*, live="root_changed", team="root_changed", saved=True, edit=None, markdown=text,
+                   local=None, warning=note, history="last"):
+            data = dict(packet, **(edit or {}))
+            view = dict(packet=data, markdown=markdown, json=json.dumps(data), saved_only=saved)
+            inspected = dict(packet=data, markdown=warning, **(local or {}))
+            app = Mock()
+            app.call.side_effect = [live, team, view, inspected, [{"id": history}]]
+            upgrade.verify_saved_summary(app, "key", ["last"])
+            app.call.assert_any_call("packet", project="key", saved=True, target=None, language="en")
+            self.assertEqual([call.args[0] for call in app.call.call_args_list],
+                             ["packet", "team_brief", "packet", "inspect_packet", "history"])
+
+        verify()
+        for wrong in (dict(live="paused"), dict(team="invalid_request"), dict(saved=1),
+                      dict(edit={"extensions": {}}), dict(edit={"events": []}), dict(edit={"target": "codex"}),
+                      dict(edit={"runs": [{"id": "other"}]}), dict(edit={"project": {"goal": "foreign"}}),
+                      dict(edit={"snapshot": {"paths": ["Menu.md", "OldNote.md"]}}),
+                      dict(markdown="Keep the revised hours."), dict(local={"saved_only": True}),
+                      dict(warning=""), dict(history="different")):
+            with self.subTest(case=wrong), self.assertRaises(AssertionError):
+                verify(**wrong)
 
     @staticmethod
     def record(name):

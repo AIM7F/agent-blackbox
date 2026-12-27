@@ -2,7 +2,8 @@
 
     python -I -B acceptance/verify_first_use.py --package-report package.json trial.json
 
-Pinned to 0.1.0 by default for historical records. Use --version 0.1.2 for a fresh first-use v1 trial.
+Pinned to 0.1.0 by default for historical records. Use --version 0.1.3 before
+--package-report for the reviewed saved-summary build only.
 The trial has no separate version or ZIP digest. Its bindings are the executable,
 portable application tree and counts, against a caller-supplied trusted receipt.
 """
@@ -45,6 +46,17 @@ TIMES = ("first_save_ms", "autosave_ms", "restore_ms", "handoff_ms", "welcome_to
 PACKAGE_HASHES = ("desktop_sha256", "tree_digest", "installer_sha256", "portable_sha256")
 PACKAGE_COUNTS = ("files", "portable_members", "python_sources", "asar_members", "unpacked_bytes",
                   "installer_bytes", "portable_bytes")
+# Independent 0.1.3 pin. An unreviewed build must never authorize itself through
+# a pair of matching package and desktop reports.
+SUMMARY_PACKAGE = {
+    "result": "PASS", "service_smoke": "passed", "source": "git-index", "version": "0.1.3",
+    "files": 151, "portable_members": 153, "python_sources": 32, "asar_members": 9,
+    "unpacked_bytes": 397443137, "installer_bytes": 131158244, "portable_bytes": 169893230,
+    "installer_sha256": "69ea17ec45a9ee06acf53b915007a6c1226e4f880161e923b148ae7b6ef36559",
+    "desktop_sha256": "c44efd07e4e99849ee9cedf9c4a91bea89a0f4859cb098b5bd4d20342120086c",
+    "tree_digest": "aa4e224b389c537f24cf116d714b5cf62b215371c8eb399702822280043c6aa7",
+    "portable_sha256": "b3d26ffea36a247cb1e2d99ac7c1e69631a9fc913f060256f071f60fed8d24b5",
+}
 
 
 class Invalid(ValueError):
@@ -113,11 +125,15 @@ def read(path):
 
 
 def check_package(package, trial, *, version="0.1.0"):
-    require(version in ("0.1.0", "0.1.1", "0.1.2"), "unsupported_version")
+    require(version in ("0.1.0", "0.1.1", "0.1.2", "0.1.3"), "unsupported_version")
     require(set(package) == {"result", "service_smoke", "source", "version",
                               *PACKAGE_HASHES, *PACKAGE_COUNTS}, "package_fields")
+    if version == "0.1.3":
+        require(package == SUMMARY_PACKAGE, "unrecognized_build")
+    else:
+        require(package["source"] == "git-index", "package_status")
     require(package["result"] == "PASS" and package["service_smoke"] == "passed" and
-            package["source"] == "git-index" and package["version"] == version, "package_status")
+            package["version"] == version, "package_status")
     require(all(positive(package[k]) for k in PACKAGE_COUNTS), "package_counts")
     require(all(type(package[k]) is str and re.fullmatch("[0-9a-f]{64}", package[k])
                 for k in PACKAGE_HASHES), "package_hash")

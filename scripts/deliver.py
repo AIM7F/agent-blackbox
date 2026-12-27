@@ -100,8 +100,15 @@ def assemble(guest_receipt: Path | None = None, runtime: Path | None = None):
             checked = work / "package.json"
             checked.write_text(json.dumps(package), encoding="ascii")
             verified = json.loads(run(sys.executable, "-I", "-B", "acceptance/verify_guest.py",
-                                      "--headless", "--package-report", str(checked), str(guest_receipt.resolve(strict=True))))
-            require(verified["result"] == "PASS" and verified["payload"]["tree_digest"] == package["tree_digest"],
+                                      "--headless", "--require-git", "--package-report",
+                                      str(checked), str(guest_receipt.resolve(strict=True))))
+            counts = verified.get("unit_counts", {})
+            require(verified["result"] == "PASS" and verified.get("unit_result") == "PASS"
+                    and verified.get("checks", {}).get("unit_git_fixture") is True
+                    and counts.get("planned", 0) > 0
+                    and counts["planned"] == counts.get("tests_run") == counts.get("successful")
+                    and all(counts.get(key) == 0 for key in ("error_count", "failure_count", "skip_count"))
+                    and verified["payload"]["tree_digest"] == package["tree_digest"],
                     "The offline installation receipt does not match these binaries.")
         for name, key in ((setup, "installer_sha256"), (portable, "portable_sha256")):
             src = RELEASE / name
@@ -136,7 +143,8 @@ def assemble(guest_receipt: Path | None = None, runtime: Path | None = None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--guest-receipt", type=Path, help="require a matching completed headless Sandbox proof")
+    parser.add_argument("--guest-receipt", type=Path,
+                        help="require a matching headless Sandbox proof with Git and zero skipped tests")
     parser.add_argument("--runtime-archive", type=Path, help="original embedded Python ZIP if outside TEMP")
     args = parser.parse_args()
     try:

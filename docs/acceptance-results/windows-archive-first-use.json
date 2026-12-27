@@ -1,0 +1,61 @@
+{
+  "format": "agent-blackbox.sandbox-window.v1",
+  "status": "PASS",
+  "stage": "complete",
+  "checks": [
+    "fresh_extraction_and_binary",
+    "first_portable_paths",
+    "first_use_three_actions_saved",
+    "first_use_both_saved_files_browsed",
+    "first_use_loss_and_hours_autosaved",
+    "first_use_confirmed_only_one_creation",
+    "first_use_menu_restored_hours_preserved_and_backed_up",
+    "first_use_local_text_export_without_launch",
+    "first_clean_quit_and_stored_databases",
+    "reopen_portable_paths",
+    "first_use_reopened_original_loss_backup_and_restore",
+    "first_use_export_stayed_out_of_new_handoff",
+    "first_use_reopened_only_test_project_and_zero_runs",
+    "reopen_clean_quit_and_stored_databases"
+  ],
+  "quit_count": 2,
+  "substitutions": [
+    "native folder selection",
+    "native Markdown selection"
+  ],
+  "provider_launch_requested": false,
+  "exercise": "agent-blackbox.first-use.v1",
+  "context": "offline-session-zero",
+  "nonce_sha256": "f39614b58134ce82e1dcd02a0987a426f15282ab34e33f273ade3abc7b2f1da5",
+  "binary_sha256": "c44efd07e4e99849ee9cedf9c4a91bea89a0f4859cb098b5bd4d20342120086c",
+  "tree_digest": "aa4e224b389c537f24cf116d714b5cf62b215371c8eb399702822280043c6aa7",
+  "inventory_files": 152,
+  "inventory_checks": 3,
+  "first_use": {
+    "automated": true,
+    "chinese_ui": true,
+    "primary_actions": 3,
+    "checks": [
+      "first_use_three_actions_saved",
+      "first_use_both_saved_files_browsed",
+      "first_use_loss_and_hours_autosaved",
+      "first_use_confirmed_only_one_creation",
+      "first_use_menu_restored_hours_preserved_and_backed_up",
+      "first_use_local_text_export_without_launch",
+      "first_use_reopened_original_loss_backup_and_restore",
+      "first_use_export_stayed_out_of_new_handoff",
+      "first_use_reopened_only_test_project_and_zero_runs"
+    ],
+    "first_save_ms": 11374,
+    "initial_files": 2,
+    "autosave_ms": 2275,
+    "reviewed_files": 1,
+    "restore_ms": 4140,
+    "folder_picks": 1,
+    "markdown_picks": 1,
+    "handoff_ms": 474,
+    "welcome_to_export_ms": 16280,
+    "reopened_versions": 4
+  },
+  "elapsed_ms": 77484
+}

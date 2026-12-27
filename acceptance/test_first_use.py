@@ -125,6 +125,31 @@ class FirstUseReceipt(unittest.TestCase):
                                    for key in ("desktop_sha256", "tree_digest",
                                                "portable_sha256", "installer_sha256")})
 
+    def test_summary_build_must_be_explicit_and_pinned(self):
+        args = ["--version", "0.1.3", "--package-report", "PRIVATE-pkg.json", "PRIVATE-trial.json"]
+        relabelled = dict(self.package, version="0.1.3")
+        rejected = self.invoke(payload(relabelled), payload(self.trial), args)
+        self.assertEqual(rejected["reason"], "unrecognized_build")
+        package = verifier.SUMMARY_PACKAGE.copy()
+        trial = dict(self.trial, binary_sha256=package["desktop_sha256"], tree_digest=package["tree_digest"],
+                     inventory_files=package["files"] + 1)
+        accepted = self.invoke(payload(package), payload(trial), args)
+        self.assertEqual(accepted["result"], "PASS")
+        self.assertEqual(self.invoke(payload(package), payload(trial))["result"], "FAIL")
+        for key in verifier.PACKAGE_HASHES:
+            changed = dict(package, **{key: "8"*64})
+            same_pair = dict(trial, binary_sha256=changed["desktop_sha256"], tree_digest=changed["tree_digest"])
+            with self.subTest(field=key), self.assertRaisesRegex(verifier.Invalid, "unrecognized_build"):
+                verifier.verify(changed, same_pair, version="0.1.3")
+        for key in verifier.PACKAGE_COUNTS:
+            for bad in (package[key] + 1, float(package[key]), True):
+                with self.subTest(field=key, value=bad), self.assertRaises(verifier.Invalid):
+                    verifier.verify(dict(package, **{key: bad}), trial, version="0.1.3")
+        with self.assertRaisesRegex(verifier.Invalid, "different_build"):
+            verifier.verify(package, self.trial, version="0.1.3")
+        with self.assertRaisesRegex(verifier.Invalid, "unsupported_version"):
+            verifier.verify(dict(package, version="0.1.4"), trial, version="0.1.4")
+
     def test_check_order_in_both_levels(self):
         for obj in (self.trial, self.stats):
             checks = obj["checks"]

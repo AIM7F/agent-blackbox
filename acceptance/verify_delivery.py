@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack, contextmanager
+from datetime import datetime, timedelta
 import hashlib
 import io
 import json
+import math
 import ntpath
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import stat
 import struct
@@ -26,13 +28,37 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 
 MIB = 1 << 20
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*)?"
 OID = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
 DIGEST = r"[0-9a-f]{64}"
 SUMS = "SHA256SUMS"
 BUILD = "BUILD.json"
 REPORTS = {"windows-source.json": "source-process", "windows-packaged.json": "packaged-interpreter"}
+# Trusted ordered contract for the two Windows CI invocations of run.py.
+# Never import the harness or derive a passing inventory from the reviewed ZIP.
+_BOTH = tuple("""
+initial_capture_git_and_exclusions library_lock_and_frame_recovery private_directory_selection
+concurrent_projects_pause_and_resume preview_selective_restore_and_undo
+review_required_in_the_current_process argument_and_local_path_boundaries
+directory_identity_after_replacement same_folder_profile_isolation archive_preferences_and_launch_consent
+authorized_synthetic_session synthetic_claude_and_gemini_sessions experimental_project_and_export_only
+bounded_history_after_detaching_transcript portable_handoff_import_consent private_location_export_filter
+basic_auth_without_losing_normal_instructions reject_replaced_account_directory
+reject_replaced_default_configuration rescue_snapshot_as_a_new_project rescue_after_project_folder_loss
+forced_service_exit_and_restart unexpected_desktop_pipe_loss
+""".split())
+_SOURCE_ONLY = (
+    "windows_resume_arguments_intercepted_before_launch", "transient_source_access_failure",
+    "file_locked_mid_restore", "forced_exit_between_file_replacements",
+    "interrupted_restore_preserves_newer_user_edit",
+)
+_FINAL = ("shutdown_integrity_and_secret_scan",)
+CI_CASES = {"source-process": _BOTH + _SOURCE_ONLY + _FINAL, "packaged-interpreter": _BOTH + _FINAL}
+_SCOPE = {
+    "source-process": "CPython socket audit guard in the service process only, verified with a loopback probe",
+    "packaged-interpreter": "no operating-system or per-process network denial injected",
+}
 MANIFEST = "SOURCE-MANIFEST.json"
 APP = "Agent Blackbox/App/"
 README = "Agent Blackbox/Readme.txt"
@@ -170,6 +196,50 @@ def checksums(handles, trusted):
     return digest
 
 
+def ci_report(report, mode, build):
+    """Check a default Windows acceptance run, not a soak, a partial run or a summary."""
+    host, cases = report.get("host"), report.get("cases")
+    expected = CI_CASES[mode]
+    source = report.get("source_sha256")
+    check(report.get("schema") == "agent-blackbox.acceptance.v1" and report.get("mode") == mode
+          and report.get("result") == "PASS" and report.get("no_faults") is False
+          and report.get("sources_unchanged_on_disk") is True
+          and isinstance(source, str) and re.fullmatch(DIGEST, source)
+          and isinstance(host, dict) and host.get("os") == "Windows"
+          and isinstance(host.get("harness_python"), str) and "Python " + host["harness_python"] == build["python"]
+          and report.get("network_scope") == _SCOPE[mode]
+          and (report.get("frozen_source") is True if mode == "source-process" else "frozen_source" not in report),
+          "invalid CI run identity or source state")
+    check(not any("warning" in name.lower() for name in report)
+          and not {"cleanup_observation", "stress", "soak", "error_type", "error"} & report.keys()
+          and type(report.get("stderr_lines")) is int and report["stderr_lines"] == 0,
+          "CI diagnostics or alternate suite present")
+    scan = report.get("storage_scan")
+    check(report.get("git_fixture") == "empty Git repository, no commits"
+          and type(report.get("crash_storage_files")) is int and report["crash_storage_files"] > 0
+          and isinstance(scan, dict) and all(type(scan.get(k)) is int and scan[k] > 0
+                                            for k in ("files", "databases", "rows", "decompressed_blocks")),
+          "missing CI fixture, interruption or storage evidence")
+    check(isinstance(cases, list) and len(cases) == len(expected) == len(set(expected)),
+          "incomplete CI suite")
+    elapsed = 0.0
+    for case, name in zip(cases, expected, strict=True):
+        check(isinstance(case, dict) and case.keys() == {"case", "result", "seconds"}
+              and case["case"] == name and case["result"] == "PASS", "unexpected or unsuccessful CI case")
+        duration = case["seconds"]
+        check(type(duration) in (int, float) and 0 < duration < 86400 and math.isfinite(duration),
+              "invalid CI case duration")
+        elapsed += duration
+    try:
+        start, end = (datetime.fromisoformat(report[k]) for k in ("started_utc", "finished_utc"))
+    except (ValueError, KeyError, TypeError, OverflowError):
+        raise Invalid("invalid CI timestamps") from None
+    # run.py records UTC whole seconds and rounds individual durations to milliseconds.
+    check(start.utcoffset() == end.utcoffset() == timedelta(0) and start < end
+          and elapsed <= (end - start).total_seconds() + 1.1, "inconsistent CI elapsed time")
+    return source
+
+
 def metadata(handles, version, expected_commit):
     setup, portable, source, history = layout(version)
     build = document(handles[BUILD].read(4097))
@@ -183,14 +253,10 @@ def metadata(handles, version, expected_commit):
     else:
         check(build.keys() == fields and build["tag"] == "v" + version and extras == REPORTS.keys(),
               "invalid CI review contract")
-        for name, mode in REPORTS.items():
-            report = document(handles[name].read(MIB + 1))
-            cases = report.get("cases")
-            check(report.get("schema") == "agent-blackbox.acceptance.v1" and report.get("mode") == mode
-                  and report.get("result") == "PASS" and report.get("no_faults") is False
-                  and isinstance(cases, list) and cases
-                  and all(isinstance(row, dict) and row.get("result") == "PASS" for row in cases),
-                  "unexpected CI report")
+        fingerprints = {ci_report(document(handles[name].read(MIB + 1)), mode, build)
+                        for name, mode in REPORTS.items()}
+        check(len(fingerprints) == 1, "CI reports tested different application sources")
+        build["source_sha256"] = fingerprints.pop()
     for field, pattern in (("commit", OID), ("node", "v" + SEMVER), ("npm", SEMVER),
                            ("python", "Python " + SEMVER), ("lock_sha256", DIGEST)):
         check(isinstance(build[field], str) and re.fullmatch(pattern, build[field]), "invalid build metadata")
@@ -243,6 +309,15 @@ def zip_entries(stream, portable):
                 yield name, folder, entry, info.file_size, archive.comment
 
 
+def fingerprint(code):
+    """Mirror run.fingerprint on Windows, including path-part order and raw digest bytes."""
+    digest = hashlib.sha256()
+    for name in sorted(code, key=PureWindowsPath):
+        digest.update(name.removeprefix("blackbox/").encode("utf-8") + b"\x00")
+        digest.update(bytes.fromhex(code[name]))
+    return digest.hexdigest()
+
+
 def source_files(stream, version, build):
     prefix = "agent-blackbox-" + version
     files, code, folders, used = {}, {}, set(), set()
@@ -273,16 +348,20 @@ def source_files(stream, version, build):
             lock = document(raw)
             check(files[relative] == build["lock_sha256"] and lock["version"] == version
                   and lock["packages"][""]["version"] == version, "lockfile mismatch")
-        if relative.startswith("blackbox/") and relative.endswith(".py"):
-            code[relative] = sha(raw.replace(b"\r\n", b"\n"))
+        if relative.startswith("blackbox/") and relative.lower().endswith(".py"):
+            # Local review historically allowed checkout CRLF conversions.
+            # CI's fingerprint instead identifies the exact bytes that were run.
+            code[relative] = files[relative] if "source_sha256" in build else sha(raw.replace(b"\r\n", b"\n"))
     check(manifest and set(manifest) == {"format", "commit", "files"}
           and manifest["format"] == "agent-blackbox.source.v1" and manifest["commit"] == build["commit"]
           and manifest["files"] == files and SOURCE_REQUIRED <= files.keys() and folders <= used,
           "source manifest or inventory mismatch")
+    if "source_sha256" in build:
+        check(fingerprint(code) == build["source_sha256"], "CI source fingerprint differs from source ZIP")
     return code, len(files)
 
 
-def portable_files(stream, code):
+def portable_files(stream, code, *, exact=False):
     payload, modules = set(), set()
     readme = False
     ordinary = re.compile(
@@ -300,7 +379,9 @@ def portable_files(stream, code):
         payload.add(relative)
         if relative.startswith("resources/runtime/blackbox/"):
             key = relative.removeprefix("resources/runtime/")
-            check(key in code and size <= 16 * MIB and sha(entry.read().replace(b"\r\n", b"\n")) == code[key],
+            check(key in code and size <= 16 * MIB, "unexpected portable backend module")
+            raw = entry.read(size + 1)
+            check(len(raw) == size and sha(raw if exact else raw.replace(b"\r\n", b"\n")) == code[key],
                   "portable backend differs from source ZIP")
             modules.add(key)
         elif relative == "resources/portable.mode":
@@ -368,7 +449,8 @@ def verify(directory, version=VERSION, commit=None, sums_sha256=None):
         build = metadata(files, version, commit)
         installer(files[setup])
         code, count = source_files(files[source], version, build)
-        members = portable_files(files[portable], code)
+        ci = "source_sha256" in build
+        members = portable_files(files[portable], code, exact=ci)
         if history in files:
             bundle(files[history], build["commit"])
         return {
@@ -376,14 +458,33 @@ def verify(directory, version=VERSION, commit=None, sums_sha256=None):
             "commit": build["commit"], "sha256sums": digest, "external_checksum": sums_sha256 is not None,
             "artifacts": len(files) - 1, "source_files": count, "portable_members": members,
             "backend_sources_matched": len(code),
+            "ci_evidence": ({"source_sha256": build["source_sha256"],
+                             "case_counts": {k: len(v) for k, v in CI_CASES.items()}} if ci else None),
             "history": "refs and PACK digest only" if history in files else "not included",
-            "scope": "Static consistency only. No publisher authentication, installer execution or Git graph verification.",
+            "scope": ("Static consistency only. No tests run, publisher authentication, "
+                      "installer execution or Git graph verification."),
         }
 
 
-def fixtures(ci=False, fault=""):
+def _fixture_report(mode, source):
+    """Inert, synthetic report for inspection tests. No functional acceptance claim."""
+    report = {
+        "schema": "agent-blackbox.acceptance.v1", "mode": mode, "result": "PASS", "no_faults": False,
+        "host": {"os": "Windows", "harness_python": "3.13.15"},
+        "source_sha256": source, "sources_unchanged_on_disk": True, "network_scope": _SCOPE[mode],
+        "started_utc": "2026-01-01T00:00:00+00:00", "finished_utc": "2026-01-01T00:00:10+00:00",
+        "stderr_lines": 0, "git_fixture": "empty Git repository, no commits", "crash_storage_files": 4,
+        "storage_scan": {"files": 4, "databases": 1, "rows": 8, "decompressed_blocks": 2},
+        "cases": [{"case": case, "result": "PASS", "seconds": 0.25} for case in CI_CASES[mode]],
+    }
+    if mode == "source-process":
+        report["frozen_source"] = True
+    return report
+
+
+def fixtures(ci=False, fault="", *, version=VERSION):
     """Build inert in-memory bytes. No nested Python or executable payload is ever run."""
-    setup, portable, source, history = layout(VERSION)
+    setup, portable, source, history = layout(version)
     commit = "a" * 40
 
     def encode(obj):
@@ -406,8 +507,8 @@ def fixtures(ci=False, fault=""):
         return raw.getvalue()
 
     sources = {n: b"synthetic\n" for n in SOURCE_REQUIRED}
-    sources["package.json"] = encode({"name": "agent-blackbox-desktop", "version": VERSION})
-    sources["package-lock.json"] = encode({"version": VERSION, "packages": {"": {"version": VERSION}}})
+    sources["package.json"] = encode({"name": "agent-blackbox-desktop", "version": version})
+    sources["package-lock.json"] = encode({"version": version, "packages": {"": {"version": version}}})
     if fault == "missing-screen":
         del sources["ui/src/overview.tsx"]
     if fault == "missing-audit":
@@ -426,7 +527,7 @@ def fixtures(ci=False, fault=""):
         manifest["files"]["NOTICE"] = "c" * 64
     if fault == "unlisted":
         sources["extra.txt"] = b"bad"
-    prefix = f"agent-blackbox-{VERSION}/"
+    prefix = f"agent-blackbox-{version}/"
     archive = {prefix: b"", prefix + "desktop/": b"", prefix + MANIFEST: encode(manifest)}
     archive.update({prefix + k: body for k, body in sources.items()})
     app = {APP + name: b"payload" for name in PORTABLE_REQUIRED}
@@ -437,22 +538,38 @@ def fixtures(ci=False, fault=""):
         app[APP + "resources/runtime/UserData/notes.py"] = b"bad"
     if fault == "backend":
         app[APP + "resources/runtime/blackbox/__main__.py"] = b"modified"
+    if fault in ("ci-crlf", "local-crlf"):
+        app[APP + "resources/runtime/blackbox/__main__.py"] = b"synthetic\r\n"
     if fault == "marker":
         del app[APP + "resources/portable.mode"]
     build = {"commit": commit, "lock_sha256": sha(sources["package-lock.json"]), "node": "v24.19.0",
-             "npm": "11.0.0", "python": "Python 3.13.15", "tag": "v" + VERSION}
+             "npm": "11.0.0", "python": "Python 3.13.15", "tag": "v" + version}
     if fault == "lock":
         build["lock_sha256"] = "e" * 64
     pe = b"MZ" + b"\0" * 58 + struct.pack("<I", 64) + b"PE\0\0\x4c\x01"
     files = {setup: pe, source: zipped(archive), portable: zipped(app, True)}
     if ci:
+        backend = fingerprint({k: sha(v) for k, v in sources.items()
+                               if k.startswith("blackbox/") and k.endswith(".py")})
         for name, mode in REPORTS.items():
-            files[name] = encode({"schema": "agent-blackbox.acceptance.v1", "mode": mode,
-                                  "result": "PASS", "no_faults": False, "cases": [{"result": "PASS"}]})
+            report = _fixture_report(mode, backend)
+            if fault == "ci-single":
+                report["cases"] = [{"result": "PASS"}]
+            elif fault == "ci-duplicate":
+                report["cases"][1] = report["cases"][0]
+            elif fault == "ci-missing":
+                report["cases"].pop()
+            elif fault == "ci-not-run":
+                report["cases"][-1]["result"] = "NOT_RUN"
+            elif fault == "ci-warning":
+                report["cleanup_warning"] = "TimeoutExpired"
+            elif fault == "ci-stale" or (fault == "ci-mismatch" and mode == "packaged-interpreter"):
+                report["source_sha256"] = "d" * 64
+            files[name] = encode(report)
         if fault == "reports":
             del files["windows-packaged.json"]
     else:
-        build.update(channel="local-review", version=VERSION, tag=None)
+        build.update(channel="local-review", version=version, tag=None)
         if fault != "no-history":
             header = b"# v2 git bundle\n" + commit.encode() + b" HEAD\n\n"
             pack = b"PACK" + struct.pack(">II", 2, 1) + b"fixture"
@@ -479,13 +596,17 @@ def self_test():
     failures = ("digest", "duplicate", "path", "extra", "json-duplicate", "lock", "manifest",
                 "commit", "unlisted", "zip-link", "zip-case", "zip-traversal", "source-private",
                 "missing-screen", "missing-audit",
-                "userdata", "marker", "backend", "pack", "reports", "pin", "hardlink", "directory")
+                "userdata", "marker", "backend", "pack", "reports", "pin", "hardlink", "directory",
+                "ci-single", "ci-duplicate", "ci-missing", "ci-not-run", "ci-warning", "ci-crlf",
+                "ci-mismatch", "ci-stale")
     with tempfile.TemporaryDirectory(prefix="abx-delivery-") as temporary:
         base = Path(temporary)
-        for case in ("local", "no-history", "ci", *failures):
+        for case in ("local", "local-crlf", "no-history", "ci", *failures):
             folder = base / case
             folder.mkdir()
-            content = fixtures(case in {"ci", "reports"}, case)
+            ci = case in {"ci", "reports"} or case.startswith("ci-")
+            version = "0.1.2" if case == "local-crlf" else VERSION
+            content = fixtures(ci, case, version=version)
             for name, data in content.items():
                 (folder / name).write_bytes(data)
             if case == "hardlink":
@@ -494,11 +615,12 @@ def self_test():
                 (folder / "UserData").mkdir()
             try:
                 pin = "0" * 64 if case == "pin" else sha(content[SUMS])
-                verify(folder, commit="a" * 40, sums_sha256=pin)
+                result = verify(folder, version=version, commit="a" * 40, sums_sha256=pin)
             except Invalid:
                 check(case in failures, "rejected valid synthetic sample")
             else:
                 check(case not in failures, "accepted invalid synthetic sample")
+                check((result["ci_evidence"] is not None) == ci, "incorrect CI evidence scope")
             passed.append(case)
     return {"result": "PASS", "synthetic_only": True, "passed": len(passed), "checks": passed}
 
