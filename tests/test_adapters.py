@@ -65,6 +65,31 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "session_filename_mismatch"):
             self.read("claude", {**self.claude, "message": {"content": "request"}})
 
+    def test_codex_mirror_matching_stays_within_a_turn(self):
+        request = {"type": "response_item", "payload": {
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}}
+        mirror = {"type": "event_msg", "payload": {"type": "user_message", "message": "继续"}}
+        for boundary in (
+            {"type": "event_msg", "payload": {"type": "task_started"}},
+            {"type": "event_msg", "payload": {"type": "task_complete"}},
+            {"type": "event_msg", "payload": {"type": "turn_aborted"}},
+            {"type": "turn_context", "payload": {"cwd": str(self.project)}},
+            {"type": "turn_context", "payload": {"cwd": str(self.project), "turn_id": "turn-2"}},
+            {"type": "event_msg", "payload": {"type": "agent_message", "message": "收到"}},
+        ):
+            with self.subTest(boundary=boundary["payload"].get("type")):
+                events = self.read("codex", self.meta, request, boundary, mirror)["events"]
+                self.assertEqual([e["source"] for e in events if e["kind"] == "request"],
+                                 ["codex:2", "codex:4"])
+        first = {**request, "payload": {**request["payload"], "turn_id": "turn-1"}}
+        second = {**mirror, "payload": {**mirror["payload"], "turn_id": "turn-2"}}
+        events = self.read("codex", self.meta, first, second, request)["events"]
+        self.assertEqual([e["source"] for e in events], ["codex:2", "codex:3"])
+        context = {"type": "turn_context", "payload": {"turn_id": "turn-1", "cwd": str(self.project)}}
+        events = self.read("codex", self.meta, first, context, mirror, mirror, request)["events"]
+        self.assertEqual([e["source"] for e in events], ["codex:2", "codex:5"])
+        self.assertEqual(len(self.read("codex", self.meta, request, second)["events"]), 1)
+
     def test_codex_native_command_result_and_unknown_exit(self):
         transcript = self.read("codex", self.meta,
             {"type": "response_item", "payload": {
@@ -196,6 +221,47 @@ class AdapterTests(unittest.TestCase):
         )
         self.assertEqual([(e["source"], e["text"]) for e in transcript["events"]],
                          [("gemini:4", "edited task"), ("gemini:8", "use this")])
+
+    def test_gemini_scoped_message_and_patch_remain_visible(self):
+        question = {"id": "q", "type": "user", "content": "original", **self.gemini}
+        answer = {"id": "a", "type": "gemini", "content": "answer", "sessionId": self.session}
+        update = {"id": "q", "content": "revised", **self.gemini}
+        events = self.read("gemini", {"$set": self.gemini}, question, answer,
+                           {**self.gemini, "$patch": {"updates": [update]}})["events"]
+        self.assertEqual([(e["kind"], e["text"]) for e in events],
+                         [("request", "revised"), ("claim", "answer")])
+        self.assertEqual(self.read("gemini", question)["events"][0]["text"], "original")
+
+    def test_gemini_rejects_mixed_patch_scope_including_updates(self):
+        message = {"id": "m", "type": "user", "content": "original"}
+        for scope, error in (
+            ({"sessionId": str(uuid4())}, "mixed_session_ids"),
+            ({"projectHash": "0" * 64}, "session_project_mismatch"),
+            ({"directories": [str(self.base)]}, "session_project_mismatch"),
+            ({"kind": "subagent"}, "unverified_session_project"),
+        ):
+            update = {"id": "m", "content": "foreign", **scope}
+            for row in (
+                {**message, **scope}, {"$patch": update}, {"$patch": {"updates": [update]}},
+                {**scope, "$patch": {"id": "m", "content": "foreign"}},
+                {**scope, "$set": self.gemini},
+            ):
+                with self.subTest(scope=list(scope), keys=list(row)):
+                    with self.assertRaisesRegex(ValueError, error):
+                        self.read("gemini", self.gemini, message, row)
+        with self.assertRaisesRegex(ValueError, "invalid_session_record"):
+            self.read("gemini", self.gemini, message, {"$patch": {}, "$rewindTo": "m"})
+
+    def test_gemini_scoped_tool_update_cannot_cross_sessions(self):
+        tool = {"id": "t", "name": "run_shell_command", "args": {"command": "example"}}
+        message = {"id": "m", "type": "gemini", "content": "working", "toolCalls": [tool]}
+        change = {"id": "m", **self.gemini, "toolCalls": [{"id": "t", "result": "tool output"}]}
+        update = {"$patch": {"updates": [change]}}
+        events = self.read("gemini", self.gemini, message, update)["events"]
+        self.assertEqual(events[-1]["text"], "tool output")
+        change["sessionId"] = str(uuid4())
+        with self.assertRaisesRegex(ValueError, "mixed_session_ids"):
+            self.read("gemini", self.gemini, message, update)
 
     def test_codex_json_stream_retains_only_evidence_and_final_answer(self):
         stream = json_lines(

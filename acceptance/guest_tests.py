@@ -32,7 +32,7 @@ SHELL = Path(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
 GIT_TEST = "tests.test_vault.ProjectTest.test_git_evidence_staged_worktree_no_config_execution"
 MIB = 1024 * 1024
 MODULES = ("adapters", "connections", "continuity", "handoff_scope", "licenses", "mixed_lead", "portable", "privacy",
-           "project_boundaries",
+           "privacy_assignments", "project_boundaries",
            "jobs_evidence", "scheduler", "scheduler_finalization", "service", "session_binding",
            "vault", "vault_stress")
 # Imported by offline checks. Never invoke CLI entry points or profile access.

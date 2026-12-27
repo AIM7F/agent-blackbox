@@ -6,8 +6,12 @@ import sqlite3
 
 
 MESSAGES = {
-    "snapshot_alias": ("有文件名只相差大小写或在这里指向同一项。请先统一名称，或将版本另存为新副本。",
-                       "Some names refer to the same file on this drive. Resolve the names or save the version as a new copy."),
+    "task_changed": ("任务状态或负责人已变化。未执行这次操作，请查看最新进度后重新选择。",
+                     "The task status or owner changed. No action was taken. Check progress and choose again."),
+    "snapshot_invalid": ("这个版本的文件清单或内容未通过完整性核对，已停止操作。请保留记录库，尝试其他版本。",
+                         "This version’s file list or contents could not be verified. Keep the library and try another version."),
+    "snapshot_alias": ("有文件与文件夹重名，或名称只相差大小写。已停止原地恢复。请将版本另存为新工程副本，核对后再取回需要的文件。",
+                       "File and folder names conflict or differ only by case. Restore in place is blocked. Save a new copy and check the files you need."),
     "rescue_unavailable": ("此版本无法通过完整性核对。请保留历史库，尝试其他版本。",
                            "This version could not be verified. Keep your library and try another version."),
     "rescue_destination": ("请另选本机文件夹，避开工程、账号目录和历史库。已有文件不会被覆盖。",

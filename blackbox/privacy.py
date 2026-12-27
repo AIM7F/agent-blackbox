@@ -92,11 +92,16 @@ _QUOTED = (
     r"""(?:[bfru]{1,2}|\$)?(?:"{3}[\s\S]*?(?:"{3}|\Z)|'{3}[\s\S]*?(?:'{3}|\Z)|"""
     r""""(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?|\x60[^\x60]*\x60?)"""
 )
+# Passwords in dotenv files, commands and notes can start with punctuation.
+# In a query, only an actual next name=value pair ends the value at '&'.
+# Elsewhere a comma before another quoted JSON property is a real boundary.
+_QUERY_VALUE = r"""(?:[^\s&#'"]++|&(?![a-z0-9._~%+\-\[\]]{1,128}=))*"""
+_PLAIN_VALUE = r"""(?:[^\s,]++|,(?!['"][\w.-]{1,128}['"][ \t]*:))+"""
 _ASSIGNMENT = re.compile(
-    rf"""(?ix)(?<![a-z0-9])({_KEY}['"]?[ \t]*[:=][ \t]*(?:\r?\n[ \t]*)?)"""
-    rf"""({_QUOTED}|\[REDACTED\][^\s,;&'"<>\]\x7d]*|[^\s,;&'"<>\]\x7d]+)"""
+    rf"""(?ix)(?<![a-z0-9])((?P<query>(?<=[?&]))?(?:{_KEY}|(?<=[?&])key)"""
+    rf"""['"]?[ \t]*[:=][ \t]*(?:\r?\n[ \t]*)?)"""
+    rf"""({_QUOTED}|(?(query){_QUERY_VALUE}|{_PLAIN_VALUE}))"""
 )
-_QUERY_KEY = re.compile(r"""(?i)([?&]key=)([^&\s#'"<>]+)""")
 _BLOCK = re.compile(rf"""(?i)(?<![a-z0-9]){_KEY}['"]?[ \t]*:[ \t]*[|>][-+0-9]*[ \t]*(?:#[^\n]*)?\r?\n""")
 _FALLBACK = re.compile(
     rf"""(?i)(?<![a-z0-9])({_KEY}[ \t]*=[ \t]*)os\.(?:environ\.get|getenv)\([^,\r\n()]*,[ \t]*"""
@@ -129,7 +134,10 @@ _XML_TAG = re.compile(r"(?i)<(?:add|property|parameter|param|entry|meta)\b[^<>]*
 _XML_NAME = re.compile(rf"""(?i)\b(?:key|name)\s*=\s*['"]{_KEY}['"]""")
 _XML_VALUE = re.compile(rf"""(?i)(\b(?:value|content)\s*=\s*)({_QUOTED}|[^\s>]+)""")
 _EMPTY = {"", "null", "none", "false", "true", "undefined", REDACTED.lower(), "redacted"}
-_REFERENCE = re.compile(r"(?:os\.environ(?:\.get)?[\[(]?|process\.env\.[A-Za-z_][A-Za-z0-9_]*)")
+_REFERENCE = re.compile(
+    r"""(?:os\.environ(?:\.get)?[\[(]?|os\.(?:environ(?:\.get)?|getenv)[\[(]['"][\w.-]+['"][\])]"""
+    r"""|process\.env\.[A-Za-z_][A-Za-z0-9_]*)"""
+)
 _ESCAPED_QUOTES = re.compile(r"""(?<!\\)\\+(['"])""")
 _PERCENT_ENCODING = re.compile(r"%[0-9a-fA-F]{2}")
 
@@ -173,14 +181,25 @@ def _hide_user_option(match: re.Match) -> str:
 
 
 def _hide_value(match: re.Match) -> str:
-    value = match.group(2).strip("'\"")
+    # Group 1 is the label. Only _ASSIGNMENT needs a query context capture.
+    raw = match.group(3 if match.re is _ASSIGNMENT else 2)
+    value = raw.strip("'\"")
     # Quoted values can be followed by punctuation outside the quotes.
     # Re-filtering the placeholder must preserve those characters while
     # still detecting a newly appended value.
-    if value.startswith(REDACTED) and not value[len(REDACTED):].strip(".,:;!?()[]{}。，、：；！？（）"):
+    if value.startswith(REDACTED) and not value[len(REDACTED):].strip(".,:;!?()[]{}'\"。，、：；！？（）"):
         return match.group(0)
-    if value.casefold() in _EMPTY or _REFERENCE.fullmatch(match.group(2)):
+    if value.casefold() in _EMPTY or _REFERENCE.fullmatch(raw):
         return match.group(0)
+    # Retain empty JSON scalars and the boundary between a quoted value
+    # and the next field. The replacement must stay safe on a second pass.
+    if match.re is _ASSIGNMENT:
+        scalar = raw.rstrip("]},;")
+        if scalar and scalar.casefold() in _EMPTY:
+            return match.group(0)
+        if (len(raw) > 1 and raw[0] in "'\"" and raw[-1] == raw[0]
+                and match.string.startswith((",", ";", "&"), match.end())):
+            return match.group(1) + raw[0] + REDACTED + raw[0]
     return match.group(1) + REDACTED
 
 
@@ -210,8 +229,6 @@ def _filter_plain(text: str) -> str:
     if ":" in value or "=" in value:
         if "os." in value:
             value = _FALLBACK.sub(r"\1" + REDACTED, value)
-        if "?" in value or "&" in value:
-            value = _QUERY_KEY.sub(_hide_value, value)
         value = _ASSIGNMENT.sub(_hide_value, value)
     if "--" in value:
         value = _OPTION.sub(_hide_value, value)

@@ -100,6 +100,10 @@ def verify_build(project):
     return results
 
 
+def task_guard(task):
+    return {k: task[k] for k in ("attempt", "status", "agent", "label")}
+
+
 def exercise(args, result, save):
     project, library = args.work / "duration", args.work / "state"
     if args.handoff:
@@ -137,6 +141,7 @@ def exercise(args, result, save):
                     any(t["agent"] != "codex" or t["status"] != "done" for t in prior["tasks"])):
                 raise RuntimeError("unexpected_prior_run")
             run = client.call("control", project=key, run=prior["id"], task="review",
+                              expected_task=task_guard(next(t for t in prior["tasks"] if t["id"] == "review")),
                               action="retry", confirmed=True)
         elif args.handoff:
             client.call("settings", fields={"language": "en"})
@@ -190,7 +195,8 @@ def exercise(args, result, save):
             if failed and result["interrupted_worker"] and not retried and failed[0]["id"] == "tests":
                 if failed[0]["error"] not in ("quota", "access", "offline"):
                     retried = True
-                    client.call("control", project=key, run=run["id"], action="retry", task="tests", confirmed=True)
+                    client.call("control", project=key, run=run["id"], action="retry", task="tests",
+                                expected_task=task_guard(failed[0]), confirmed=True)
                     continue
             if run["status"] in ("ready", "integrated", "stopped", "paused"):
                 break

@@ -113,8 +113,11 @@ export const api = {
   historyReview: (project: string, run: string) => call<HistoryReview>('run_history_review',{project,run}),
   approveHistory: (project: string, run: string, {text,proof}: HistoryReview) =>
     call<Run>('run_history_approve',{project,run,text,proof,confirmed:true}),
-  control: (project: string, run: string, action: TaskAction, task?: string, agent?: Profile) =>
-    call<Run>('control',{project,run,action,task,agent,confirmed:true}),
+  control: (project: string, run: string, action: TaskAction, task?: Task, agent?: Profile) =>
+    call<Run>('control', {
+      project, run, action, task: task?.id, agent, confirmed: true,
+      expected_task: task && { attempt:task.attempt, status:task.status, agent:task.agent, label:task.label },
+    }),
   proposals: (project: string, run: string) => call<Change[]>('proposals',{project,run}),
   proposalPreview: (project: string, run: string, path: string) => call<Preview>('proposal_preview',{project,run,path}),
   integrate: (project: string, run: string, changes: Change[]) => call<unknown>('integrate',{

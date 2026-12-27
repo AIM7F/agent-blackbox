@@ -388,6 +388,10 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
   }
   const alternatives = choices(command?.task)
   const target = alternatives.find(p => profileKey(p) === choice)
+  const picked = command?.task
+  const current = picked && run.tasks.find(task => task.id === picked.id)
+  const staleTask = Boolean(picked && (!current || current.attempt !== picked.attempt ||
+    current.status !== picked.status || current.agent !== picked.agent || current.label !== picked.label))
   const lostTarget = command?.action === 'reassign' && !target && !op.busy
   const request = (cmd: TaskCommand) => {
     const initial = cmd.action === 'reassign' && choices(cmd.task)[0]
@@ -398,7 +402,7 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
   const close = () => { op.clear(); setCommand(undefined) }
   const control: Control = (action, task, profile) => {
     void op.run(async () => {
-      const result = await api.control(project.id, run.id, action, task?.id, profile)
+      const result = await api.control(project.id, run.id, action, task, profile)
       onUpdated(result)
       close()
       await refresh()
@@ -529,12 +533,17 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
       : t('上次合并中断，当前文件与预期不同。请先核对时间线，再重新比较改动。', 'The previous merge was interrupted and the current files differ. Check the timeline before comparing again.')}
     </Alert></div>}
     {!pending && !run.recovery && run.status === 'integrated' && <div className="row small-text"><CircleCheck size={17} />{t('已合并文件。可在工程时间线查看备份。', 'Changes integrated. A backup is on the timeline.')}</div>}
-    {lostTarget && canConfirm && <Modal title={dialogs.reassign[0]} onClose={close}
+    {command && staleTask && canConfirm && <Modal title={t('任务已变化', 'Task changed')} onClose={close}
+      footer={<button type="button" className="button" onClick={close}>{t('关闭', 'Close')}</button>}>
+      <Alert tone="bad">{t('这项任务的进度或负责人已变化。请关闭窗口，核对最新进度后再选择操作。',
+        'The task status or owner changed. Close this window and review the latest progress before acting.')}</Alert>
+    </Modal>}
+    {lostTarget && !staleTask && canConfirm && <Modal title={dialogs.reassign[0]} onClose={close}
       footer={<button type="button" className="button" onClick={close}>{t('关闭', 'Close')}</button>}>
       <Alert tone="bad">{t('选中的环境已不可用。没有改派任务，请重新选择。',
         'The selected environment is unavailable. No reassignment was sent. Choose a recipient again.')}</Alert>
     </Modal>}
-    {command && canConfirm && !lostTarget && <Confirm title={retryingReview ? reviewAction : dialogs[command.action][0]}
+    {command && canConfirm && !lostTarget && !staleTask && <Confirm title={retryingReview ? reviewAction : dialogs[command.action][0]}
       confirm={retryingReview ? reviewAction : dialogs[command.action][0]} onClose={close}
       busy={op.busy} danger={command.action === 'stop'} error={op.error}
       onConfirm={() => control(command.action, command.task, command.action === 'reassign' ? target : undefined)}>

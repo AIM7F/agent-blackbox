@@ -1,0 +1,20 @@
+{
+  "status": "PASS",
+  "checks": [
+    "zh-320",
+    "en-320",
+    "zh-390",
+    "en-390",
+    "zh-680",
+    "en-680",
+    "zh-940",
+    "en-940",
+    "zh-1280",
+    "en-1280",
+    "keyboard-locale",
+    "print-includes-methods"
+  ],
+  "unexpected_requests": 0,
+  "errors": 0,
+  "page_sha256": "c7ee8bdf580a552cfa9a2470737a44683546689f72d545ab0486adb878e7b590"
+}

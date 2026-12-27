@@ -10,7 +10,10 @@ const { chromium, expect } = require('@playwright/test')
 const docs = path.resolve(__dirname, '..', 'docs')
 const summary = path.join(docs, 'verification.html')
 const expected = ['package', 'first-use', 'desktop-120-review', 'guest', 'application-restart', 'multi',
-  'inspection', 'merge', 'rapid', 'spaced'].map(name => 'acceptance-results/windows-delivery-' + name + '.json')
+  'inspection', 'merge', 'rapid', 'spaced'].map(name => {
+    const series = ['inspection', 'merge', 'desktop-120-review'].includes(name) ? 'delivery' : 'audit'
+    return 'acceptance-results/windows-' + series + '-' + name + '.json'
+  })
 const result = { status: 'FAIL', checks: [], unexpected_requests: 0, errors: 0 }
 
 function regular(item) {
@@ -50,7 +53,7 @@ async function trial() {
         await expect(article).toBeVisible()
         await expect(page.locator('article:visible')).toHaveCount(1)
         await expect(article.getByRole('heading',{level:1})).toHaveCount(1)
-        await expect(article.locator('.facts strong')).toHaveText(['240 / 240', '316 / 316'])
+        await expect(article.locator('.facts strong')).toHaveText(['240 / 240', '331 / 331'])
         const hrefs = await article.locator('a').evaluateAll(links => links.map(el => el.getAttribute('href')))
         assert.deepEqual(new Set(hrefs), new Set(['start.html', ...expected]))
         assert(await page.locator('header a').evaluateAll(links => links.every(el => el.getAttribute('href') === 'start.html')))

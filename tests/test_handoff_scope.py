@@ -41,6 +41,10 @@ class HandoffScopeTests(unittest.TestCase):
         self.selected = [{"id": "gemini"}, {"id": "codex"}]
 
     def call(self, method, **options):
+        if method == "control" and options.get("task") and "expected_task" not in options:
+            run = self.app.schedulers[self.project].get(options["run"])
+            task = next(t for t in run["tasks"] if t["id"] == options["task"])
+            options["expected_task"] = {k: task[k] for k in ("attempt", "status", "agent", "label")}
         return self.app.request(method, {"project": self.project, "confirmed": True, **options})
 
     def handoff(self, **options):
@@ -83,6 +87,52 @@ class HandoffScopeTests(unittest.TestCase):
             with self.subTest(partner=partner), self.assertRaisesRegex(ValueError, "^" + code + "$"):
                 self.call("handoff", target={"id": "codex"}, partners=[{"id": partner}], text="Continue.")
         self.assertEqual(self.call("runs"), [])
+
+    def test_service_requires_the_exact_task_seen_when_confirming(self):
+        run = self.handoff()
+        queue = self.app.schedulers[self.project]
+        role = run["tasks"][0]
+        seen = {k: role[k] for k in ("attempt", "status", "agent", "label")}
+        args = {"project": self.project, "run": run["id"], "task": role["id"], "confirmed": True}
+        bad = [None, {}, [], {"attempt": 0}, {**seen, "extra": True}, {**seen, "attempt": False},
+               {**seen, "attempt": 0.0}, {**seen, "attempt": 1}, {**seen, "status": "running"},
+               {**seen, "agent": "codex"}, {**seen, "label": "Other"}]
+        before = queue.get(run["id"])
+        with patch.object(queue, "_save", side_effect=AssertionError("stale consent must not write")):
+            for action in ("retry", "reassign", "takeover", "complete"):
+                request = {**args, "action": action}
+                if action == "reassign":
+                    request["agent"] = {"id": "codex"}
+                with self.subTest(action=action, missing=True), self.assertRaisesRegex(ValueError, "^task_changed$"):
+                    self.app.request("control", request)
+                for expected in bad:
+                    with self.subTest(action=action, expected=expected), self.assertRaisesRegex(ValueError, "^task_changed$"):
+                        self.app.request("control", {**request, "expected_task": expected})
+        self.assertEqual(queue.get(run["id"]), before)
+        moved = self.app.request("control", {**args, "action": "reassign", "agent": {"id": "codex"},
+                                             "expected_task": seen})
+        self.assertEqual(moved["tasks"][0]["agent"], "codex")
+        with self.assertRaisesRegex(ValueError, "^task_changed$"):
+            self.app.request("control", {**args, "action": "retry", "expected_task": seen})
+
+    def test_manual_submission_must_match_the_current_attempt(self):
+        run = self.handoff()
+        queue = self.app.schedulers[self.project]
+        role = run["tasks"][0]
+        seen = {k: role[k] for k in ("attempt", "status", "agent", "label")}
+        args = {"run": run["id"], "task": role["id"]}
+        scratch = queue._work.path(run["id"], role["id"], 1)
+        with patch.object(queue._work, "materialize", return_value=scratch):
+            manual = self.call("control", action="takeover", expected_task=seen, **args)["tasks"][0]
+        current = {k: manual[k] for k in seen}
+        self.assertEqual(current["status"], "manual")
+        with patch.object(queue._work, "collect", return_value={"calc.py": "1" * 64}) as collect:
+            with self.assertRaisesRegex(ValueError, "^task_changed$"):
+                self.call("control", action="complete", expected_task=seen, **args)
+            collect.assert_not_called()
+            done = self.call("control", action="complete", expected_task=current, **args)
+            self.assertEqual(done["tasks"][0]["status"], "done")
+            collect.assert_called_once()
 
     def test_handoff_retry_never_implicitly_exchanges_roles(self):
         run = self.handoff(_handoff=False)

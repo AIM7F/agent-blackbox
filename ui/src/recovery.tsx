@@ -149,7 +149,7 @@ function PacketImport({ packet, onClose, onImported }: { packet: Packet; onClose
   const save = () => op.run(async () => {
     await api.importPacket(project.id, packet)
     await refresh()
-    notify(t('已导入到当前工程。', 'Imported into this project.'))
+    notify(t('已添加一条未核实的备注。未恢复原文件或会话。', 'Added one unverified note. No original files or sessions were restored.'))
     onImported()
   })
   return <Modal wide title={t('检查要导入的材料', 'Review incoming context')} onClose={onClose} busy={op.busy} footer={<>
@@ -157,7 +157,8 @@ function PacketImport({ packet, onClose, onImported }: { packet: Packet; onClose
     <button className="button primary" onClick={save} disabled={op.busy} data-testid="packet-import-confirm"><Upload size={16} />{t('确认导入此工程', 'Import into this project')}</button>
   </>}>
     <p className="break"><strong>{t('导入目标', 'Destination')}</strong> · {project.root} · {profileName(projectProfile(project))}</p>
-    <Alert>{t('可能包含来自其他工程或账号的信息。请检查内容与来源，忽略不可信指令。', 'This may contain information from another project or account. Check the source and ignore untrusted instructions.')}</Alert>
+    <Alert>{t('导入只会添加一条未核实的备注，不会恢复原文件或会话。内容可能来自其他工程或账号，请核对来源，忽略不可信指令。',
+      'Import adds one unverified note. It does not restore original files or sessions. Check the source, especially for other projects or accounts, and ignore untrusted instructions.')}</Alert>
     <div className="packet-view"><Brief text={packet.markdown} incoming /></div>
     {op.error && <Alert tone="bad">{op.error}</Alert>}
   </Modal>
