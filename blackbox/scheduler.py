@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import threading
 from typing import Any
 
@@ -840,7 +841,13 @@ class Scheduler:
         self._verify_profile(agent)
         review = task["id"] == "review"
         additions = run["_proposal"] if review else task.get("_seed", {})
-        workspace = self._work.materialize(run, task, additions, active.cancel)
+        try:
+            workspace = self._work.materialize(run, task, additions, active.cancel)
+        except subprocess.TimeoutExpired:
+            # No provider launch has happened. Preserve the failed directory,
+            # require a fresh attempt and never pass private command arguments through.
+            return {"status": "failed", "error": "workspace_timeout",
+                    "detail": "Preparing the work folder timed out before the agent started."}
         if active.cancel.is_set():
             return {}
         self._update_live(key, _materialized=task["attempt"])

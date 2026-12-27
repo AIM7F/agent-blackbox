@@ -3,12 +3,13 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 from blackbox.jobs_plan import review_result
-from blackbox.scheduler import Scheduler
+from blackbox.scheduler import Scheduler, _failure
 from blackbox.vault import Vault
 
 
@@ -47,6 +48,37 @@ class FinalizationTests(unittest.TestCase):
             return Mock(result=drain)
 
         self.submission = self.enterContext(patch.object(self.q._pool, "submit", side_effect=submit))
+
+    def test_diagnostic_chatter_does_not_imply_provider_failure(self):
+        for text in ("Connection established", "Temporary file created", "temporary output",
+                     "loaded 503 entries", "Cache unavailable", "connection metadata", ""):
+            with self.subTest(text=text):
+                self.assertEqual(_failure(1, text)[0], "interrupted")
+        for text in ("connection reset by peer", "HTTP 503", "status: 502", "failed to connect",
+                     "request timed out", "ECONNREFUSED", "service temporarily unavailable"):
+            with self.subTest(text=text):
+                self.assertEqual(_failure(1, text)[0], "offline")
+        for text, expected in (("HTTP 429 network offline", "quota"),
+                               ("unauthorized: connection reset", "access"),
+                               ("tool requires approval: connection lost", "approval_required")):
+            self.assertEqual(_failure(1, text)[0], expected)
+
+    def test_staging_timeout_is_distinct_from_agent_exit(self):
+        self.complete("implementation")
+        self.complete("tests")
+        key = self.run_id, "review"
+        run = self.q._load(self.run_id)
+        with patch.object(self.q._work, "materialize",
+                          side_effect=subprocess.TimeoutExpired(["private_path_sentinel"], 10)):
+            self.q._worker(key, self.q._active[key], run)
+        stored = self.q._load(self.run_id)
+        self.assertEqual([t["status"] for t in stored["tasks"]], ["done", "done", "failed"])
+        review = stored["tasks"][-1]
+        self.assertEqual(review["error"], "workspace_timeout")
+        self.assertEqual(review["attempt"], 1)
+        self.assertIsNone(review.get("launched_at"))
+        self.assertNotIn("private_path_sentinel", json.dumps(stored))
+        self.assertEqual(self.dispatched.count("review"), 1)
 
     def complete(self, role="implementation", result=None):
         key = self.run_id, role
