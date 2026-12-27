@@ -9,7 +9,7 @@ Agent Blackbox is a Windows x64 desktop app that helps you pick up a coding proj
 ## Protect your first project
 
 1. Run the per-user installer or extract the standalone ZIP to a private local NTFS folder and open `App\Agent Blackbox.exe`. Select **English** at the top of the window.
-2. Click **Choose project folder**, select your code folder and click **Start protection**. To try it first, use a folder containing just a practice `README.md`. This step launches no agents.
+2. Click **Choose project folder**, select your code folder and click **Start protection**. To try it first, select a copy of the [Cafe practice project](docs/practice/README.md). This step launches no agents.
 3. Check **Protected** and **Last saved** in **Overview**. Use **Timeline → Versions → Browse all files** to check coverage. If you see **No files saved**, save a source or text file in the selected folder.
 
 Save edits in your editor as usual. Closing the window normally keeps protection running. Use the system tray to **Quit**.

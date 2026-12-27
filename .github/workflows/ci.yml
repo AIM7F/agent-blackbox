@@ -129,7 +129,7 @@ jobs:
         run: npm run test:ui
 
       - name: Verify local IPC framing, failure handling and shutdown
-        run: node --test acceptance/bridge.test.cjs
+        run: node --test acceptance/bridge.test.cjs acceptance/practice.test.cjs
 
       - name: Build the renderer
         run: npm run ui

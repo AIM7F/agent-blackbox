@@ -16,7 +16,7 @@
 2. **保护工程。** 返回 **工程总览**，点 **选择工程文件夹**，选好目录再点 **开始保护**。首次练习建议选一个只含示例 `README.md` 的文件夹。已有工程时，可切换到它或点 **添加工程**。
 3. **核对分工。** 若显示旧任务，先点 **新建协作**。已有任务运行时先查看进度。输入需求，只选 Antigravity CLI 和 Codex CLI。确认反重力开发、Codex 测试和独立审查。必要时点 **交换开发与测试**。
 
-   如果本机可以运行 Python，可复制这条练习需求。
+   可以复制已实测的 [Clock 练习工程](practice/README.md)，把 `SPEC.md` 全文粘贴到需求框。如果本机可以运行 Python，也可尝试下面这个简短版本。
 
    > 在 `duration_tool.py` 实现 `format_duration(seconds)`，把非负整数秒转换为 `HH:MM:SS` 字符串。超过 24 小时继续累加，90061 秒返回 `25:01:01`。负数、布尔值和非整数都抛出 `ValueError`。在 `tests/test_duration_tool.py` 测试 0、3661、90061、True 和 -1。
 
@@ -54,7 +54,7 @@ In **Recovery & handoff → Hand off**, choose Antigravity CLI for development. 
 2. **Protect a folder.** In **Overview**, click **Choose project folder**, select a folder and click **Start protection**. For practice, use a folder containing only a sample `README.md`. If you already protect a project, switch to it or choose **Add project**.
 3. **Check assignments.** If a past run is shown, choose **New run** first. If a run is active, check its progress. Enter the goal and select only Antigravity CLI and Codex CLI. Check that Antigravity will develop and Codex will test and review. Use **Swap development and testing** if needed.
 
-   If Python is available on your computer, try this request.
+   To start with the trial input, copy the [Clock practice folder](practice/README.md#english) and paste the contents of `SPEC.md` into the goal field. If Python is available you can also try this shorter request.
 
    > In `duration_tool.py`, implement `format_duration(seconds)` to convert nonnegative integer seconds to an `HH:MM:SS` string. Keep counting past 24 hours so 90061 returns `25:01:01`. Raise `ValueError` for negative numbers, booleans and non-integers. Test 0, 3661, 90061, True and -1 in `tests/test_duration_tool.py`.
 
