@@ -134,9 +134,21 @@ _XML_TAG = re.compile(r"(?i)<(?:add|property|parameter|param|entry|meta)\b[^<>]*
 _XML_NAME = re.compile(rf"""(?i)\b(?:key|name)\s*=\s*['"]{_KEY}['"]""")
 _XML_VALUE = re.compile(rf"""(?i)(\b(?:value|content)\s*=\s*)({_QUOTED}|[^\s>]+)""")
 _EMPTY = {"", "null", "none", "false", "true", "undefined", REDACTED.lower(), "redacted"}
-_REFERENCE = re.compile(
-    r"""(?:os\.environ(?:\.get)?[\[(]?|os\.(?:environ(?:\.get)?|getenv)[\[(]['"][\w.-]+['"][\])]"""
+# Only complete, unquoted source expressions are references. The call-site
+# punctuation belongs to Python/JS, not the environment variable's name.
+_ENV_NAME = r"""(?:"[\w.-]+"|'[\w.-]+')"""
+_REFERENCE = (
+    rf"""(?:os\.environ\[{_ENV_NAME}\]|os\.(?:environ\.get|getenv)\({_ENV_NAME}\)"""
     r"""|process\.env\.[A-Za-z_][A-Za-z0-9_]*)"""
+)
+_REFERENCE_VALUE = re.compile(_REFERENCE + r"""[)\]},;]*""")
+# The assignment scanner ends unquoted input at whitespace. With an explicit
+# fallback or concatenation a value may follow that boundary. Withhold the
+# whole fragment, including any subsequent quoted tokens, rather than
+# leaving the actual credential after the placeholder.
+_COMPOSED_REFERENCE = re.compile(
+    rf"""(?i)(?<![a-z0-9]){_KEY}['"]?[ \t]*[:=]\s*{_REFERENCE}[)\]]*\s*"""
+    r"""(?:\|\||\?\?|[+?]|(?:or|if|and)\b)"""
 )
 _ESCAPED_QUOTES = re.compile(r"""(?<!\\)\\+(['"])""")
 _PERCENT_ENCODING = re.compile(r"%[0-9a-fA-F]{2}")
@@ -189,7 +201,9 @@ def _hide_value(match: re.Match) -> str:
     # still detecting a newly appended value.
     if value.startswith(REDACTED) and not value[len(REDACTED):].strip(".,:;!?()[]{}'\"。，、：；！？（）"):
         return match.group(0)
-    if value.casefold() in _EMPTY or _REFERENCE.fullmatch(raw):
+    if value.casefold() in _EMPTY:
+        return match.group(0)
+    if match.re is _ASSIGNMENT and match.group("query") is None and _REFERENCE_VALUE.fullmatch(raw):
         return match.group(0)
     # Retain empty JSON scalars and the boundary between a quoted value
     # and the next field. The replacement must stay safe on a second pass.
@@ -227,6 +241,8 @@ def _filter_plain(text: str) -> str:
     if "{" in value and "=" in value:
         value = _TERRAFORM.sub(_hide_value, value)
     if ":" in value or "=" in value:
+        if ("os." in value or "process.env." in value) and _COMPOSED_REFERENCE.search(value):
+            return REDACTED
         if "os." in value:
             value = _FALLBACK.sub(r"\1" + REDACTED, value)
         value = _ASSIGNMENT.sub(_hide_value, value)
