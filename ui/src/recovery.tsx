@@ -73,7 +73,7 @@ function NativeRecovery({ changed }: { changed: () => void }) {
   const { t } = useLanguage()
   const op = useOperation()
   const [path, setPath] = useState('')
-  const [modal, setModal] = useState<'link' | 'resume' | 'unlink' | null>(null)
+  const [modal, setModal] = useState<'link' | 'reselect' | 'resume' | 'unlink' | null>(null)
   const provider = profileName(projectProfile(project))
   const supportsSessions = project.agent !== 'antigravity'
   const usable = supportsSessions && project.session_native && project.session_linked && agentAvailable(state, project.agent)
@@ -84,7 +84,12 @@ function NativeRecovery({ changed }: { changed: () => void }) {
   })
   const act = () => op.run(async () => {
     if (modal === 'link') {
-      await api.linkSession(project.id, path)
+      if (!path) return
+      await api.linkSession(project.id, path).catch(error => {
+        setPath('')
+        setModal('reselect')
+        throw error
+      })
       notify(t('已关联所选会话。', 'The selected session is linked.'))
     } else if (modal === 'unlink') {
       await api.unlinkSession(project.id)
@@ -123,6 +128,15 @@ function NativeRecovery({ changed }: { changed: () => void }) {
     <button className="restore-files" onClick={() => go({ page: 'timeline' })}>
       <FolderClock size={17} />{t('从历史版本恢复文件', 'Restore files from a saved version')}<ChevronRight size={15} />
     </button>
+    {modal === 'reselect' && <Modal title={t('重新选择会话记录', 'Choose a session log again')} onClose={close} busy={op.busy} footer={<>
+      <button className="button" onClick={close} disabled={op.busy}>{t('取消', 'Cancel')}</button>
+      <button className="button primary" onClick={choose} disabled={op.busy} data-testid="session-reselect">
+        <Link2 size={16} />{t('重新选择会话记录', 'Choose a session log again')}
+      </button>
+    </>}>
+      {op.error && <Alert tone="bad">{op.error}</Alert>}
+      <p>{t('选好后，需要再次核对文件并确认关联。', 'After choosing a file, review it and confirm the link again.')}</p>
+    </Modal>}
     {modal === 'link' && <Confirm title={t('关联这份会话记录？', 'Link this session log?')} onClose={close} busy={op.busy}
       confirm={t('授权并关联', 'Allow and link')} onConfirm={act} error={op.error}>
       <p className="break">{provider} · {project.name}</p>
