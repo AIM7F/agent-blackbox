@@ -200,7 +200,7 @@ async function run() {
       await current('A')
       await expect(id('run-goal')).toHaveValue('Draft for A')
       await mode('reverse')
-      await expect(switcher.locator('option').first()).toHaveValue('B')
+      await expect(switcher.locator('option').first()).toHaveAttribute('value', 'B')
       await current('A')
       await mode('omit-A')
       await unconfirmed()

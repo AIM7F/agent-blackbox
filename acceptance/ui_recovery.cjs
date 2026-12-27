@@ -76,6 +76,13 @@ const histories = new Map([
 ])
 const historyCalls = []
 
+function independentProject(owner) {
+  assert(!histories.has(owner.id))
+  const latest = { ...snapshot, id: owner.id + '-initial', files: 1, paths: [owner.id + '-only.md'] }
+  histories.set(owner.id, { versions: [latest], events: [] })
+  return { ...owner, latest, snapshots: 1, events: 0, last_saved: latest.at, last_checked: latest.at }
+}
+
 function synthetic(op, params) {
   if (op === 'state') {
     if (serviceDown) throw new Error('Synthetic storage is not ready.')
@@ -89,6 +96,14 @@ function synthetic(op, params) {
     if (op === 'history') historyCalls.push(params)
     const items = op === 'history' ? scope.versions : scope.events
     return items.slice(params.offset, params.offset + params.limit)
+  }
+  // Only Sample has a synthetic working tree. Never serve that tree or its
+  // previews for another registration, even one with the same name or path.
+  if (['files', 'diff', 'preview', 'restore'].includes(op)) {
+    if (params.project !== project.id || !versions.some(row => row.id === params.snapshot)) {
+      problems++
+      throw new Error('Unexpected working tree or version')
+    }
   }
   if (op === 'files') return changes.map(item => item.path)
   if (op === 'diff') return changes
@@ -163,7 +178,7 @@ function synthetic(op, params) {
     case 'rescue_preview': {
       const source = histories.get(params.project)?.versions.find(row => row.id === params.snapshot)
       assert(source, 'A different project owns this version')
-      const paths = source === workSnapshot ? source.paths : changes.slice(0, 40).map(c => c.path)
+      const paths = params.project === project.id ? changes.slice(0, 40).map(c => c.path) : source.paths
       return { snapshot: source.id, files: source.files, directories: 0, bytes: 831, skipped: 0,
         paths, paths_omitted: source.files - paths.length,
         destination: 'X:\\Recovered\\Sample', proof: 'synthetic-preview-only' }
@@ -502,9 +517,36 @@ async function run() {
       }
       assert.equal(sent('handoff').length, before)
     })
-    const second = { ...project, id: 'second', name: 'Second', root: 'X:\\Example\\Second' }
+    const second = independentProject({ ...project, id: 'second', name: 'Second', root: 'X:\\Example\\Second' })
     const work = { id: 'codex', profile: 'X:\\Example\\Work', label: 'Work' }
-    const selectProject = owner => page.getByRole('combobox', { name: 'Switch project' }).selectOption(owner.id)
+    const switcher = page.getByRole('combobox', { name: 'Switch project' })
+    const selectProject = owner => switcher.selectOption(owner.id)
+    async function replaceMissingProject(owner) {
+      // The selected ID disappeared without an explicit archive. A partial list
+      // must revoke the old grant, never implicitly select the remaining ID.
+      const reads = packetCalls.length, actions = calls.length, historiesRead = historyCalls.length
+      state.projects = [owner]
+      await refresh()
+      await expect(id('state-unconfirmed')).toContainText('The selected project could not be verified.')
+      await expect(switcher).toHaveValue('')
+      await expect(switcher.locator('option:checked')).toBeDisabled()
+      await expect(modal).toHaveCount(0)
+      for (const name of ['packet-preview', 'packet-json-content', 'packet-json-confirm',
+        'packet-save-json', 'handoff-start', 'quick-handoff']) await expect(id(name)).toHaveCount(0)
+      assert.equal(packetCalls.length, reads)
+      assert.equal(historyCalls.length, historiesRead)
+      assert.equal(calls.length, actions)
+      await selectProject(owner)
+      await expect(switcher).toHaveValue(owner.id)
+      await expect(id('state-unconfirmed')).toHaveCount(0)
+      await expect(id('quick-handoff')).toBeVisible()
+      assert.equal(packetCalls.length, reads)
+      await click('quick-handoff')
+      await checkGenerated('en', owner)
+      await expect(modal).toHaveCount(0)
+      assert.deepEqual(packetCalls.slice(reads), [{ project: owner.id, target: 'antigravity', language: 'en' }])
+      assert.equal(calls.length, actions)
+    }
     const recipientKey = recipient => JSON.stringify([recipient.id, recipient.profile])
     await group('switch-project-and-recipient-without-draft-crossover', async () => {
       const before = sent('handoff').length
@@ -779,10 +821,7 @@ async function run() {
       await id('handoff-target').selectOption(recipientKey(state.profiles[3]))
       await checkGenerated('en')
       await openJson(packetJson('en', project.id, 'antigravity'))
-      state.projects = [second]
-      await refresh()
-      await expect(modal).toHaveCount(0)
-      await checkGenerated('en', second)
+      await replaceMissingProject(second)
       assert.equal(sent('save_packet').length, before)
       const text = packetJson('en', second.id, 'antigravity')
       await openJson(text)
@@ -903,9 +942,7 @@ async function run() {
       await expect.poll(() => typeof hold.release).toBe('function')
       await expect(id('packet-copy')).toBeDisabled()
       await expect(id('handoff-start')).toHaveCount(0)
-      state.projects = [project]
-      await refresh()
-      await checkGenerated('en')
+      await replaceMissingProject(project)
       hold.release()
       await expect.poll(() => page.evaluate(() => window.receivedArchives)).toBe(previous + 1)
       await checkGenerated('en')
@@ -917,7 +954,7 @@ async function run() {
         ['copy', 'save_packet', 'save_packet', 'settings', 'settings'])
     })
     await group('same-name-projects-identified-before-handoff-or-json-save', async () => {
-      const other = { ...project, id: 'other', root: 'X:\\另一处 工作区\\Sample' }
+      const other = independentProject({ ...project, id: 'other', root: 'X:\\另一处 工作区\\Sample' })
       const before = calls.length
       state.projects.push(other)
       await refresh()
