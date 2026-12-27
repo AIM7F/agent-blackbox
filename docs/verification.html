@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Agent Blackbox · 驗收摘要 / Test results</title>
+<style>
+:root{font-family:"Segoe UI Variable","Microsoft JhengHei UI","Microsoft YaHei UI",system-ui,sans-serif;color:#1a2a23;background:#f5f6f1;line-height:1.65;--green:#0b664b;--ink:#1c392d;--muted:#475e52;--line:#cdd9cf}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,ul,dl,dd{margin:0}
+header,main{width:min(1120px,90%);margin:auto}
+header,.brand,.language,footer,.eyebrow{display:flex;align-items:center}
+header,footer{justify-content:space-between;gap:14px}
+header{padding:20px 0;border-bottom:1px solid var(--line)}
+a{color:var(--green);text-decoration-thickness:1px;text-underline-offset:.2em}
+a:hover{text-decoration-thickness:2px}
+.brand{font-size:20px;letter-spacing:-.65px;gap:10px;color:inherit;text-decoration:none}
+.mark{width:34px;height:34px;border-radius:10px;background:#17261f;flex:none;position:relative}
+.mark:before{content:"";position:absolute;width:28%;height:28%;right:22%;top:22%;background:#ff9963;border-radius:50%}
+.toggle{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+.language{border:1px solid #c5d3c9;border-radius:30px;background:#fff;padding:3px}
+label{padding:6px 16px;cursor:pointer;color:var(--muted);border-radius:24px;font-size:14px}
+#zh:checked~header [for=zh],#en:checked~header [for=en]{color:#fff;background:var(--ink)}
+#zh:focus-visible~header [for=zh],#en:focus-visible~header [for=en],a:focus-visible,summary:focus-visible{outline:3px solid #a25223;outline-offset:4px}
+#zh:checked~main [lang=en],#en:checked~main [lang=zh-Hant]{display:none}
+.lead,.body{display:grid;grid-template-columns:1.28fr minmax(0,1fr);gap:clamp(32px,6vw,88px)}
+.lead{align-items:center;padding:clamp(32px,4.6vw,62px) 0}
+.eyebrow{flex-wrap:wrap;gap:10px;color:var(--green);font-size:14px;font-weight:600}
+.eyebrow:before{content:"";width:24px;height:3px;background:#dc713a}
+h1,h2,h3{line-height:1.28;text-wrap:balance;letter-spacing:-.025em}
+h1{font-size:clamp(32px,3.6vw,49px);line-height:1.18;letter-spacing:-.04em;margin:15px 0 18px}
+h2{font-size:25px;margin-bottom:18px}
+h3{font-size:18px;margin-bottom:6px}
+p,li,footer{color:var(--muted)}
+p,li,dd{overflow-wrap:anywhere}
+.story{font-size:17px;max-width:55ch}
+.story p+p{margin-top:13px}
+.story .method{font-size:14px}
+.facts{background:var(--ink);border-radius:20px;padding:22px clamp(22px,2.6vw,36px);color:#fff}
+.facts div{padding:6px 0 16px}
+.facts div+div{padding:17px 0 6px;border-top:1px solid #587567}
+.facts dt{display:flex;gap:15px;flex-wrap:wrap;align-items:baseline;line-height:1.25;font-weight:600}
+.facts strong{font-size:clamp(32px,3.3vw,44px);font-weight:600;letter-spacing:-.045em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.facts dd{font-size:15px;margin-top:7px;color:#e1ece4}
+.facts a{color:#c1f3dc;white-space:nowrap}
+.body{border-top:1px solid var(--line);padding:34px 0 28px;align-items:start}
+.case+.case{margin-top:17px;padding-top:17px;border-top:1px solid var(--line)}
+.case a{font-size:15px}
+aside{background:#e5ede5;border-radius:16px;padding:24px 28px}
+ul{padding-left:1.18em}
+li+li{margin-top:11px}
+li::marker{color:var(--green)}
+li b{color:var(--ink)}
+details{border-top:1px solid var(--line);font-size:15px}
+summary{cursor:pointer;font-weight:600;padding:17px 38px 17px 0;list-style:none;position:relative}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font-size:24px;line-height:1;position:absolute;right:6px;top:16px;color:var(--green)}
+details[open] summary:after{content:"−"}
+details p{max-width:90ch;padding:0 0 18px}
+footer{border-top:1px solid var(--line);padding:19px 0 32px;font-size:14px;flex-wrap:wrap}
+footer a{font-weight:600}
+@media screen and (max-width:920px){
+  header,main{width:min(680px,90%)}
+  .lead,.body{grid-template-columns:minmax(0,1fr);gap:25px}
+  .lead{padding:32px 0}
+  .story{max-width:none}
+  .facts dt{gap:6px 14px}
+}
+@media screen and (max-width:530px){
+  .brand{font-size:16px;gap:6px}
+  .mark{width:26px;height:26px;border-radius:8px}
+  header{gap:8px;padding:14px 0;flex-wrap:wrap}
+  label{padding:6px 10px}
+  h1{font-size:30px}
+  .story{font-size:16px}
+  .facts,aside{padding:18px}
+  .body{padding:25px 0}
+  footer{align-items:start;flex-direction:column;gap:8px}
+}
+@page{margin:12mm}
+@media print{
+  :root{background:#fff;color:#111;line-height:1.38;font-size:10pt}
+  header,main{width:100%}
+  .language,.mark,summary:after{display:none}
+  header,footer{padding:7pt 0}
+  .brand{font-size:13pt}
+  .lead,.body{grid-template-columns:1.2fr minmax(0,1fr);gap:18pt;padding:14pt 0}
+  .eyebrow,.story .method,.case a,footer,details{font-size:9pt}
+  .story,.facts dd{font-size:10pt}
+  h1{font-size:21pt;margin:7pt 0}
+  h2{font-size:14pt;margin-bottom:8pt}
+  h3{font-size:11pt;margin-bottom:3pt}
+  .facts,aside{padding:10pt;background:#fff;border:1px solid #9aa99f;border-radius:6pt}
+  .facts,.facts dd,.facts a,p,li,footer{color:#111}
+  .facts strong{font-size:19pt}
+  .facts dt{gap:2pt 7pt}
+  .facts div,.facts div+div{padding:5pt 0}
+  .case+.case{margin-top:8pt;padding-top:8pt}
+  li+li,.story p+p{margin-top:6pt}
+  .case,aside,details{break-inside:avoid}
+  summary{padding:6pt 0}
+  details p{padding-bottom:7pt;max-width:none}
+  details::details-content{display:block;content-visibility:visible}
+}
+</style>
+</head>
+<body>
+<input class="toggle" type="radio" id="zh" name="locale" aria-label="中文" checked>
+<input class="toggle" type="radio" id="en" name="locale" aria-label="English">
+<header>
+  <a class="brand" href="start.html"><span class="mark" aria-hidden="true"></span><span>Agent <b>Blackbox</b></span></a>
+  <div class="language"><label for="zh">中文</label><label for="en" lang="en">English</label></div>
+</header>
+<main>
+<article lang="zh-Hant">
+  <div class="lead">
+    <div class="story">
+      <p class="eyebrow">Windows 驗收摘要 <a href="acceptance-results/windows-delivery-package.json">版本 0.1.0</a></p>
+      <h1>找回誤刪的菜單，<br>保留新的營業時間</h1>
+      <p>在中文便攜版的練習專案中，<b>選資料夾、確認位置、開始保護</b>，三步就存好第一版。接著移走菜單檔，修改營業時間。</p>
+      <p>從時間線只選菜單復原。程式先備份，再放回菜單，新的營業時間也保留了。重開程式後仍能查看四個版本。<a href="acceptance-results/windows-delivery-first-use.json">首次使用紀錄</a></p>
+      <p class="method">自動化操作實際桌面程式，測試工具代選檔案和資料夾。尚未測量一般使用者完成這些步驟的時間。</p>
+    </div>
+    <dl class="facts">
+      <div>
+        <dt><strong>240 / 240</strong> 背景儲存</dt>
+        <dd>便攜版在系統匣執行兩小時。逐次寫入練習檔案，每次都確認已保存。<a href="acceptance-results/windows-delivery-desktop-120-review.json">長時間測試</a></dd>
+      </div>
+      <div>
+        <dt><strong>316 / 316</strong> 單元測試</dt>
+        <dd>在斷網的 Windows 沙箱裡安裝、解除安裝並重裝，測試全數通過。使用系統帳戶及指定目錄，未驗證一般使用者的互動安裝流程。<a href="acceptance-results/windows-delivery-guest.json">沙箱紀錄</a></dd>
+      </div>
+    </dl>
+  </div>
+  <div class="body">
+    <section>
+      <h2>另外驗證了哪些情況？</h2>
+      <div class="case">
+        <h3>程式突然退出</h3>
+        <p>在另一個斷網沙箱裡，測試工具在第三版存好後強制結束應用程式。重開後可讀取前三版，還能自動存下第四版。<a href="acceptance-results/windows-delivery-application-restart.json">中斷與重開</a></p>
+      </div>
+      <div class="case">
+        <h3>同時保護兩個專案</h3>
+        <p>暫停或封存其中一個，另一個照常儲存。取消匯入沒有寫入資料。確認交接後，接收方只新增一則標明來源的備註，兩邊的檔案和版本仍各自獨立。<a href="acceptance-results/windows-delivery-multi.json">雙專案紀錄</a></p>
+      </div>
+      <div class="case">
+        <h3>反重力與 Codex 一起開發</h3>
+        <p>實際啟動三個程序。反重力（Antigravity CLI）寫時間轉換功能，Codex 同時寫測試，另一個 Codex 程序接著審查。<a href="acceptance-results/windows-delivery-inspection.json">分工與審查</a></p>
+        <p>確認合併後，程式編譯成功。重跑的 10 項測試和另行核對的 24 個輸入案例都通過。<a href="acceptance-results/windows-delivery-merge.json">合併後複驗</a></p>
+      </div>
+    </section>
+    <aside>
+      <h2>使用前請留意</h2>
+      <ul>
+        <li><b>先確認檔案已收錄。</b> 主要保護每份不超過 <a href="start.html">4 MiB 的文字與原始碼</a>。尚未存檔的內容、影片和跳過的檔案請另行備份。</li>
+        <li><b>保護本機紀錄。</b> 歷史和交接稿可能含私人資料。授權啟動 AI 時，工具可能將檔案和摘要傳給服務商，並使用帳戶額度。</li>
+        <li><b>本版尚未數位簽章。</b> 安裝前請確認檔案來源。</li>
+        <li><b>仍未驗證</b> 整機重開、實際斷電，或兩款代理協作途中被強制中斷的情況。上述實測只涵蓋列出的操作。</li>
+      </ul>
+    </aside>
+  </div>
+  <details>
+    <summary>檔案時間相同時，能分辨內容改動嗎？</summary>
+    <p>測試用相同長度和修改時間反覆寫入檔案。<a href="acceptance-results/windows-delivery-rapid.json">連續改寫 60 次</a>和<a href="acceptance-results/windows-delivery-spaced.json">每隔 4 秒改寫，共 5 次</a>，回讀內容都相符。這兩輪在每次寫入後主動掃描，日常自動儲存仍可能把接近的修改合併成一版。</p>
+  </details>
+  <footer><span>本頁可離線閱讀。各項實測附有本機 JSON 紀錄。</span><a href="start.html">查看圖解入門 →</a></footer>
+</article>
+<article lang="en">
+  <div class="lead">
+    <div class="story">
+      <p class="eyebrow">Windows test results <a href="acceptance-results/windows-delivery-package.json">Version 0.1.0</a></p>
+      <h1>Restore the menu.<br>Keep the new hours.</h1>
+      <p>In a practice project, three actions saved the first version. <b>Choose the folder, confirm it and start protection.</b> The test then moved the menu file out of the project and changed the opening hours.</p>
+      <p>Only the menu was selected for recovery. The app made a backup, restored the menu and kept the new hours. All four versions remained available after reopening. <a href="acceptance-results/windows-delivery-first-use.json">First-use record</a></p>
+      <p class="method">Automation operated the Chinese portable app and supplied the file and folder selections. We have no timing data from first-time human users.</p>
+    </div>
+    <dl class="facts">
+      <div>
+        <dt><strong>240 / 240</strong> Background saves</dt>
+        <dd>The portable app ran in the system tray for two hours. The test verified each write to a practice file. <a href="acceptance-results/windows-delivery-desktop-120-review.json">Long-run results</a></dd>
+      </div>
+      <div>
+        <dt><strong>316 / 316</strong> Unit tests</dt>
+        <dd>All passed in an offline Windows Sandbox. Installation, removal and reinstallation used a system account and a custom folder. Interactive installation by a regular user remains unverified. <a href="acceptance-results/windows-delivery-guest.json">Sandbox record</a></dd>
+      </div>
+    </dl>
+  </div>
+  <div class="body">
+    <section>
+      <h2>What else was tested?</h2>
+      <div class="case">
+        <h3>An unexpected exit</h3>
+        <p>In a separate offline sandbox, the test forcibly closed the installed app after its third save. On reopening, it could read all three versions and automatically save a fourth. <a href="acceptance-results/windows-delivery-application-restart.json">Relaunch record</a></p>
+      </div>
+      <div class="case">
+        <h3>Two projects at once</h3>
+        <p>While one project was paused or archived, the other kept saving. Canceling an import left the destination untouched. Approving it added one note with its source. Files and version histories stayed separate. <a href="acceptance-results/windows-delivery-multi.json">Project isolation record</a></p>
+      </div>
+      <div class="case">
+        <h3>Antigravity and Codex working together</h3>
+        <p>Three real processes ran. Antigravity CLI built a duration converter while Codex wrote tests. A separate Codex process then reviewed both contributions. <a href="acceptance-results/windows-delivery-inspection.json">Roles and review</a></p>
+        <p>After approval and integration, the code compiled and passed a rerun of 10 tests plus 24 independent input cases. <a href="acceptance-results/windows-delivery-merge.json">Post-merge results</a></p>
+      </div>
+    </section>
+    <aside>
+      <h2>Before you start</h2>
+      <ul>
+        <li><b>Check what was saved.</b> Coverage focuses on eligible <a href="start.html">text and source files up to 4 MiB each</a>. Save your edits first. Back up media and skipped files separately.</li>
+        <li><b>Keep local records private.</b> History and handoff notes may contain private data. If you authorize an agent, it may share files and summaries with its provider and use your quota.</li>
+        <li><b>This build is unsigned.</b> Check where your copy came from before installing it.</li>
+        <li><b>These tests did not cover</b> a full computer restart, power loss or a forced interruption while the two agents worked together. Results apply only to the actions described here.</li>
+      </ul>
+    </aside>
+  </div>
+  <details>
+    <summary>What if the file’s modification time stays the same?</summary>
+    <p>Test files kept the same length and timestamp. All saved contents matched in <a href="acceptance-results/windows-delivery-rapid.json">60 rapid writes</a> and <a href="acceptance-results/windows-delivery-spaced.json">5 writes spaced 4 seconds apart</a>. Each write triggered an explicit scan in these tests. Ordinary automatic saves can group nearby edits into one version.</p>
+  </details>
+  <footer><span>Available offline with links to local JSON records.</span><a href="start.html">Open the quick start →</a></footer>
+</article>
+</main>
+</body>
+</html>

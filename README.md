@@ -1,6 +1,6 @@
 # Agent Blackbox
 
-[English](README.en.md) · [图解入门](docs/start.html) · [安装与卸载](docs/install.zh-CN.md) · [使用手册](docs/guide.zh-CN.md) · [反重力与 Codex](docs/antigravity.md) · [急救卡](docs/first-aid.md) · [实测记录](docs/acceptance-results.md)
+[English](README.en.md) · [图解入门](docs/start.html) · [安装与卸载](docs/install.zh-CN.md) · [使用手册](docs/guide.zh-CN.md) · [反重力与 Codex](docs/antigravity.md) · [急救卡](docs/first-aid.md) · [验收摘要](docs/verification.html) · [实测记录](docs/acceptance-results.md)
 
 **让工程在会话结束后还能继续。** Agent Blackbox 是一款 Windows 桌面应用。它在本机保存代码版本，帮你找回改坏的文件、整理任务交接材料，还能让多个编程代理在独立副本里协作。
 

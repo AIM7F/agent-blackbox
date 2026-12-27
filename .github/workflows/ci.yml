@@ -82,6 +82,8 @@ jobs:
           python -B acceptance/check_docs.py
           if ($LASTEXITCODE -ne 0) { throw "Documentation verification failed." }
           python -B -m unittest acceptance.test_source_archive acceptance.test_guest_inventory acceptance.test_relaunch acceptance.test_first_use acceptance.test_rebuild
+          if ($LASTEXITCODE -ne 0) { throw "Archive and guest verifier tests failed." }
+          python -B -m unittest acceptance.test_delivery_checks acceptance.test_multi_receipt
 
       - name: Exercise source tests on temporary projects
         run: python -m unittest discover -s tests -t .
@@ -108,6 +110,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Delivery review records disagree." }
           python -I -B acceptance/verify_first_use.py --package-report docs/acceptance-results/windows-delivery-package.json docs/acceptance-results/windows-delivery-first-use.json
           if ($LASTEXITCODE -ne 0) { throw "First-use receipts disagree." }
+          python -I -B acceptance/verify_evidence.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Delivery evidence checks failed." }
           python -I -B acceptance/verify_delivery.py --self-test
           if ($LASTEXITCODE -ne 0) { throw "Delivery verifier self-test failed." }
           python -I -B scripts/handbook.py
@@ -141,6 +145,9 @@ jobs:
           node acceptance/ui_selection.cjs
           if ($LASTEXITCODE -ne 0) { throw "Recomparison and selection tests failed." }
           node acceptance/handbook.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Offline guide tests failed." }
+          node acceptance/verification.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Offline test summary checks failed." }
 
       - name: Exercise the built renderer in Electron
         run: npm run test:desktop

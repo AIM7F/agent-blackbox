@@ -4,6 +4,18 @@ The Windows checks exercise a service process through the release-matched JSON-l
 
 See [observed results and remaining gaps](acceptance-results.md), [recording performance](performance.md) and the [guest-only Windows procedure](vm-acceptance.md).
 
+## Review a finished build without launching a provider
+
+Open the [bilingual evidence page](verification.html) to see the recovery case, measurements and limitations. Each linked report contains only the public fields for that test. If you have the reviewed checkout, use the [read-only consistency checker](../acceptance/verify_evidence.py) for a single local comparison.
+
+~~~powershell
+python -I -B acceptance/verify_evidence.py --match-source --self-test
+~~~
+
+It compares the packaged and rebuilt application inventories with the desktop tests, source and packaged service reports, two different guest summaries, the CLI collaboration, the timed tray run and their recorded checks. It also detects substitutions on copies held in memory. The source comparison is for the recorded version. Omit `--match-source` to review the same observations from a newer checkout. The checker cannot authenticate the author or reconstruct private evidence. To verify the delivered bytes, follow the [build and distribution checks](build-pipeline.md).
+
+## Run individual checks
+
 The [control coverage table](interaction-coverage.md) separates synthetic renderer checks from operations observed in a real process. Run the following checks without provider login. The browser checks require a local Chromium installation compatible with Playwright or a local Chrome installation. They use fresh offline contexts.
 
 ~~~powershell
@@ -12,6 +24,8 @@ python -I -B -X utf8 acceptance/test_protocol_boundaries.py
 python -I -B acceptance/verify_soak.py --self-test
 python -I -B acceptance/verify_published_live.py --self-test
 python -I -B acceptance/verify_published_live.py --current --self-test
+python -I -B acceptance/verify_published_live.py --handoff-fix --self-test
+python -I -B acceptance/verify_published_live.py --delivery --self-test
 python -I -B acceptance/verify_delivery.py --self-test
 python -I -B scripts/handbook.py
 npm run ui
@@ -19,6 +33,7 @@ node acceptance/ui_states.cjs
 node acceptance/ui_recovery.cjs
 node acceptance/ui_selection.cjs
 node acceptance/handbook.cjs
+node acceptance/verification.cjs
 ~~~
 
 The protocol exercise uses synthetic packets. Published-receipt checks validate relationships between historical reports without launching agents. The delivery self-test creates a synthetic file set in a temporary folder. To check a real local review directory, provide its directory name in place of `--self-test`. Pin `--commit` and `--sums-sha256` to trusted values obtained separately. The verifier reads the delivery without unpacking it. It cannot verify the identity of the person who built the executables.
