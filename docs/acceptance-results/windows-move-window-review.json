@@ -1,0 +1,43 @@
+{
+  "schema": "agent-blackbox.sandbox-window-review.v1",
+  "result": "PASS",
+  "version": "0.1.4",
+  "session": "guest-local-system",
+  "context": "offline-session-zero",
+  "exercise": "agent-blackbox.first-use.v1",
+  "interactive_user_verified": false,
+  "offline_boundaries": true,
+  "guest_stopped": true,
+  "same_run_marker": true,
+  "receipt_sha256": {
+    "package_report": "d5585ee3415d5f8cbabd511aa26bc6cb899b698dcc97bdf29bb4f8a7c1542834",
+    "lab": "06c8df967550f6c32a17da07a30bef65ab9b8bc99e581351f63e58173749adf9",
+    "exercise": "a86f48fd5f53732bc56f28b4d8110c5d699ffcafef6308ee2670a4239cf4a03b"
+  },
+  "checks": 14,
+  "inventory_files": 152,
+  "inventory_checks": 3,
+  "quit_count": 2,
+  "provider_launch_requested": false,
+  "executable_and_tree_match": true,
+  "elapsed_ms": 80381,
+  "first_use": {
+    "primary_actions": 3,
+    "initial_files": 2,
+    "reviewed_files": 1,
+    "folder_picks": 1,
+    "markdown_picks": 1,
+    "reopened_versions": 4,
+    "first_save_ms": 8647,
+    "autosave_ms": 2269,
+    "restore_ms": 2723,
+    "handoff_ms": 476,
+    "welcome_to_export_ms": 12122
+  },
+  "scope": "Automated portable desktop exercise in offline Windows Sandbox, LocalSystem Session 0 only.",
+  "limits": [
+    "This is not an ordinary signed-in user trial, an installer test or a human usability measurement.",
+    "The folder and Markdown pickers were substituted. Timings exclude installation.",
+    "Receipt consistency cannot prove authenticity, prevent replay of a complete set or monitor network traffic."
+  ]
+}

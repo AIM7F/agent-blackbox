@@ -1,0 +1,139 @@
+{
+  "schema": "agent-blackbox.move.preflight.v1",
+  "result": "PASS",
+  "version": "0.1.4",
+  "tree": "a8b9850d601daeb032686527fbab0dd05ca51cdc",
+  "started": "2026-12-27T16:27:55+00:00",
+  "finished": "2026-12-27T16:33:40+00:00",
+  "os": "Windows Sandbox, session 0",
+  "network": "Disable",
+  "memory_mb": 4096,
+  "guest_disposed": true,
+  "desktop": {
+    "tests": 41,
+    "pass": 41,
+    "fail": 0,
+    "skipped": 0,
+    "cancelled": 0
+  },
+  "core_subset": {
+    "cases": 333,
+    "seconds": 62.788
+  },
+  "acceptance_tools": {
+    "cases": 104,
+    "seconds": 2.842
+  },
+  "protocol": {
+    "cases": 5,
+    "seconds": 0.068
+  },
+  "build_steps": {
+    "git-init": {
+      "exit": 0,
+      "ms": 446
+    },
+    "git-bundle": {
+      "exit": 0,
+      "ms": 171
+    },
+    "git-head": {
+      "exit": 0,
+      "ms": 83
+    },
+    "git-index": {
+      "exit": 0,
+      "ms": 140
+    },
+    "npm-list": {
+      "exit": 0,
+      "ms": 2225
+    },
+    "privacy-index": {
+      "exit": 0,
+      "ms": 1936
+    },
+    "typecheck": {
+      "exit": 0,
+      "ms": 6026
+    },
+    "renderer": {
+      "exit": 0,
+      "ms": 1980
+    },
+    "desktop-unit": {
+      "exit": 0,
+      "ms": 750
+    },
+    "manual": {
+      "exit": 0,
+      "ms": 1479
+    },
+    "acceptance": {
+      "exit": 0,
+      "ms": 3759
+    },
+    "target": {
+      "exit": 0,
+      "ms": 63995
+    },
+    "protocol": {
+      "exit": 0,
+      "ms": 654
+    },
+    "boundaries": {
+      "exit": 0,
+      "ms": 4811
+    },
+    "source": {
+      "exit": 0,
+      "ms": 38606
+    },
+    "runtime": {
+      "exit": 0,
+      "ms": 726
+    },
+    "builder": {
+      "exit": 0,
+      "ms": 91865
+    },
+    "inventory": {
+      "exit": 0,
+      "ms": 3126
+    },
+    "licenses": {
+      "exit": 0,
+      "ms": 215
+    },
+    "portable": {
+      "exit": 0,
+      "ms": 43060
+    },
+    "package": {
+      "exit": 0,
+      "ms": 8509
+    },
+    "packaged-service": {
+      "exit": 0,
+      "ms": 24084
+    },
+    "portable-service": {
+      "exit": 0,
+      "ms": 1421
+    }
+  },
+  "native_core": {
+    "backup_verified": true,
+    "cancelled": true,
+    "clean_exits": 2,
+    "reopened": true,
+    "restored": 1,
+    "rpc_calls": 31,
+    "schema": "native-smoke-v1",
+    "snapshots": 4,
+    "stage": "complete",
+    "status": "passed",
+    "summary_verified": true
+  },
+  "scope": "Offline assembly and local checks. Counts overlap other runs. No live model, personal account or interactive desktop login."
+}

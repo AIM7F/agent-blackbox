@@ -1,0 +1,30 @@
+{
+  "schema": "agent-blackbox.tool-exercise.v1",
+  "result": "PASS",
+  "environment": "Windows Sandbox, guest LocalSystem, synthetic fixtures",
+  "network": "Disable",
+  "stopped": true,
+  "tree": "3b7262c43765f4f16408f887b92761935454b0e1",
+  "records_sha256": "683d0b2a1f6670aaaeb91de86e1d1b26875c3c4e6bad824b816e1ffeab4ccc8a",
+  "tests": 130,
+  "failures": 0,
+  "errors": 0,
+  "skips": 0,
+  "modules": [
+    "acceptance.test_sandbox_storage",
+    "acceptance.test_guest_inventory",
+    "acceptance.test_two_guests",
+    "acceptance.test_sandbox_move",
+    "acceptance.test_sandbox_window",
+    "acceptance.test_move_pair",
+    "acceptance.test_delivery_guest",
+    "acceptance.test_first_use",
+    "acceptance.test_upgrade_library",
+    "acceptance.test_delivery_checks",
+    "acceptance.test_verify_consent",
+    "acceptance.test_guest_repeats",
+    "acceptance.test_archive_pair",
+    "acceptance.test_multi_receipt"
+  ],
+  "scope": "Includes nine tests on isolated tiny files for staging space, receipt checks and cleanup. No live credentials, no real guest management in those tests. No power loss test."
+}

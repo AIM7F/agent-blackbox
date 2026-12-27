@@ -1,0 +1,42 @@
+{
+  "schema": "agent-blackbox.relocated-desktop-review.v1",
+  "result": "PASS",
+  "version": "0.1.4",
+  "exercise": "agent-blackbox.relocated-desktop.v1",
+  "session": "guest-local-system",
+  "context": "offline-session-zero",
+  "offline_boundaries": true,
+  "guest_stopped": true,
+  "same_run_marker": true,
+  "receipt_sha256": {
+    "package_report": "d5585ee3415d5f8cbabd511aa26bc6cb899b698dcc97bdf29bb4f8a7c1542834",
+    "lab": "924db2659d3ef068e505b9c56e2ecfade74b6169c884980fa7a2bb072d6facfa",
+    "exercise": "d0c2426a18f95000917f7de5b20086ea42c9f3df76c638714a9c6372057f07ea"
+  },
+  "checks": 18,
+  "executable_and_tree_match": true,
+  "portable_digest_match": true,
+  "driver_and_node_digest_match": true,
+  "same_name_projects_verified": false,
+  "job_ms": 160816,
+  "launches": 4,
+  "quit_count": 4,
+  "inventory_checks": 10,
+  "sender_versions": 4,
+  "receiver_versions": 1,
+  "protected_projects": 2,
+  "imported_events": 1,
+  "interactive_user_verified": false,
+  "separate_physical_machines_verified": false,
+  "provider_launch_requested": false,
+  "inventory_files": 152,
+  "elapsed_ms": 159930,
+  "scope": "Two portable copies, a reviewed JSON transfer and independent reopens in one offline Windows Sandbox.",
+  "limits": [
+    "The pinned driver uses different project names. Same-name project migration was not exercised.",
+    "The harness substituted the folder, JSON save and JSON open pickers.",
+    "The imported item is an unverified note. This does not transfer source files or a native session.",
+    "The trial did not verify separate computers, signed-in users, a live provider or a system reboot.",
+    "Receipts cannot independently prove the transfer contents, authenticity, replay resistance or continuous network isolation."
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "schema": "agent-blackbox.storage-growth.v1",
+  "result": "PASS",
+  "stage": "complete",
+  "mode": "packaged-interpreter",
+  "source_sha256": "e89cf1e3767d5e4b70870684721f8d6a311168b89acc9ccb6b1095acdca60ad6",
+  "files": 48,
+  "forced_repeats": 12,
+  "single_file_edits": 24,
+  "initial": {
+    "versions": 1,
+    "blocks": 48,
+    "raw_bytes": 1281579,
+    "compressed_bytes": 323896,
+    "library_bytes": 512000
+  },
+  "unchanged": {
+    "versions": 13,
+    "blocks": 48,
+    "raw_bytes": 1281579,
+    "compressed_bytes": 323896,
+    "library_bytes": 528384
+  },
+  "final": {
+    "versions": 38,
+    "blocks": 72,
+    "raw_bytes": 1899785,
+    "compressed_bytes": 486218,
+    "library_bytes": 741376
+  },
+  "verified_versions": 38,
+  "verified_blocks": 72,
+  "scope": "One synthetic text project. Logical file sizes exclude agent workspaces, recovery copies, release packages, filesystem allocation and build caches."
+}

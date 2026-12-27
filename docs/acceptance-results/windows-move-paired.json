@@ -1,0 +1,45 @@
+{
+  "schema": "agent-blackbox.move-pair.v1",
+  "version": "0.1.4",
+  "result": "PASS",
+  "package_report_sha256": "d5585ee3415d5f8cbabd511aa26bc6cb899b698dcc97bdf29bb4f8a7c1542834",
+  "tree_digest": "602b5c900275ebc3f85c1f8a8bc62c01c56bed48316db2327d2d7f73c06f50f6",
+  "desktop_sha256": "15978fbe79b485547f71bd2e29b8c548afa0cd0d28de8fd02b57fed818d089f2",
+  "portable_sha256": "41798fd6b7b2490602d752caf302d29aa0b69aff6db1c439638745e53de99eb0",
+  "installer_sha256": "5d9ed93b82591a02025b70b4b3f04217d2f2c1f1a40d45d143483fc6bda9ae4b",
+  "uninstaller_sha256": "30ebf6da238360480ab42db15b7e44d7379a35d54e89ad61f5ef52a0de27675e",
+  "runtime_sha256": "85b71d8c6ec1905935f74be0c9869aae198d00e98f39df699ec66f9c5a84cecd",
+  "session": "guest-local-system",
+  "entry": "session-zero",
+  "requested_memory_mb": 4096,
+  "network": "Disable",
+  "runs": [
+    {
+      "receipt_sha256": "577cba126d7e86363cfa007506041736230cd92e399548e91e81411076c28f1d",
+      "unit_zip_sha256": "f406988ba607d1f3103e231224e91cd1b1cdde0d43dbdb8129dcf79b179ebd7d",
+      "service_checks": 14,
+      "passed": 443,
+      "skipped": 0,
+      "disposed": true
+    },
+    {
+      "receipt_sha256": "f8ddc97a56eb0f0f22ee5652c03d192efb274e0bdb6ae69a893b4a45687389e5",
+      "unit_zip_sha256": "6ff70dec7299820b3a961c951f9d0d11d4fa0ea40e8d51807ebb368c4ac9a5b9",
+      "service_checks": 14,
+      "passed": 443,
+      "skipped": 0,
+      "disposed": true
+    }
+  ],
+  "unit_entries": 61,
+  "windows_modules": 26,
+  "unit_content_sha256": "bbae35e794a67d6cf7aea3f8fb75fa21078f3217b50312f3529d8a59d11a31c2",
+  "helper_content_sha256": "f60b1463deceab9cc1ac287be86300e16a3c9ae0be53d6e557d4a6fd9881a96a",
+  "backend_sha256": "30a5615a3236f43ae06feb8d8cca5e05ca79a7d5744113ae90c4d9fbdb8342d2",
+  "fixture_sha256": "6cbcfb2dec5c0448d60b785a1535ac785a41051210248ab5288c4ab3ac661c0c",
+  "git_fixture": "0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd",
+  "distinct_runs": true,
+  "non_overlapping": true,
+  "same_unit_contents": true,
+  "scope": "Consistency of two offline Session 0 installation records. Earlier failures stand. No receipt authentication, measured RAM, continuous network observation, interactive UI, ordinary user, POSIX or live provider claim."
+}

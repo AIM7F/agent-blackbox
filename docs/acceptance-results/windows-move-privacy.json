@@ -1,0 +1,29 @@
+{
+  "schema": "agent-blackbox.privacy-roundtrip.v1",
+  "result": "PASS",
+  "check": "complete",
+  "scope": "Synthetic source service. Linked user messages, text and JSON, reimport, SQLite, zlib blocks, library files and captured Python output. No desktop or provider traffic. No assurance for untested formats, transformed fragments or external logs.",
+  "registry_wal_scanned": true,
+  "controls_preserved": {
+    "events": 3,
+    "json": 3,
+    "markdown": 3
+  },
+  "fully_withheld_notes": 0,
+  "storage": {
+    "files": 10,
+    "databases": 5,
+    "rows": 130,
+    "decompressed_blocks": 4
+  },
+  "log_files": 0,
+  "formats": 13,
+  "adapters": [
+    "codex",
+    "claude",
+    "gemini"
+  ],
+  "exports": 12,
+  "imports": 3,
+  "no_sentinel_found": true
+}

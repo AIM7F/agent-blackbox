@@ -1,0 +1,50 @@
+{
+  "schema": "agent-blackbox.two-guests-review.v1",
+  "result": "PASS",
+  "version": "0.1.4",
+  "exercise": "agent-blackbox.relocated-role.v1",
+  "session": "guest-local-system",
+  "context": "offline-session-zero",
+  "receipt_sha256": {
+    "package_report": "d5585ee3415d5f8cbabd511aa26bc6cb899b698dcc97bdf29bb4f8a7c1542834",
+    "sender_lab": "ebc4d0effc403784fb7f81d9ffa4f385d53187ba417d4d4d2ccb00b57784feec",
+    "sender": "a848d3e562e179ecb1a44cac1e78695c3645a3fe10027177bdbc1713e36cca5a",
+    "receiver_lab": "dc25f57b97ba90ca3c9fb7f67139d49a0856925b66aaf7beb9e256e079144deb",
+    "receiver": "0a8352cfd1baec120adf00763d04d5898cd1b86de6fabb205cb4a9e404b8f841"
+  },
+  "driver_sha256": "8e9440f78a2f1e9cda4491aeaf3b76f0e85536872724a6cf62b181758db70d39",
+  "distinct_run_markers": true,
+  "non_overlapping": true,
+  "offline_boundaries": true,
+  "both_guests_stopped": true,
+  "same_name_distinct_project_refs": true,
+  "transfer_digest_and_length_match": true,
+  "unverified_notes_imported": 1,
+  "interactive_user_verified": false,
+  "separate_physical_machines_verified": false,
+  "provider_launch_requested": false,
+  "roles": {
+    "sender": {
+      "checks": 11,
+      "versions": 4,
+      "elapsed_ms": 97413,
+      "job_ms": 98242,
+      "launches": 2,
+      "quit_count": 2
+    },
+    "receiver": {
+      "checks": 10,
+      "versions": 1,
+      "elapsed_ms": 112079,
+      "job_ms": 113007,
+      "launches": 2,
+      "quit_count": 2
+    }
+  },
+  "scope": "Two reported offline Windows Sandbox sessions using the portable desktop and a synthetic handoff.",
+  "limits": [
+    "Folder and JSON pickers were automated. No ordinary user, separate physical machines or live provider.",
+    "One unverified note was imported. No source files or native session were transferred.",
+    "The five receipts cannot prove transfer contents, authenticity, absence of replay or continuous isolation."
+  ]
+}
