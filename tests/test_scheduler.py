@@ -933,6 +933,104 @@ class AntigravityWorkerTests(unittest.TestCase):
         self.assertEqual(category("Permission denied while opening a file."), "permissions")
 
 
+def _verify_controller_aces(controller, folder, nested, sample):
+    """Compare the real process token with file DACLs, independently of the ACL writer."""
+    import ctypes as c
+    from ctypes import wintypes as w
+    import struct
+
+    def bind(dll, name, result, *parameters):
+        function = getattr(dll, name)
+        function.argtypes = parameters
+        function.restype = result
+        return function
+
+    def require(condition, stage):
+        if not condition:
+            raise AssertionError("Controller ACL check failed: " + stage)
+
+    # Load from System32 only. No account name lookup, SACL access or ACL changes.
+    kernel = c.WinDLL("kernel32.dll", winmode=0x800, use_last_error=True)
+    security = c.WinDLL("advapi32.dll", winmode=0x800, use_last_error=True)
+    ptr = c.c_void_p
+    out = c.POINTER(ptr)
+    current = bind(kernel, "GetCurrentProcess", w.HANDLE)
+    close = bind(kernel, "CloseHandle", w.BOOL, w.HANDLE)
+    free = bind(kernel, "LocalFree", ptr, ptr)
+    open_token = bind(security, "OpenProcessToken", w.BOOL, w.HANDLE, w.DWORD, out)
+    token_info = bind(security, "GetTokenInformation", w.BOOL, w.HANDLE, w.DWORD,
+                      ptr, w.DWORD, c.POINTER(w.DWORD))
+    parse_sid = bind(security, "ConvertStringSidToSidW", w.BOOL, w.LPCWSTR, out)
+    valid_sid = bind(security, "IsValidSid", w.BOOL, ptr)
+    same_sid = bind(security, "EqualSid", w.BOOL, ptr, ptr)
+    read_dacl = bind(security, "GetNamedSecurityInfoW", w.DWORD, w.LPCWSTR, w.DWORD,
+                     w.DWORD, out, out, out, out, out)
+    valid_acl = bind(security, "IsValidAcl", w.BOOL, ptr)
+    read_ace = bind(security, "GetAce", w.BOOL, ptr, w.DWORD, out)
+
+    token = w.HANDLE()
+    require(open_token(current(), 0x0008, c.byref(token)), "TOKEN_QUERY")
+    try:
+        size = w.DWORD()
+        # TokenUser starts with SID_AND_ATTRIBUTES.Sid. Keep its buffer alive below.
+        ok = token_info(token, 1, None, 0, c.byref(size))
+        require(not ok and c.get_last_error() == 122 and c.sizeof(ptr) < size.value <= 65536,
+                "TokenUser size")
+        buffer = c.create_string_buffer(size.value)
+        require(token_info(token, 1, buffer, len(buffer), c.byref(size)), "TokenUser")
+        actual = ptr.from_buffer(buffer)
+        require(actual and valid_sid(actual), "process identity")
+    finally:
+        close(token)
+    expected = ptr()
+    require(parse_sid(controller, c.byref(expected)), "controller identity")
+    try:
+        require(expected and valid_sid(expected) and same_sid(actual, expected), "identity mismatch")
+    finally:
+        free(expected)
+
+    file_all_access = 0x001F01FF
+    object_inherit, container_inherit, no_propagate, inherit_only, inherited = 1, 2, 4, 8, 16
+    for label, path in (("root", folder), ("directory", nested), ("file", sample)):
+        dacl, descriptor = ptr(), ptr()
+        # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION. DACL and ACE pointers are borrowed.
+        status = read_dacl(str(path), 1, 4, None, None, c.byref(dacl), None, c.byref(descriptor))
+        require(status == 0 and descriptor, label + " descriptor")
+        try:
+            require(dacl and valid_acl(dacl), label + " DACL")
+            _, _, length, count, _ = struct.unpack("<BBHHH", c.string_at(dacl, 8))
+            end = dacl.value + length
+            matched = False
+            for index in range(count):
+                entry = ptr()
+                require(read_ace(dacl, index, c.byref(entry)) and entry, label + " ACE")
+                start = entry.value
+                require(dacl.value + 8 <= start <= end - 4, label + " ACE header")
+                kind, flags, size = struct.unpack("<BBH", c.string_at(start, 4))
+                require(4 <= size <= end - start, label + " ACE size")
+                if kind != 0:  # ACCESS_ALLOWED_ACE_TYPE only
+                    continue
+                # ACCESS_ALLOWED_ACE = header + DWORD mask + variable-length SID.
+                require(size >= 16, label + " allow ACE")
+                mask = w.DWORD.from_address(start + 4).value
+                sid = start + 8
+                subauthorities = c.c_ubyte.from_address(sid + 1).value
+                require(16 + 4 * subauthorities <= size and valid_sid(sid), label + " trustee")
+                if mask != file_all_access or flags & inherit_only or not same_sid(actual, sid):
+                    continue
+                if label == "root":
+                    both = object_inherit | container_inherit
+                    matched = flags & both == both and not flags & (inherited | no_propagate)
+                else:
+                    matched = bool(flags & inherited)
+                if matched:
+                    break
+            require(matched, label + " FullControl inheritance")
+        finally:
+            free(descriptor)
+
+
+
 class EvidenceTests(unittest.TestCase):
     def test_handoff_uses_recorded_goals_and_current_files_without_promoting_claims(self):
         context = "\n".join([
@@ -1047,6 +1145,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(stream[0].latest()["issue"], "quota")
         stream[0].feed(1, b'ERROR permission denied; token=never-emit-live\n')
         self.assertEqual(stream[0].latest()["issue"], "permissions")
+
     @unittest.skipUnless(os.name == "nt", "Windows working-copy ACLs")
     def test_controller_sid_inherits_to_new_nested_files(self):
         from blackbox.jobs_windows import create_attempt, process_sid
@@ -1058,32 +1157,23 @@ class EvidenceTests(unittest.TestCase):
             nested = folder / "tests"
             nested.mkdir()
             (nested / "test_example.py").write_text("# fixture")
-            # Use a second implementation of the ACL API and never print the SID.
-            script = r"""
-                $ErrorActionPreference = 'Stop'
-                $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-                if ($sid -ne $env:ABX_USER_SID) { throw 'Token mismatch' }
-                $paths = $env:ABX_ATTEMPT, (Join-Path $env:ABX_ATTEMPT 'tests'), (Join-Path $env:ABX_ATTEMPT 'tests/test_example.py')
-                foreach ($item in $paths) {
-                    $entries = (Get-Acl -LiteralPath $item).GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])
-                    $own = @($entries | Where-Object {
-                        $_.IdentityReference.Value -eq $sid -and $_.AccessControlType -eq 'Allow' -and
-                        $_.FileSystemRights -eq 'FullControl'
-                    })
-                    if ($own.Count -lt 1) { throw 'Missing own access' }
-                    if ($item -eq $env:ABX_ATTEMPT) {
-                        if (-not ($own | Where-Object { -not $_.IsInherited -and [int]$_.InheritanceFlags -eq 3 })) {
-                            throw 'Missing inheritable access'
-                        }
-                    } elseif (-not ($own | Where-Object IsInherited)) {
-                        throw 'Descendant did not inherit controller access'
-                    }
-                }
-            """
-            shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-            env = {**os.environ, "ABX_ATTEMPT": str(folder), "ABX_USER_SID": process_sid()}
-            subprocess.run([str(shell), "-NoProfile", "-Command", script], env=env, check=True,
-                           creationflags=subprocess.CREATE_NO_WINDOW, timeout=12)
+            # Bound the independent read, including identity lookup, to the original 12 seconds.
+            errors = []
+
+            def verify():
+                try:
+                    _verify_controller_aces(process_sid(), folder, nested, nested / "test_example.py")
+                except BaseException as error:
+                    errors.append(error)
+
+            started = time.monotonic()
+            worker = threading.Thread(target=verify, daemon=True)
+            worker.start()
+            worker.join(timeout=max(0, 12 - (time.monotonic() - started)))
+            self.assertFalse(worker.is_alive(), "Controller ACL read exceeded 12 seconds")
+            self.assertLessEqual(time.monotonic() - started, 12, "Controller ACL read exceeded 12 seconds")
+            if errors:
+                raise errors[0]
             with self.assertRaises(FileExistsError):
                 create_attempt(folder)
 

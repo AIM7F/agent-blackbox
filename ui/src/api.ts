@@ -49,7 +49,7 @@ export type Run = {
 }
 export type HistoryReview = { text: string; proof: string; recipients: {id: AgentId; label: string}[] }
 export type RunPage = { items: Run[]; total: number; busy_id: string|null; busy_offset: number|null }
-export type Packet = { markdown: string; json: string; packet: Record<string, unknown> }
+export type Packet = { markdown: string; json: string; packet: Record<string, unknown>; saved_only?: boolean }
 export type State = {
   portable: boolean; storage_warning: string | null; agy_guard: boolean
   projects: Project[]; agents: Agent[]; profiles: Profile[]; language: Language
@@ -105,7 +105,8 @@ export const api = {
   linkSession: (project: string, log: string) => call<Project>('link_session',{project,log,confirmed:true}),
   unlinkSession: (project: string) => call<Project>('unlink_session',{project}),
   resumeSession: (project: string) => call<void>('resume_session',{project,confirmed:true}),
-  packet: (project: string, target: AgentId | null, language: Language) => call<Packet>('packet',{project,target,language}),
+  packet: (project: string, target: AgentId | null, language: Language, saved = false) =>
+    call<Packet>('packet',{project,target: saved ? null : target,language,...(saved ? {saved:true} : {})}),
   savePacket: (packet: Packet, format: 'json' | 'md') => call<boolean>('save_packet',{text: format==='json' ? packet.json : packet.markdown,format}),
   copy: (text: string) => call<void>('copy',{text}),
   choosePacket: (language: Language) => call<Packet|null>('choose_packet',{language}),

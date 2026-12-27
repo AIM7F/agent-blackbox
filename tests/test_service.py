@@ -116,6 +116,149 @@ class ControllerTests(unittest.TestCase):
         self.rejected("root_changed", "resume", project=key)
         self.assertFalse(self.root.exists())
 
+    def test_saved_packet_after_move_uses_only_the_bound_history_and_its_events(self):
+        key = self.protect()["id"]
+        other = self.protect("gemini", goal="Other account only.")["id"]
+        self.call("add_note", project=key, kind="request", text="Check rounding.")
+        self.call("add_note", project=key, kind="decision", text="Keep decimals.")
+        for project in (key, other):
+            self.call("pause", project=project)
+        self.root.rename(self.base / "moved")
+        self.reopen()
+        self.rejected("root_changed", "packet", project=key)
+        with patch.object(self.app.projects, "root", side_effect=AssertionError("read checkout")), \
+             patch.object(self.app.projects, "vault", side_effect=AssertionError("opened live vault")), \
+             patch.object(self.app.projects, "profile", side_effect=AssertionError("read profile")), \
+             patch.object(self.app, "_runs", side_effect=AssertionError("read queue")), \
+             patch.object(self.app, "_existing_scheduler", side_effect=AssertionError("opened scheduler")):
+            view = self.call("packet", project=key, target=None, language="en", saved=True)
+        self.assertIs(view["saved_only"], True)
+        packet = view["packet"]
+        self.assertEqual(packet["project"]["goal"], "Check rounding.")
+        self.assertIn("Keep decimals.", view["markdown"])
+        self.assertIn("calc.py", packet["snapshot"]["paths"])
+        self.assertEqual(packet["runs"], [])
+        self.assertNotIn("Other account only.", view["json"])
+        self.assertNotIn(self.base.name, view["json"])
+        self.assertIn("Saved records only", view["markdown"])
+        self.assertEqual(self.call("validate_export", format="md", text=view["markdown"]), view["markdown"])
+        path = self.base / "saved-brief.json"
+        self.call("write_export", confirmed=True, file=str(path), format="json", text=view["json"])
+        checked = self.call("inspect_file", file=str(path), language="zh")
+        self.assertEqual(checked["packet"], packet)
+        self.assertIn("协作队列和当前工程目录的实时状态未知", checked["markdown"])
+        self.assertNotIn("saved_only", checked)
+        self.assertFalse(self.root.exists())
+        self.assertFalse(self.app.db.project(key)["active"])
+        self.assertFalse(self.app.schedulers)
+        self.drive.assert_not_called()
+
+    def test_saved_packet_cannot_authorize_a_replacement_folder_or_team(self):
+        key = self.protect(goal="Original scope.")["id"]
+        self.call("pause", project=key)
+        self.root.rename(self.base / "previous")
+        self.root.mkdir()
+        replacement = self.root / "new-owner.py"
+        replacement.write_bytes(b"OTHER = True\n")
+        view = self.call("packet", project=key, saved=True)
+        self.assertIn("Original scope.", view["markdown"])
+        self.assertNotIn(replacement.name, view["json"])
+        self.rejected("root_changed", "packet", project=key, saved=False)
+        self.rejected("root_changed", "team_brief", project=key, saved=True)
+        self.rejected("root_changed", "handoff", project=key, confirmed=True, saved=True,
+                      target={"id": "codex"}, text=view["markdown"])
+        self.rejected("export_destination", "write_export", format="json", confirmed=True,
+                      file=str(self.root / "handoff.json"), text=view["json"])
+        self.assertEqual(list(self.root.iterdir()), [replacement])
+        self.drive.assert_not_called()
+
+    def test_saved_packet_rejects_a_valid_archive_bound_to_another_directory(self):
+        key = self.protect()["id"]
+        other = self.base / "other"
+        other.mkdir()
+        (other / "unrelated.py").write_bytes(b"OTHER = True\n")
+        second = self.call("protect", root=str(other), agent="codex")["id"]
+        for project in (key, second):
+            self.call("pause", project=project)
+        other_archive = self.app.projects.project_dir(second)
+        with patch.object(self.app.projects, "project_dir", return_value=other_archive), \
+             patch.object(self.app.projects, "vault", side_effect=AssertionError("fell back to checkout")):
+            self.rejected("rescue_unavailable", "packet", project=key, saved=True)
+
+    def test_same_checkout_cannot_substitute_another_accounts_history(self):
+        first = self.protect(goal="First account.")
+        key = first["id"]
+        self.call("pause", project=key)
+        (self.root / "second.py").write_bytes(b"SECOND = 2\n")
+        second = self.protect("gemini", goal="Second account.")
+        self.call("archive", project=second["id"], confirmed=True)
+        self.assertNotEqual(first["latest"]["id"], second["latest"]["id"])
+        self.assertNotIn("second.py", self.call("packet", project=key, saved=True)["json"])
+        parent = self.base / "recovered"
+        parent.mkdir()
+        original = dict(project=key, snapshot=first["latest"]["id"])
+        plan = self.call("rescue_preview", parent=str(parent), **original)
+        other_archive = self.app.projects.project_dir(second["id"])
+        with patch.object(self.app.projects, "project_dir", return_value=other_archive):
+            # The directory and file ID are identical. Even a genuine version
+            # ID from the second account must not pass under the first scope.
+            foreign = dict(project=key, snapshot=second["latest"]["id"])
+            self.rejected("rescue_unavailable", "packet", project=key, saved=True)
+            self.rejected("rescue_unavailable", "history", project=key, saved=True)
+            self.rejected("rescue_unavailable", "files", saved=True, **foreign)
+            self.rejected("rescue_unavailable", "preview", saved=True, path="second.py", **foreign)
+            self.rejected("rescue_unavailable", "rescue_save", confirmed=True, proof=plan["proof"], **original)
+            self.rejected("rescue_unavailable", "rescue_preview", parent=str(parent), **foreign)
+            # If the wrong head was subsequently indexed under both accounts,
+            # matching the requested row alone must still not authorize it.
+            self.app.db.execute("UPDATE projects SET latest=? WHERE id=?",
+                                (json.dumps(second["latest"]), key))
+            self.rejected("rescue_unavailable", "packet", project=key, saved=True)
+        self.assertEqual(list(parent.iterdir()), [])
+        self.drive.assert_not_called()
+
+    def test_saved_history_accepts_unindexed_commits_without_rebinding_the_registry(self):
+        project = self.protect()
+        key = project["id"]
+        self.call("pause", project=key)
+        row = self.app.db.project(key)
+        (self.root / "newer.py").write_bytes(b"VALUE = 23\n")
+        newest = self.app.projects.vault(row).capture("manual", force=True)
+        self.root.rename(self.base / "moved")
+        self.reopen()
+        records = self.call("history", project=key, saved=True)
+        self.assertEqual(records[0]["id"], newest["id"])
+        self.assertIn(project["latest"]["id"], [item["id"] for item in records[1:]])
+        packet = self.call("packet", project=key, saved=True)["packet"]
+        self.assertIn("newer.py", packet["snapshot"]["paths"])
+        self.assertEqual(self.app.db.project(key)["latest"], row["latest"])
+        self.assertFalse(self.root.exists())
+
+    def test_saved_history_requires_an_unambiguous_registered_checkpoint(self):
+        project = self.protect()
+        key = project["id"]
+        self.call("pause", project=key)
+        for checkpoint in (None, "{}", json.dumps({**project["latest"], "reason": "wrong record"})):
+            self.app.db.execute("UPDATE projects SET latest=? WHERE id=?", (checkpoint, key))
+            self.rejected("rescue_unavailable", "history", project=key, saved=True)
+            self.rejected("rescue_unavailable", "packet", project=key, saved=True)
+
+    def test_only_explicit_saved_packet_skips_live_history(self):
+        key = self.protect()["id"]
+        queue = [{"id": "visible", "status": "paused", "goal": "Review calculations."}]
+        with patch.object(self.app, "_runs", return_value=queue) as runs:
+            current = self.call("packet", project=key)
+            self.assertNotIn("saved_only", current)
+            self.assertEqual(current["packet"]["runs"][0]["goal"], queue[0]["goal"])
+            self.assertEqual(self.call("packet", project=key, saved=False), current)
+            saved = self.call("packet", project=key, saved=True)
+            self.assertIs(saved["saved_only"], True)
+            self.assertEqual(saved["packet"]["runs"], [])
+            self.assertEqual(runs.call_count, 2)
+        for invalid in (1, "true", None):
+            self.rejected("invalid_request", "packet", project=key, saved=invalid)
+        self.rejected("unsupported_agent", "packet", project=key, saved=True, target="unregistered")
+
     def test_save_copy_proof_is_single_use_expires_and_cannot_change_project(self):
         first = self.protect()
         second = self.protect("gemini")
@@ -747,6 +890,46 @@ class ControllerTests(unittest.TestCase):
             self.rejected("export_destination", "write_export", file=path, **args)
         self.assertEqual(self.file.read_bytes(), b"VALUE = 1\n")
         self.assertEqual((other / "README.md").read_bytes(), b"other")
+
+    def test_saved_exports_and_copies_refuse_the_renamed_project_and_its_children(self):
+        project = self.protect(goal="Recover only into a separate directory.")
+        key = project["id"]
+        self.call("pause", project=key)
+        moved = self.root.rename(self.base / "renamed")
+        nested = moved / "subfolder"
+        nested.mkdir()
+        self.reopen()
+        with patch.object(self.app.projects, "root", side_effect=AssertionError("read checkout")):
+            packet = self.call("packet", project=key, saved=True)
+            for folder in (moved, nested):
+                with self.subTest(directory=folder.name):
+                    for ext, text in (("md", packet["markdown"]), ("json", packet["json"])):
+                        self.rejected("export_destination", "write_export", file=str(folder / ("copy." + ext)),
+                                      format=ext, confirmed=True, text=text)
+                    self.rejected("rescue_destination", "rescue_preview", parent=str(folder),
+                                  project=key, snapshot=project["latest"]["id"])
+            sibling = self.base / "renamed-copy"
+            sibling.mkdir()
+            dest = sibling / "brief.md"
+            self.assertTrue(self.call("write_export", file=str(dest), format="md",
+                                      confirmed=True, text=packet["markdown"]))
+            self.assertEqual(dest.read_bytes(), packet["markdown"].encode("utf-8"))
+        self.assertEqual(set(moved.iterdir()), {nested, moved / "calc.py"})
+        self.assertFalse(list(nested.iterdir()))
+        self.assertFalse(self.root.exists())
+
+    def test_export_refuses_a_renamed_registered_profile(self):
+        private = self.base / "custom"
+        private.mkdir()
+        self.call("add_profile", agent="codex", label="Private folder", profile=str(private))
+        renamed = private.rename(self.base / "relocated")
+        child = renamed / "child"
+        child.mkdir()
+        for folder in (renamed, child):
+            self.rejected("export_destination", "write_export", file=str(folder / "copy.md"),
+                          format="md", text="Private briefing", confirmed=True)
+        self.assertEqual(list(renamed.iterdir()), [child])
+        self.assertFalse(list(child.iterdir()))
 
     def test_export_matches_approved_json_and_never_replaces_an_existing_file(self):
         project = self.protect(goal="A bilingual project.")

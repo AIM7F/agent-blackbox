@@ -1,7 +1,7 @@
 {
   "name": "agent-blackbox-desktop",
   "productName": "Agent Blackbox",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Local project history, recovery and isolated coding-agent collaboration",
   "private": true,
   "author": "Agent Blackbox contributors",

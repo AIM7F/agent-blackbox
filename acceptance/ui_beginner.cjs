@@ -101,7 +101,10 @@ async function synthetic(op, p) {
       return saved
     }
     case 'history': return versions.slice(p.offset, p.offset + p.limit)
-    case 'packet': return { markdown: '# 咖啡店\n\n恢复菜单', json: '{}', packet: {} }
+    case 'packet': {
+      const packet = { format: 'agent-blackbox.continuity', version: '1.0', target: p.target, runs: [], extensions: {} }
+      return { markdown: '# 咖啡店\n\n恢复菜单', json: JSON.stringify(packet), packet }
+    }
     case 'diff': return changes
     case 'preview': {
       const item = changes.find(c => c.path === p.path)

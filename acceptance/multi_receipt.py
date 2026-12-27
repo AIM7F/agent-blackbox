@@ -59,7 +59,7 @@ def _positive(value):
 
 def inspect_multi(report: dict, package: dict, *, version="0.1.0") -> None:
     """Reject incomplete, contradictory or mismatched evidence with fixed error codes."""
-    if version not in ("0.1.0", "0.1.1", "0.1.2"):
+    if version not in ("0.1.0", "0.1.1", "0.1.2", "0.1.3"):
         raise ValueError("unsupported_version")
     _fields(package, dict(_PACKAGE, version=version), *_DIGESTS, *_COUNTS)
     if not all(_positive(package[k]) for k in _COUNTS) or not all(

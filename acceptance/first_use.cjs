@@ -36,9 +36,21 @@ function text(file) {
 
 function firstUseSetup(scratch) {
   try {
-    guard(process.platform === 'win32' && /^D:\\/i.test(scratch) && path.resolve(scratch) === scratch &&
+    guard(process.platform === 'win32' && path.resolve(scratch) === scratch &&
       /^abx-exercise-[a-z0-9]{6}$/i.test(path.basename(scratch)))
-    directory(scratch)
+    // The harness checks the Sandbox identity and offline state before calling
+    // this fixture. Restrict C: to its fresh, privately prepared scratch tree.
+    if (!/^D:\\/i.test(scratch)) {
+      guard(process.env.ABX_DISPOSABLE_GUEST === '1' && /^C:\\GuestReview\\/i.test(scratch) &&
+        ['TEMP', 'TMP', 'TMPDIR'].every(key => equal(process.env[key] || '', path.join(scratch, 'Temporary'))))
+      directory('C:\\Users\\WDAGUtilityAccount')
+      directory('C:\\GuestReview')
+      directory(path.dirname(scratch))
+      directory(scratch)
+      const folders = ['Local', 'Profile', 'Programs', 'Roaming', 'SharedData', 'Temporary']
+      guard(fs.readdirSync(scratch).sort().join('|') === folders.join('|'))
+      for (const name of folders) directory(path.join(scratch, name))
+    } else directory(scratch)
     const project = path.join(scratch, 'Cafe')
     const outbox = path.join(scratch, 'Outbox')
     // Exclusive directory and file creation. Only files from this invocation
@@ -103,6 +115,8 @@ async function firstUseSession({ fixture, reopen, instance, page, id, click, rea
       await click('quick-handoff')
       await expect(button('交接任务')).toHaveAttribute('aria-pressed', 'true')
       await expect(id('packet-preview')).toBeVisible()
+      await expect(id('packet-saved-only')).toHaveCount(0)
+      await expect(id('edit-notes')).toBeVisible()
       await expect(id('packet-preview')).not.toContainText(note)
       await expect(id('handoff-start')).toHaveCount(0)
       await expect(id('packet-save-md')).toBeEnabled()

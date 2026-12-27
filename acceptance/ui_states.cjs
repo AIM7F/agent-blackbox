@@ -72,7 +72,8 @@ function respond(model, op, args) {
     }
   }
   if (op === 'packet' && args.project === project.id) {
-    return { markdown: '# Sample goal\n\nRead a plain text file.', json: '{}', packet: {} }
+    const packet = { format: 'agent-blackbox.continuity', version: '1.0', target: args.target, runs: [], extensions: {} }
+    return { markdown: '# Sample goal\n\nRead a plain text file.', json: JSON.stringify(packet), packet }
   }
   if (op === 'proposals') return [{
     path: 'sample.txt', before: 'old', after: 'new', kind: 'modified', conflict: model.conflict,

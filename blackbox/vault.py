@@ -982,7 +982,8 @@ class _RescuePlan:
 class RescueVault:
     """Read registered snapshots without opening, recreating or repairing a lost checkout."""
 
-    def __init__(self, data: Path, root_key: str, root_device: str, root_number: str):
+    def __init__(self, data: Path, root_key: str, root_device: str, root_number: str, *,
+                 checkpoint: str | None = None, other_ids: tuple[str, ...] = ()):
         try:
             self.data = Path(data)
             self._data_identity = trusted_directory(self.data)
@@ -990,8 +991,26 @@ class RescueVault:
             self._folder = (int(root_device), int(root_number))
             self._expected = _folder_binding(root_key, self._folder)
             self._root_lock = _shared_lock(self._folder)
+            self._checkpoint = checkpoint
+            self._other_ids = other_ids
         except (ValueError, TypeError, OSError):
             raise ValueError("rescue_unavailable") from None
+
+    def _check_registration(self, db: sqlite3.Connection) -> None:
+        # A vault commit can precede the registry update, including two
+        # snapshots for a restore. Match the last indexed snapshot anywhere
+        # in this transaction, never require it to still be the newest.
+        registered = json.loads(self._checkpoint)
+        anchor = registered.get("id") if isinstance(registered, dict) else None
+        if not isinstance(anchor, str) or not re.fullmatch("[0-9a-f]{32}", anchor):
+            raise ValueError("rescue_unavailable")
+        rows = db.execute("SELECT detail FROM snapshots WHERE id=? LIMIT 2", (anchor,)).fetchall()
+        if len(rows) != 1 or json.loads(rows[0][0]) != registered:
+            raise ValueError("rescue_unavailable")
+        for key in self._other_ids:
+            if (not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key)
+                    or db.execute("SELECT 1 FROM snapshots WHERE id=? LIMIT 1", (key,)).fetchone()):
+                raise ValueError("rescue_unavailable")
 
     @contextmanager
     def _read(self) -> Iterator[sqlite3.Connection]:
@@ -1009,6 +1028,8 @@ class RescueVault:
                         if (db.execute("PRAGMA user_version").fetchone()[0] != 1
                                 or _metadata(db, "binding") != self._expected):
                             raise ValueError("rescue_unavailable")
+                        if self._checkpoint is not None:
+                            self._check_registration(db)
                         yield db
                     finally:
                         db.close()

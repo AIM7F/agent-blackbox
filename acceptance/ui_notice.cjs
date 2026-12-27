@@ -54,7 +54,10 @@ function fixture() {
         }
         return snapshot
       case 'settings': return Object.assign(state, params.fields)
-      case 'packet':
+      case 'packet': {
+        const current = { format: 'agent-blackbox.continuity', version: '1.0', target: params.target, runs: [], extensions: {} }
+        return { markdown: '# Sample\n\nExample summary', json: JSON.stringify(current), packet: current }
+      }
       case 'choose_packet': return packet
       case 'import_packet':
         if (!params.confirmed || params.text !== packet.json) break

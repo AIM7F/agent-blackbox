@@ -41,6 +41,7 @@ const packetText = (language, id, target) => (language === 'zh' ? '工程摘要'
   + ' / ' + id + ' / ' + (target ?? 'local')
 let packetGeneration = 1, saveResult = 'saved'
 const packetJson = (language, owner, target) => JSON.stringify({
+  format: 'agent-blackbox.continuity', version: '1.0', runs: [], extensions: {},
   project: owner, language, target, generation: packetGeneration,
   tasks: ['<strong>JSON-only record</strong>'], commands: ['Synthetic command'],
   events: Array.from({ length: 50 }, (_, i) => 'Saved event ' + i),
@@ -48,6 +49,16 @@ const packetJson = (language, owner, target) => JSON.stringify({
 }, null, 2) + '\n'
 const calls = []
 const previewCalls = []
+const packetCalls = []
+const archive = { liveFailure: false, issue: null, hold: null }
+function savedSummary(language, owner) {
+  const packet = { format: 'agent-blackbox.continuity', version: '1.0',
+    project: { name: owner }, target: null, runs: [], extensions: { 'org.agentblackbox.history': 'saved-only' } }
+  // The real service sorts its JSON keys separately from the IPC object.
+  const json = JSON.stringify(Object.fromEntries(Object.entries(packet).reverse()), null, 2) + '\n'
+  return { markdown: '# Saved\n\n' + packetText(language, owner, null) + '\n\nArchive only',
+    json, packet, saved_only: true }
+}
 const savedText = '<strong>Historical only</strong>\n' + 'Saved line\n'.repeat(80)
 const sent = op => calls.filter(call => call.op === op)
 let stale = false, problems = 0, stage = 'local renderer files'
@@ -80,6 +91,31 @@ function synthetic(op, params) {
     }
   }
   if (op === 'packet') {
+    packetCalls.push(params)
+    if (params.saved === true) {
+      if (archive.issue === 'unreadable') throw new Error('DO_NOT_SHOW_RAW_ARCHIVE_ERROR')
+      const result = savedSummary(params.language, params.project)
+      if (archive.issue === 'unmarked') delete result.saved_only
+      if (archive.issue === 'wrong-scope') result.packet.extensions = {}
+      if (archive.issue === 'recipient') result.packet.target = 'codex'
+      if (archive.issue === 'nonempty-runs') result.packet.runs.push({ status: 'running' })
+      if (archive.issue === 'unrelated-json') {
+        result.json = JSON.stringify({ ...result.packet, project: { name: 'another project' } })
+      } else if (archive.issue === 'malformed-json') result.json = '{'
+      else if (archive.issue) result.json = JSON.stringify(result.packet)
+      if (archive.hold) {
+        const hold = archive.hold
+        archive.hold = null
+        return new Promise(resolve => { hold.release = () => resolve(result) })
+      }
+      return result
+    }
+    if (archive.liveFailure) throw new Error('Synthetic original folder was replaced.')
+    if (archive.issue === 'archive-as-live') {
+      const result = savedSummary(params.language, params.project)
+      delete result.saved_only
+      return result
+    }
     const json = packetJson(params.language, params.project, params.target)
     return { markdown: '# Example\n\n' + packetText(params.language, params.project, params.target),
       json, packet: JSON.parse(json) }
@@ -101,6 +137,7 @@ function synthetic(op, params) {
     }
     case 'resume_session': throw new Error('The synthetic agent refused this request.')
     case 'handoff': throw new Error('The synthetic recipient declined.')
+    case 'copy': return null // Synthetic IPC only. Do not touch the system clipboard.
     case 'choose_packet':
       return { markdown: '# Incoming\n\n<strong>Example</strong>', json: '{}', packet: {} }
     case 'save_packet':
@@ -150,7 +187,14 @@ async function run() {
     page.setDefaultTimeout(6000)
     page.on('pageerror', () => { problems++ })
     await page.exposeFunction('fixture', synthetic)
-    await page.addInitScript(() => { window.blackbox = { invoke: window.fixture } })
+    await page.addInitScript(() => {
+      window.receivedArchives = 0
+      window.blackbox = { invoke: async (op, args) => {
+        const result = await window.fixture(op, args)
+        if (op === 'packet' && result?.saved_only === true) window.receivedArchives++
+        return result
+      } }
+    })
     const id = name => page.getByTestId(name)
     const click = name => id(name).click()
     const button = name => page.getByRole('button', { name, exact: true })
@@ -656,6 +700,125 @@ async function run() {
       await click('packet-json-confirm')
       await expect(modal).toHaveCount(0)
       assert.deepEqual(sent('save_packet').slice(before), [{ op: 'save_packet', format: 'json', text }])
+    })
+    const archiveStart = calls.length
+    const savedRequest = (language = 'en') => ({ project: second.id, target: null, language, saved: true })
+    async function checkArchive(language = 'en') {
+      await expect(id('packet-saved-only')).toContainText(language === 'zh'
+        ? '仅含已保存的记录，当前文件与协作进度未核对'
+        : 'Saved records only. Current files and team progress are unverified.')
+      await checkGenerated(language, second, null)
+      await expect(id('packet-preview')).toContainText('Archive only')
+      for (const name of ['handoff-start', 'handoff-target', 'handoff-codex-review', 'edit-notes',
+        'packet-import', 'link-session', 'resume-session']) await expect(id(name)).toHaveCount(0)
+      assert.deepEqual(packetCalls.at(-1), savedRequest(language))
+    }
+    await group('missing-folder-revokes-draft-and-handoff-allows-explicit-local-export', async () => {
+      const start = packetCalls.length
+      const saves = sent('save_packet').length
+      await button('Edit copy').click()
+      await editor('en').fill('Never include my prior live draft')
+      await click('handoff-start')
+      await expect(id('confirm-action')).toBeVisible()
+      Object.assign(second, { error: 'Original folder is unavailable.', session_linked: true, session_native: true })
+      await refresh()
+      await checkArchive()
+      await expect(modal).toHaveCount(0)
+      await expect(editor('en')).toHaveCount(0)
+      await expect(id('packet-preview')).not.toContainText('Never include')
+      assert.deepEqual(packetCalls.slice(start), [savedRequest()])
+      const saved = savedSummary('en', second.id)
+      await click('packet-copy')
+      await click('packet-save-md')
+      await openJson(saved.json)
+      await click('packet-json-cancel')
+      await expect(modal).toHaveCount(0)
+      assert.equal(sent('save_packet').length, saves + 1)
+      await openJson(saved.json)
+      await click('packet-json-confirm')
+      await expect(modal).toHaveCount(0)
+      assert.deepEqual(sent('copy').at(-1), { op: 'copy', text: saved.markdown })
+      assert.deepEqual(sent('save_packet').slice(saves), [
+        { op: 'save_packet', format: 'md', text: saved.markdown },
+        { op: 'save_packet', format: 'json', text: saved.json },
+      ])
+      await changeLanguage('zh')
+      await checkArchive('zh')
+      await button('恢复工作').click()
+      await expect(button('查看已保存的文件版本')).toBeVisible()
+      await checkArchive('zh')
+      await changeLanguage('en')
+      await checkArchive()
+    })
+    await group('undetected-replacement-falls-back-once-without-a-recipient', async () => {
+      const saves = sent('save_packet').length
+      await button('Hand off').click()
+      await checkArchive()
+      await openJson(savedSummary('en', second.id).json)
+      const start = packetCalls.length
+      // A paused project can lack a watcher error even after its folder changed.
+      archive.liveFailure = true
+      Object.assign(second, { active: false, error: null })
+      await refresh()
+      await expect(modal).toHaveCount(0)
+      await checkArchive()
+      assert.deepEqual(packetCalls.slice(start), [
+        { project: second.id, target: 'antigravity', language: 'en' }, savedRequest(),
+      ])
+      assert.equal(sent('save_packet').length, saves)
+      await button('Edit copy').click()
+      await editor('en').fill('Local edits only')
+      await expect(id('packet-save-json')).toBeDisabled()
+      await button('Recover work').click()
+      await checkArchive()
+      await expect(id('packet-preview')).not.toContainText('Local edits only')
+      assert.deepEqual(packetCalls.slice(-2), [
+        { project: second.id, target: null, language: 'en' }, savedRequest(),
+      ])
+    })
+    await group('invalid-or-unreadable-archive-never-exposes-previous-content', async () => {
+      for (const issue of ['unmarked', 'unreadable', 'wrong-scope', 'recipient', 'nonempty-runs',
+        'unrelated-json', 'malformed-json', 'archive-as-live']) {
+        const start = packetCalls.length
+        archive.issue = issue
+        archive.liveFailure = issue !== 'archive-as-live'
+        await button('Refresh').click()
+        await expect.poll(() => packetCalls.length).toBe(start + (archive.liveFailure ? 2 : 1))
+        await expect(page.getByRole('alert')).toContainText('Could not read the saved summary for this project.')
+        await expect(page.locator('.recovery')).not.toContainText('DO_NOT_SHOW_RAW_ARCHIVE_ERROR')
+        for (const name of ['packet-preview', 'packet-saved-only', 'packet-save-json', 'packet-import',
+          'handoff-start', 'resume-session', 'edit-notes']) await expect(id(name)).toHaveCount(0)
+        for (const name of ['packet-copy', 'packet-save-md']) await expect(id(name)).toBeDisabled()
+      }
+      archive.issue = null
+      archive.liveFailure = true
+      await button('Refresh').click()
+      await checkArchive()
+    })
+    await group('late-saved-reply-after-project-change-cannot-replace-live-summary', async () => {
+      await click('nav-overview')
+      await click('quick-handoff')
+      await checkArchive()
+      const previous = await page.evaluate(() => window.receivedArchives)
+      const hold = archive.hold = {}
+      archive.liveFailure = false
+      Object.assign(second, { active: true, error: 'Original folder replaced.' })
+      await refresh()
+      await expect.poll(() => typeof hold.release).toBe('function')
+      await expect(id('packet-copy')).toBeDisabled()
+      await expect(id('handoff-start')).toHaveCount(0)
+      state.projects = [project]
+      await refresh()
+      await checkGenerated('en')
+      hold.release()
+      await expect.poll(() => page.evaluate(() => window.receivedArchives)).toBe(previous + 1)
+      await checkGenerated('en')
+      await expect(id('packet-saved-only')).toHaveCount(0)
+      await expect(id('packet-preview')).not.toContainText('Archive only')
+      await expect(id('handoff-start')).toBeEnabled()
+      await expect(modal).toHaveCount(0)
+      assert.deepEqual(calls.slice(archiveStart).map(call => call.op),
+        ['copy', 'save_packet', 'save_packet', 'settings', 'settings'])
     })
     await context.close()
     assert.equal(problems + report.unexpectedRequests, 0)

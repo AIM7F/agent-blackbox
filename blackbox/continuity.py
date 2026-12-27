@@ -16,7 +16,7 @@ from .continuity_contract import (
     MAX_PATHS, MAX_RENDER_CHARS, MAX_RUNS, MAX_TASKS, RUN_STATES, SOURCE_PATTERN, TASK_STATES,
     TEST_RESULTS, VERDICTS, VERSION, validate_shape,
 )
-from .continuity_render import _quote, render
+from .continuity_render import HISTORY_SCOPE, SAVED_ONLY, _quote, render
 from .privacy import contains_secret
 from .vault_paths import Excluded, path_key, validate_path
 
@@ -383,11 +383,13 @@ class _Summary:
 
 def build_packet(
     project: dict, events: list[dict], snapshots: list[dict], runs: list[dict],
-    target: str | None = None,
+    target: str | None = None, *, saved_only: bool = False,
 ) -> dict:
     """Build one project's brief. Snapshots and runs are newest first."""
     if target is not None and target not in AGENTS:
         raise ValueError("Unknown target agent")
+    if saved_only and runs:
+        raise ValueError("An archive-only brief cannot include a live queue")
     summary = _Summary(project)
     selection = summary.events(events)
     selected_runs = [
@@ -408,7 +410,7 @@ def build_packet(
             "fields_shortened": summary.shortened,
             "redacted_values": summary.redacted,
         },
-        "extensions": {},
+        "extensions": {HISTORY_SCOPE: SAVED_ONLY} if saved_only else {},
     }
     # Non-BMP text and escaped quotes can encode much larger than their display
     # length. Prefer the newest run over an oversized, unusable file.

@@ -14,7 +14,7 @@ from .privacy import contains_secret, is_sensitive_path
 from .projects import AGENTS, Projects, checked_text, config_directory
 from .storage import Registry, local_folder, overlaps
 from .messages import message
-from .vault_io import trusted_directory, write_new_export
+from .vault_io import directory_identity, trusted_directory, write_new_export
 from .vault_paths import read_regular
 
 
@@ -211,7 +211,7 @@ class Service:
             agents.append(self.projects.resolve_profile(agent, item.get("profile")))
         return agents
 
-    def _packet(self, row, target):
+    def _packet(self, row, target, *, saved_only=False):
         if target is not None and target not in AGENTS:
             raise ValueError("unsupported_agent")
         project = self.projects.public(row, self.language)
@@ -221,6 +221,11 @@ class Service:
             if original:
                 project["goal"] = original[0]["text"]
         events = self.db.context_events(row["id"])
+        if saved_only:
+            # Use the timeline's bound, read-only archive. Even looking up
+            # a saved queue can initialize a scheduler against the checkout.
+            snapshots = self._archive_reader(row).history(100)
+            return continuity.build_packet(project, events, snapshots, [], target, saved_only=True)
         snapshots = self.projects.vault(row).history(100)
         return continuity.build_packet(project, events, snapshots, self._runs(row), target)
 
@@ -378,8 +383,20 @@ class Service:
 
     def _archive_reader(self, row):
         from .vault import RescueVault
+        # Folder identity is shared by separate registrations of a checkout.
+        # Fetch only other scopes' checkpoint IDs, including paused/archived
+        # ones. Never inspect a sibling checkout, log or vault to check this.
+        if not row["latest"]:
+            raise ValueError("rescue_unavailable")
+        peers = self.db.rows(
+            "SELECT CASE WHEN json_valid(latest) THEN json_extract(latest, '$.id') END AS checkpoint "
+            "FROM projects WHERE root_key=? AND root_device=? AND root_number=? "
+            "AND id<>? AND latest IS NOT NULL",
+            (row["root_key"], row["root_device"], row["root_number"], row["id"]),
+        )
         return RescueVault(self.projects.project_dir(row["id"]) / "history",
-                           row["root_key"], row["root_device"], row["root_number"])
+                           row["root_key"], row["root_device"], row["root_number"],
+                           checkpoint=row["latest"], other_ids=tuple(p["checkpoint"] for p in peers))
 
     def _history_source(self, row, params):
         # The desktop viewer never opens the checkout or replays its pending
@@ -415,10 +432,21 @@ class Service:
         # actual new directory inside a project, profile or the app library.
         if destination.parent != parent or not destination.is_absolute():
             raise ValueError("rescue_destination")
-        reserved = [self.data, *(Path(item["root"]) for item in self.db.rows("SELECT root FROM projects"))]
+        projects = self.db.rows("SELECT root,root_device,root_number FROM projects")
+        reserved = [self.data, *(Path(item["root"]) for item in projects)]
         reserved.extend(config_directory(p["id"], p["profile"]) for p in self.projects.profiles())
         if any(overlaps(destination, folder) for folder in reserved):
             raise ValueError("rescue_destination")
+        # The source or a named account folder may have been renamed on the
+        # same volume. Check the selected destination's ancestors against the
+        # stored identities. Never look up a missing checkout to do so.
+        owned = {(r["root_device"], r["root_number"]) for r in projects}
+        owned.update((r["device"], r["folder_number"]) for r in self.db.rows(
+            "SELECT device,folder_number FROM profile_bindings"))
+        for folder in (parent, *parent.parents):
+            device, number = directory_identity(folder)
+            if (str(device), str(number)) in owned:
+                raise ValueError("rescue_destination")
 
     def _rescue(self, row, method, params):
         current, self.rescue = self.rescue, None
@@ -532,7 +560,16 @@ class Service:
         if method == "team_brief":
             return continuity.render_packet(self._packet(row, None), self.language, max_chars=6000)
         if method == "packet":
-            return packet_view(self._packet(row, params.get("target")), params.get("language", self.language))
+            saved = params.get("saved", False)
+            if type(saved) is not bool:
+                raise ValueError("invalid_request")
+            packet = self._packet(row, params.get("target"), saved_only=saved)
+            view = packet_view(packet, params.get("language", self.language))
+            if saved:
+                # Only an explicit local request sets this flag. Imported
+                # document metadata cannot select a service access mode.
+                view["saved_only"] = True
+            return view
         if method == "import_packet":
             confirm(params)
             packet = continuity.load_packet(params["text"])
