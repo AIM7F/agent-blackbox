@@ -121,6 +121,18 @@ async function run() {
     await expect(evidence).toHaveCount(0)
     report.checks.push('collapsed-until-requested-and-no-item-level-pass')
 
+    await expect(page.getByTestId('review-run')).toBeVisible()
+    project.active = false
+    await open(sample())
+    await expect(page.getByText('Resume project protection before reviewing changes or continuing the run.')).toBeVisible()
+    await expect(page.getByTestId('review-run')).toHaveCount(0)
+    await expand()
+    await expect(evidence).toContainText('unittest · 5')
+    project.active = true
+    await open(sample())
+    await expect(page.getByTestId('review-run')).toBeVisible()
+    report.checks.push('pause-retains-evidence-but-blocks-merge-preview')
+
     const unmatched = sample()
     unmatched.review.test_receipt.matched_files = ['unrelated-file.py']
     await open(unmatched)

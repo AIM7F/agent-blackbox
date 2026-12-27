@@ -367,7 +367,13 @@ async function run() {
       await button('Add', modal).click()
       await expect(modal.getByRole('alert')).toHaveText(model.deny.add_profile)
       await expect(modal.getByRole('textbox')).toHaveValue('Test environment')
+      await expect(button('Add', modal)).toBeDisabled()
+      await expect(modal).not.toContainText('X:\\Synthetic\\Environment')
       delete model.deny.add_profile
+      await button('Choose configuration folder again', modal).click()
+      await expect(button('Add', modal)).toBeEnabled()
+      assert.equal(calls('choose_folder').filter(item => item.purpose === 'profile').length, 2)
+      assert.equal(calls('add_profile').length, 1)
       await button('Add', modal).click()
       const remove = button('Remove environment Test environment')
       await remove.click()
@@ -638,7 +644,7 @@ async function run() {
       await expect(page.locator('.run-panel')).toContainText('A participant is disabled')
       await open(fixture(['codex'], { projects: [{ ...project, active: false }] }), sampleRun('paused'))
       await expect(id('resume-run')).toBeDisabled()
-      await expect(page.locator('.run-panel')).toContainText('Resume protection before continuing')
+      await expect(page.locator('.run-panel')).toContainText('Resume project protection before reviewing changes or continuing the run.')
     })
     await group('task-takeover-reassign-and-required-route', async () => {
       const failed = sampleRun('blocked', ['codex', 'gemini'])

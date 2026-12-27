@@ -423,11 +423,13 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
   const [comparing, setComparing] = useState(false)
   const [reviewText, setReviewText] = useState<HistoryReview>()
   const pending = saving(run)
-  const canConfirm = (!pending && !run.needs_history_review) || command?.action === 'pause' || command?.action === 'stop'
+  const protectedProject = project.active && !project.archived
+  const canCompare = protectedProject && !pending
+  const canConfirm = (canCompare && !run.needs_history_review) || command?.action === 'pause' || command?.action === 'stop'
   useEffect(() => {
-    if (pending) setComparing(false)
+    if (!canCompare) setComparing(false)
     if (!canConfirm) setCommand(undefined)
-  }, [pending, canConfirm])
+  }, [canCompare, canConfirm])
   const terminal = run.status === 'integrated' || run.status === 'committing'
   const paused = run.status === 'paused' || run.status === 'stopped'
   const active = page.busy_id ?? runs.find(isWorking)?.id
@@ -435,7 +437,7 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
   const ready = !pending && run.status === 'ready' && run.review?.tests === 'passed' && run.review?.verdict === 'approve'
   const agentBlocked = run.tasks.some(task => state.blocked_agents.includes(task.agent))
     || run.authorized?.some(profile => state.blocked_agents.includes(profile.id))
-  const mayAuthorize = !pending && !terminal && !otherActive && project.active && !agentBlocked
+  const mayAuthorize = canCompare && !terminal && !otherActive && !agentBlocked
   const mayReview = mayAuthorize && !run.needs_history_review
   const partial = Boolean(run.integrated_files?.length)
   const editable = mayReview && !partial
@@ -551,9 +553,10 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
         'Approval applies to this run only. Agents receive this material and may consume quota only after you separately resume or retry.')}</p>
     </Confirm>}
     {paused && !pending && !run.needs_history_review && <Alert>{t('队列和成果已保留。继续后将启动未完成的任务。', 'Queue and results saved. Resume to restart unfinished work.')}</Alert>}
-    {!terminal && !ready && (agentBlocked || !project.active) && <Alert>{agentBlocked
-      ? t('本次协作包含禁止启动的代理。可以查看记录，无法继续执行。', 'A participant is disabled. You can inspect this run, but it cannot resume.')
-      : t('工程保护已暂停。请先继续保护，再恢复协作。', 'Project protection is paused. Resume protection before continuing the run.')}</Alert>}
+    {!terminal && !protectedProject && <Alert>{project.archived
+      ? t('工程已归档。要继续协作，请先取消归档，再重新核对修改。', 'Unarchive this project and review its changes again before continuing.')
+      : t('工程保护已暂停。请先继续保护，再核对修改或恢复协作。', 'Resume project protection before reviewing changes or continuing the run.')}</Alert>}
+    {!terminal && protectedProject && !ready && agentBlocked && <Alert>{t('本次协作包含禁止启动的代理。可以查看记录，无法继续执行。', 'A participant is disabled. You can inspect this run, but it cannot resume.')}</Alert>}
     <div className="task-list">
       {run.tasks.map(task => <div key={task.id}>
         <TaskItem task={task} busy={op.busy} editable={editable} canReassign={choices(task).length > 0} request={request} />
@@ -600,7 +603,7 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
           <Square size={14} />{t('停止协作', 'Stop run')}
         </button>
       </>}
-      {!pending && run.changes > 0 && <button className={ready ? 'button primary' : 'button'} disabled={op.busy}
+      {canCompare && run.changes > 0 && <button className={ready ? 'button primary' : 'button'} disabled={op.busy}
         onClick={() => setComparing(true)} data-testid="review-run">
         {ready ? <GitMerge size={16} /> : <ClipboardList size={16} />}
         {ready ? t('审查并合并', 'Review & integrate') : t('查看修改', 'View changes')} · {run.changes}
@@ -632,7 +635,7 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
         {alternatives.map(profile => <option key={profileKey(profile)} value={profileKey(profile)}>{profileName(profile)}</option>)}
       </Select>}
     </Confirm>}
-    {!pending && comparing && <Changes source={{ type:'proposal', id:run.id, at:run.at, blocked:!ready }}
+    {canCompare && comparing && <Changes source={{ type:'proposal', id:run.id, at:run.at, blocked:!ready }}
       onClose={() => setComparing(false)} onApplied={() => { setComparing(false); onUpdated(run) }} />}
   </section>
 }
