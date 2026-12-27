@@ -1,5 +1,24 @@
 # Windows recording performance
 
+## Delivery build · Windows x64
+
+The [two-hour packaged desktop exercise](acceptance-results/windows-delivery-desktop-120.json) ran in the tray from 2026-12-26 23:58 UTC. All **240 of 240 edits** were present in their corresponding saved versions. In [independent receipt checks](acceptance-results/windows-delivery-desktop-120-review.json), all three 152-file inventories matched the [reviewed portable build](acceptance-results/windows-delivery-package.json). The application quit cleanly twice. After the first exit, the driver reopened the same history, canceled a proposed write, restored just the intended file, checked the safety backup, moved only the fixture and recovered the original version to a fresh destination.
+
+| Observation | Measured value |
+| --- | ---: |
+| Background duration | 7,200.034 seconds |
+| Save latency · median / 95th percentile / maximum | 2.049 / 2.080 / 2.112 seconds |
+| Health samples / longest gap | 481 / 15.015 seconds |
+| Mean of 480 Electron CPU intervals | 0.1845% |
+| Highest sampled sum of Electron working sets | 394.41 MiB |
+| Growth of the library / total UserData including library | 1,173,144 / 3,143,207 bytes |
+
+The desktop fixture was deliberately small. Polling granularity contributes to save latency. Electron CPU and memory figures exclude the separate Python process. Shared pages may be counted more than once. This is RAM, not dedicated video memory. The fixture used no live model account.
+
+中文摘要。交付版在托盘内实测两小时，每 30 秒改一次练习文件，240 次都在相应版本中读到。95% 的保存延迟不超过 2.08 秒，最慢 2.112 秒。程序重开后的取消、选择性恢复、备份和异地另存均通过。桌面端内存峰值是多进程采样值，后台服务另行计量。
+
+## Earlier source benchmarks
+
 In the [90-minute active run](acceptance-results/windows-soak-active-90.json), the recording service saved **336 of 336 edits** to a 5,001-file fixture. Each stored version matched the bytes written. The service averaged 4.317% of one logical processor and reached a 34.30 MiB peak working set. One save took 5.480 seconds to observe. These results cover one development revision of the recording service and exclude Electron and agent processes.
 
 On 2026-12-26 a 5,001-file fixture took **10.530 seconds** from the protection request to the first confirmed snapshot on a build with four agent adapters. An earlier single-reader build took 49.178 seconds. The first tested bounded-reader build took 7.958 seconds. These are individual development runs on one shared host. They do not predict first-save times for another repository.

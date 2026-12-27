@@ -15,6 +15,7 @@
 | [源码服务](acceptance-results/windows-delivery-source.json)与[内置服务](acceptance-results/windows-delivery-packed.json) | 21 项常规检查各自通过，包括账户目录、合成交接、导入授权、选择性恢复和记录扫描。源码摘要均为 `2b41a043…`。扫描 13 个库、4,481 行和 109 个解压数据块，未见测试用敏感标记残留。 |
 | [连续改写](acceptance-results/windows-delivery-rapid.json)与[每隔四秒改写](acceptance-results/windows-delivery-spaced.json) | 新内置服务在相同长度和时间戳下保存 60 / 60 和 5 / 5，回读字节全部相符。每次写入后都执行一次扫描。 |
 | [首次使用](acceptance-results/windows-delivery-first-use.json)与[独立核对](acceptance-results/windows-delivery-first-use-review.json) | 自动化中文桌面操作三步完成首次保存。欢迎页到确认保存 716 毫秒，恢复丢失的菜单并保留改过的营业时间，导出编辑稿后重开仍可查看四版。未请求启动模型。计时排除安装、人工选择和思考时间。 |
+| [托盘两小时](acceptance-results/windows-delivery-desktop-120.json)与[独立复核](acceptance-results/windows-delivery-desktop-120-review.json) | 240 / 240 次写入逐次核对。三次完整程序清单比对、两次正常退出、重开后取消、恢复、备份及移走原工程后的另存均通过。资源指标见[实测](performance.md)。 |
 | [双工程隔离](acceptance-results/windows-delivery-multi.json) | 暂停、归档第一份工程时，第二份工程都继续保存。取消导入未写入，确认后只增加 1 条带来源的未核实事件。重开后两份工程各有 3 个独立版本。 |
 | [真实代理协作](acceptance-results/windows-delivery-inspection.json) | 在新建的时长转换练习工程中，23:51:14 UTC 同时观察到 Antigravity CLI 开发与 Codex CLI 编写测试。23:52:07 UTC 前两项完成，另一个 Codex 进程在独立副本开始审查。使用现有授权环境，未启动 Claude Code 或 Gemini CLI。 |
 | [合并](acceptance-results/windows-delivery-integrated.json)与[独立复核](acceptance-results/windows-delivery-merge.json) | 本次验收由执行测试的 Codex 阅读两个文件并确认，仅操作练习副本。重开应用后复核同一变更摘要，备份并合并。独立脚本编译通过，重跑 10 项生成测试、24 个补充输入并核对命令行输出。没有把早先其他轮次的 11 项测试计入。 |

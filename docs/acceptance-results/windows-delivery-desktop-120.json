@@ -1,0 +1,185 @@
+{
+  "format": "agent-blackbox.portable-desktop.v1",
+  "status": "PASS",
+  "stage": "complete",
+  "checks": [
+    "fresh_extraction_and_binary",
+    "first_portable_paths",
+    "welcome_private_library_manual_startup",
+    "first_save_and_exclusion",
+    "desktop_soak_and_verified_automatic_saves",
+    "tray_background_and_window_return",
+    "watched_both_edits",
+    "first_clean_quit_and_stored_databases",
+    "reopen_portable_paths",
+    "reopened_same_project_and_versions",
+    "cancel_preserved_files",
+    "selected_restore_and_backup_bytes",
+    "moved_project_preview_and_cancel",
+    "rescued_original_version_with_no_overwrite",
+    "reopen_clean_quit_and_stored_databases"
+  ],
+  "quit_count": 2,
+  "substitutions": [
+    "native folder selection"
+  ],
+  "provider_launch_requested": false,
+  "binary_sha256": "b4c56e6bba4ad2fe962854c618a1f4ed7aac42f45af7e9919ce498341f29fb90",
+  "tree_digest": "8b4fe96be65fdab9868e72bd87bd3b5982f563cb46a5bc999c94cad83dc0cd5d",
+  "inventory_files": 152,
+  "inventory_checks": 3,
+  "soak": {
+    "requested_seconds": 7200,
+    "started": "2026-12-26T23:58:05.718Z",
+    "sample_ms": 15000,
+    "write_ms": 30000,
+    "poll_ms": 500,
+    "saved": 240,
+    "samples": 481,
+    "scope": "Electron app.getAppMetrics only. Python and test runner excluded. GPU process memory is host RAM.",
+    "disk_scope": "Logical bytes under portable UserData, including Library. Project and harness excluded.",
+    "elapsed_ms": 7200034,
+    "sample_gap_ms": {
+      "count": 480,
+      "first": 15003,
+      "last": 15006,
+      "mean": 15000,
+      "p50": 15000,
+      "p95": 15011,
+      "max": 15015
+    },
+    "save_latency_ms": {
+      "count": 240,
+      "first": 527,
+      "last": 2064,
+      "mean": 1917.0125,
+      "p50": 2049,
+      "p95": 2080,
+      "max": 2112
+    },
+    "processes": {
+      "main": {
+        "working_set_KiB": {
+          "count": 481,
+          "first": 118424,
+          "last": 104032,
+          "mean": 103364.0748,
+          "p50": 103064,
+          "p95": 104624,
+          "max": 118940
+        },
+        "cpu_percent": {
+          "count": 480,
+          "first": 0.0192,
+          "last": 0.0103,
+          "mean": 0.0119,
+          "p50": 0.0115,
+          "p95": 0.014,
+          "max": 0.0313
+        }
+      },
+      "renderer": {
+        "working_set_KiB": {
+          "count": 481,
+          "first": 108988,
+          "last": 128332,
+          "mean": 126844.3992,
+          "p50": 124696,
+          "p95": 150380,
+          "max": 156940
+        },
+        "cpu_percent": {
+          "count": 480,
+          "first": 0.0619,
+          "last": 0.0619,
+          "mean": 0.0694,
+          "p50": 0.0654,
+          "p95": 0.0839,
+          "max": 0.1043
+        }
+      },
+      "gpu": {
+        "working_set_KiB": {
+          "count": 481,
+          "first": 125524,
+          "last": 40612,
+          "mean": 43558.9688,
+          "p50": 40604,
+          "p95": 40612,
+          "max": 125524
+        },
+        "cpu_percent": {
+          "count": 480,
+          "first": 0.0903,
+          "last": 0.0945,
+          "mean": 0.103,
+          "p50": 0.1009,
+          "p95": 0.1165,
+          "max": 0.1309
+        }
+      },
+      "other": {
+        "working_set_KiB": {
+          "count": 481,
+          "first": 50936,
+          "last": 33688,
+          "mean": 34313.1726,
+          "p50": 33680,
+          "p95": 33720,
+          "max": 51044
+        },
+        "cpu_percent": {
+          "count": 480,
+          "first": 0.0059,
+          "last": 0.0001,
+          "mean": 0.0002,
+          "p50": 0.0002,
+          "p95": 0.0003,
+          "max": 0.0059
+        }
+      },
+      "electron_total": {
+        "working_set_KiB": {
+          "count": 481,
+          "first": 403872,
+          "last": 306664,
+          "mean": 308080.6154,
+          "p50": 303592,
+          "p95": 333612,
+          "max": 403872
+        },
+        "cpu_percent": {
+          "count": 480,
+          "first": 0.1773,
+          "last": 0.1669,
+          "mean": 0.1845,
+          "p50": 0.1774,
+          "p95": 0.211,
+          "max": 0.2603
+        }
+      }
+    },
+    "user_data_bytes": {
+      "count": 481,
+      "first": 13563900,
+      "last": 16707107,
+      "mean": 16107742.8586,
+      "p50": 16114355,
+      "p95": 16645331,
+      "max": 16707107,
+      "growth": 3143207
+    },
+    "library_bytes": {
+      "count": 481,
+      "first": 279592,
+      "last": 1452736,
+      "mean": 869771.2599,
+      "p50": 868224,
+      "p95": 1399200,
+      "max": 1452736,
+      "growth": 1173144
+    }
+  },
+  "archived_preview_verified": true,
+  "elapsed_ms": 7216083
+}

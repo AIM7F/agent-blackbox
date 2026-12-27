@@ -1,0 +1,32 @@
+{
+  "schema": "agent-blackbox.soak-review.v1",
+  "result": "PASS",
+  "receipt_sha256": {
+    "package_report": "59cad567d16d1b426cf8e0fc4c45b06cfb7ad273678fa2945487af2990b220ab",
+    "desktop": "e287013da250abf1ffaee671d1e1dab0cf983acd0611f78249c8b338df806221"
+  },
+  "scope": "Reported measurements only. No authentication, provider run or network isolation verified.",
+  "desktop": {
+    "requested_seconds": 7200,
+    "observed_seconds": 7200.034,
+    "samples": 481,
+    "saves": 240,
+    "largest_sample_gap_ms": 15015,
+    "p95_save_ms": 2080,
+    "slowest_save_ms": 2112,
+    "cpu_intervals": 480,
+    "mean_cpu_percent": 0.1845,
+    "peak_working_set_KiB": 403872,
+    "final_user_data_bytes": 16707107,
+    "final_library_bytes": 1452736,
+    "user_data_growth_bytes": 3143207,
+    "library_growth_bytes": 1173144,
+    "clean_exits": 2,
+    "inventory_checks": 3,
+    "inventory_files": 152,
+    "package_compared": true,
+    "limitations": [
+      "Electron only. GPU process working set is host RAM. UserData includes the library."
+    ]
+  }
+}
