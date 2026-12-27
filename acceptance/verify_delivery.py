@@ -1,6 +1,8 @@
 """Offline Windows delivery inspection. Python 3.13+, standard library only.
 
     python -I -B acceptance/verify_delivery.py DIRECTORY [--sums-sha256 HEX]
+    python -I -B acceptance/verify_delivery.py DIRECTORY --require-guest-units
+        --package-report PACKAGE.json --guest-receipt REPORT.json --unit-zip UNIT.zip
     python -I -B acceptance/verify_delivery.py --self-test
 
 Run a trusted copy. Nothing is extracted, imported or executed from a delivery.
@@ -23,12 +25,13 @@ from pathlib import Path, PureWindowsPath
 import re
 import stat
 import struct
+import sys
 import tempfile
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 
 MIB = 1 << 20
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*)?"
 OID = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
 DIGEST = r"[0-9a-f]{64}"
@@ -73,6 +76,7 @@ SOURCE_REQUIRED = {
     "ui/src/diff.ts", "ui/src/layout.css", "ui/src/locale.ts", "ui/src/overview.tsx", "ui/src/recovery.tsx",
     "ui/src/settings.tsx", "ui/src/shared.tsx", "ui/src/timeline.tsx", "ui/src/workspace.css",
 }
+PLATFORM_SOURCES = {"desktop/display.cjs", "scripts/posix_bundle.py", "acceptance/native_smoke.py"}
 PORTABLE_REQUIRED = {
     "Agent Blackbox.exe", "resources/app.asar", "resources/icon.png", "resources/portable.mode",
     "resources/notices/components.json", "resources/runtime/python.exe", "resources/runtime/python313.zip",
@@ -318,7 +322,14 @@ def fingerprint(code):
     return digest.hexdigest()
 
 
-def source_files(stream, version, build):
+def required_sources(version):
+    # Early deliveries predate the display helper and native build targets.
+    if version in ("0.1.0", "0.1.1", "0.1.2", "0.1.3"):
+        return SOURCE_REQUIRED
+    return SOURCE_REQUIRED | PLATFORM_SOURCES
+
+
+def source_files(stream, version, build, *, inventory_out=None):
     prefix = "agent-blackbox-" + version
     files, code, folders, used = {}, {}, set(), set()
     manifest = None
@@ -354,8 +365,10 @@ def source_files(stream, version, build):
             code[relative] = files[relative] if "source_sha256" in build else sha(raw.replace(b"\r\n", b"\n"))
     check(manifest and set(manifest) == {"format", "commit", "files"}
           and manifest["format"] == "agent-blackbox.source.v1" and manifest["commit"] == build["commit"]
-          and manifest["files"] == files and SOURCE_REQUIRED <= files.keys() and folders <= used,
+          and manifest["files"] == files and required_sources(version) <= files.keys() and folders <= used,
           "source manifest or inventory mismatch")
+    if inventory_out is not None:
+        inventory_out.update(files)
     if "source_sha256" in build:
         check(fingerprint(code) == build["source_sha256"], "CI source fingerprint differs from source ZIP")
     return code, len(files)
@@ -442,18 +455,48 @@ def bundle(stream, commit):
     check(stream.read(digest.digest_size + 1) == digest.digest(), "history pack checksum mismatch")
 
 
-def verify(directory, version=VERSION, commit=None, sums_sha256=None):
+def _guest_review(**inputs):
+    # The regular historical verifier remains stand-alone. Only opt-in strict
+    # verification needs trusted helpers next to this script, never in the ZIP.
+    if __package__:
+        from . import delivery_guest
+    else:
+        before = sys.path[:]
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        try:
+            import delivery_guest
+        finally:
+            sys.path[:] = before
+    try:
+        return delivery_guest.review(**inputs)
+    except delivery_guest.Mismatch as exc:
+        raise Invalid(str(exc)) from None
+    except Exception:
+        raise Invalid("unreadable or invalid offline installation evidence") from None
+
+
+def verify(directory, version=VERSION, commit=None, sums_sha256=None, *,
+           require_guest_units=False, package_report=None, guest_receipt=None, unit_zip=None):
+    evidence = (package_report, guest_receipt, unit_zip)
+    if require_guest_units:
+        check(version == VERSION and all(p is not None for p in evidence),
+              "strict local review requires the current version, package report, guest receipt and unit ZIP")
+    else:
+        check(all(p is None for p in evidence), "supply --require-guest-units to review guest evidence")
     setup, portable, source, history = layout(version)
     with opened(directory, version) as files:
         digest = checksums(files, sums_sha256)
         build = metadata(files, version, commit)
+        check(not require_guest_units or (build.get("channel") == "local-review" and history in files),
+              "strict installation review requires a complete local delivery with history")
         installer(files[setup])
-        code, count = source_files(files[source], version, build)
+        inventory_out = {} if require_guest_units else None
+        code, count = source_files(files[source], version, build, inventory_out=inventory_out)
         ci = "source_sha256" in build
         members = portable_files(files[portable], code, exact=ci)
         if history in files:
             bundle(files[history], build["commit"])
-        return {
+        result = {
             "result": "PASS", "version": version, "channel": build.get("channel", "ci-review"),
             "commit": build["commit"], "sha256sums": digest, "external_checksum": sums_sha256 is not None,
             "artifacts": len(files) - 1, "source_files": count, "portable_members": members,
@@ -464,6 +507,14 @@ def verify(directory, version=VERSION, commit=None, sums_sha256=None):
             "scope": ("Static consistency only. No tests run, publisher authentication, "
                       "installer execution or Git graph verification."),
         }
+        if require_guest_units:
+            result["guest_units"] = _guest_review(
+                package_report=Path(package_report), guest_receipt=Path(guest_receipt), unit_zip=Path(unit_zip),
+                manifest=inventory_out, version=version, setup=files[setup], portable=files[portable],
+                entries=zip_entries(files[portable], True))
+            result["scope"] = ("Static delivery plus matching reported offline Windows installation and units. "
+                               "No execution by this verifier, interactive user, live provider or publisher identity claim.")
+        return result
 
 
 def _fixture_report(mode, source):
@@ -506,13 +557,17 @@ def fixtures(ci=False, fault="", *, version=VERSION):
                 archive.writestr(info, data, compress_type=ZIP_DEFLATED)
         return raw.getvalue()
 
-    sources = {n: b"synthetic\n" for n in SOURCE_REQUIRED}
+    sources = {n: b"synthetic\n" for n in required_sources(version)}
     sources["package.json"] = encode({"name": "agent-blackbox-desktop", "version": version})
     sources["package-lock.json"] = encode({"version": version, "packages": {"": {"version": version}}})
     if fault == "missing-screen":
         del sources["ui/src/overview.tsx"]
     if fault == "missing-audit":
         del sources["scripts/check_licenses.py"]
+    if fault == "missing-display":
+        del sources["desktop/display.cjs"]
+    if fault == "missing-native-builder":
+        del sources["scripts/posix_bundle.py"]
     if fault == "zip-traversal":
         sources["docs/../copy"] = b"bad"
     if fault == "source-private":
@@ -595,7 +650,7 @@ def self_test():
     passed = []
     failures = ("digest", "duplicate", "path", "extra", "json-duplicate", "lock", "manifest",
                 "commit", "unlisted", "zip-link", "zip-case", "zip-traversal", "source-private",
-                "missing-screen", "missing-audit",
+                "missing-screen", "missing-audit", "missing-display", "missing-native-builder",
                 "userdata", "marker", "backend", "pack", "reports", "pin", "hardlink", "directory",
                 "ci-single", "ci-duplicate", "ci-missing", "ci-not-run", "ci-warning", "ci-crlf",
                 "ci-mismatch", "ci-stale")
@@ -626,17 +681,27 @@ def self_test():
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     allow_abbrev=False)
     parser.add_argument("directory", nargs="?", type=Path, help="local directory containing only the delivery")
     parser.add_argument("--version", default=VERSION, help="expected release version, default %(default)s")
     parser.add_argument("--commit", help="expected commit from another trusted source")
     parser.add_argument("--sums-sha256", help="expected lowercase SHA-256 of SHA256SUMS from another trusted source")
     parser.add_argument("--self-test", action="store_true", help="use new synthetic temporary files only")
+    parser.add_argument("--require-guest-units", action="store_true", help="require a matching full offline Windows installation and Git suite")
+    parser.add_argument("--package-report", type=Path, help="check_package.py --portable report from the reviewed build")
+    parser.add_argument("--guest-receipt", type=Path, help="original local Session 0 report.json, not a summary")
+    parser.add_argument("--unit-zip", type=Path, help="original input/unit.zip from that same Windows Sandbox run")
     args = parser.parse_args()
     if args.self_test == bool(args.directory):
         parser.error("provide a delivery directory or --self-test")
+    if args.self_test and (args.require_guest_units or args.package_report or args.guest_receipt or args.unit_zip):
+        parser.error("a synthetic self-test cannot verify guest evidence")
     try:
-        result = self_test() if args.self_test else verify(args.directory, args.version, args.commit, args.sums_sha256)
+        result = self_test() if args.self_test else verify(
+            args.directory, args.version, args.commit, args.sums_sha256,
+            require_guest_units=args.require_guest_units, package_report=args.package_report,
+            guest_receipt=args.guest_receipt, unit_zip=args.unit_zip)
     except Exception as exc:
         # A path, document value or untrusted archive name may occur in a library exception.
         result = {"result": "FAIL", "error": str(exc) if isinstance(exc, Invalid) else type(exc).__name__}

@@ -42,7 +42,24 @@ PREVIOUS_MODULES = LEGACY_MODULES | {"test_mixed_lead", "test_session_binding"}
 REVIEW_MODULES = PREVIOUS_MODULES | {"test_jobs_evidence", "test_scheduler_finalization"}
 DELIVERY_MODULES = REVIEW_MODULES | {"test_handoff_scope", "test_project_boundaries"}
 AUDIT_MODULES = DELIVERY_MODULES | {"test_privacy_assignments"}
-UNIT_MODULES = AUDIT_MODULES | {"test_history_contention"}
+# Public compatibility names used by the read-only 0.1.2/0.1.3 pair auditors.
+ARCHIVE_MODULES = frozenset(AUDIT_MODULES | {"test_history_contention"})
+UNIT_MODULES = ARCHIVE_MODULES
+ARCHIVE_HELPER = "a388fca08117099b7b765f223bfb94e062558f9cb7d6925f1efec25c82149439"
+WINDOWS_HELPER = "4edad5900a8b7242780b277bd177d55cbf9af86e6af0263518710e9112fc64e9"
+WINDOWS_SUITE = {"version": "0.1.4", "target": "win32-x64", "posix_only": ["test_publish_portability"]}
+# Pinned independently of guest discovery. A missing case cannot be "replaced"
+# by a second execution of an unrelated module to reach the same total.
+WINDOWS_CASES = {
+    "test_adapters": 33, "test_connections": 13, "test_continuity": 44, "test_exit_save": 10,
+    "test_handoff_scope": 16, "test_history_contention": 5, "test_jobs_evidence": 15,
+    "test_library_owner": 8, "test_licenses": 3, "test_mixed_lead": 5,
+    "test_portable": 8, "test_portable_discovery": 6, "test_privacy": 9, "test_privacy_assignments": 6,
+    "test_project_boundaries": 25, "test_relocated_jobs": 8, "test_restore_ownership": 13,
+    "test_review_drift": 9, "test_review_targets": 12, "test_scheduler": 49,
+    "test_scheduler_finalization": 19, "test_service": 48, "test_session_binding": 6,
+    "test_task_scopes": 17, "test_vault": 55, "test_vault_stress": 1,
+}
 GIT_CASE = "tests.test_vault.ProjectTest.test_git_evidence_staged_worktree_no_config_execution"
 GIT_MANIFEST = "0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd"
 GIT_CALLS = {"init": 1, "add": 2, "commit": 1, "rev-parse": 1, "config": 2, "status": 5}
@@ -163,6 +180,19 @@ def guest_identity(proof, core, details):
             and core.get("guest_account") == ("system-session0" if system else "wdag-interactive"))
 
 
+def suite_matches(unit, files, *, version=None):
+    """Select one exact release profile. A current helper can never claim legacy coverage."""
+    modules = unit.get("modules")
+    if not isinstance(modules, dict) or not all(number(n, 1) for n in modules.values()):
+        return False
+    if files.get("guest_tests.py") == ARCHIVE_HELPER:
+        return (version in (None, "0.1.0", "0.1.1", "0.1.2", "0.1.3")
+                and "windows_suite" not in unit and modules.keys() == ARCHIVE_MODULES)
+    return (version in (None, WINDOWS_SUITE["version"]) and files.get("guest_tests.py") == WINDOWS_HELPER
+            and unit.get("windows_suite") == WINDOWS_SUITE and unit.get("python") == "3.13.15"
+            and modules == WINDOWS_CASES)
+
+
 def unit_checks(proof, nonce, system, files, outcomes, details):
     unit = proof.get("unit_suite") or {}
     modules = unit.get("modules") or {}
@@ -185,7 +215,7 @@ def unit_checks(proof, nonce, system, files, outcomes, details):
         ),
         "unit_counts_match": (
             number(count, 1) and number(unit.get("planned"), 1) and unit["planned"] == count
-            and modules.keys() == UNIT_MODULES and all(number(n, 1) for n in modules.values())
+            and suite_matches(unit, files)
             and sum(modules.values()) == count and number(unit.get("successful"), 1)
             and number(unit.get("skip_count")) and unit["successful"] + unit["skip_count"] == count
         ),
@@ -195,6 +225,8 @@ def unit_checks(proof, nonce, system, files, outcomes, details):
         ),
         "unit_skips_explicit": (
             skipped in ([], [GIT_CASE]) and unit.get("skip_count") == len(skipped)
+            and (files.get("guest_tests.py") != WINDOWS_HELPER
+                 or skipped == ([] if "git_fixture" in files else [GIT_CASE]))
             and unit.get("full_pass") is (not skipped)
             and unit.get("result") == ("PASS_WITH_SKIPS" if skipped else "PASS")
         ),
@@ -325,7 +357,8 @@ def unit_breakdown(unit):
     modules = unit.get("modules") or {}
     values = ("planned", "tests_run", "successful", "failure_count", "error_count", "skip_count")
     if (not all(number(unit.get(k)) for k in values)
-            or modules.keys() not in (UNIT_MODULES, AUDIT_MODULES, DELIVERY_MODULES, REVIEW_MODULES, PREVIOUS_MODULES, LEGACY_MODULES)
+            or modules.keys() not in (WINDOWS_CASES.keys(), ARCHIVE_MODULES, AUDIT_MODULES,
+                                      DELIVERY_MODULES, REVIEW_MODULES, PREVIOUS_MODULES, LEGACY_MODULES)
             or not all(number(n, 1) for n in modules.values())
             or not unit["planned"] == unit["tests_run"] == sum(modules.values())
             or unit["tests_run"] != sum(unit[k] for k in values[2:])
@@ -349,6 +382,8 @@ def bound_ownership_flags(proof):
     counts = unit_breakdown(unit)
     if not (
         counts and proof.get("units_requested") is True and "entry" in proof and entry_matches(proof)
+        and (("windows_suite" not in unit and files.get("guest_tests.py") != WINDOWS_HELPER
+              and unit["modules"].keys() != WINDOWS_CASES.keys()) or suite_matches(unit, files))
         and guest_identity(proof, core, details) and details.get("custom_destination") is system
         and core.get("schema") == "agent-blackbox.guest.v1" and core.get("nonce_sha256") == nonce
         and proof.get("network") == "Disable" and proof.get("input_read_only") is True
@@ -540,6 +575,10 @@ def verify_payload(proof, package):
     hashes = proof.get("artifacts") or {}
     nonce = guest.get("nonce_sha256")
     version = package.get("version")
+    # The package identifies the release even if a forged receipt strips its
+    # Windows coverage label, substitutes the old helper and edits all totals.
+    if "unit_suite" in proof and not suite_matches(proof["unit_suite"], hashes, version=version):
+        return None
     if not (
         proof.get("session") in ("guest-desktop", "guest-local-system")
         and package.get("result") == "PASS" and package.get("service_smoke") == "passed"
@@ -620,6 +659,9 @@ def main():
                 report["result"] = "FAIL"
         if report["result"] != "PASS":
             report.pop("git_fixture", None)
+        if (report["result"] in ("PASS", "PASS_WITH_SKIPS") and "windows_suite" in units
+                and report["checks"].get("unit_counts_match") is True):
+            report["windows_suite"] = {**WINDOWS_SUITE, "modules": len(WINDOWS_CASES)}
         report["evidence_sha256"] = fingerprint
     except (AttributeError, KeyError, OSError, OverflowError, RecursionError, TypeError, ValueError):
         print("Unsupported or unreadable Sandbox receipt.", file=sys.stderr)

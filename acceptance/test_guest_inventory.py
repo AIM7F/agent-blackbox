@@ -1,4 +1,5 @@
 """Offline tests for sandbox proof association. These tests never create a VM."""
+import ast
 from contextlib import nullcontext, redirect_stdout
 from copy import deepcopy
 from hashlib import sha256
@@ -94,7 +95,7 @@ def complete_fixture(desktop, skips=None):
                                         nonce_sha256=nonce, binding=sha256(b"fixture").hexdigest())
                             for phase, at in zip(("seed", "reopen"), times[3:5])}
     if skips is not None:
-        files.update({"unit.zip": "a" * 64, "guest_tests.py": sha256(b"unit fixture").hexdigest()})
+        files.update({"unit.zip": "a" * 64, "guest_tests.py": verify_guest.ARCHIVE_HELPER})
         details["unit_exit"] = 0
         guest["checks"].update({"unit_suite": True, "hash_unit.zip": True, "hash_guest_tests.py": True})
         count = len(verify_guest.UNIT_MODULES)
@@ -139,6 +140,18 @@ def git_fixture(*, desktop=False, skipped=False):
     return proof, package
 
 
+def windows_fixture(with_git=True):
+    proof, package = git_fixture() if with_git else complete_fixture(False, True)
+    package["version"] = "0.1.4"
+    proof["artifacts"]["guest_tests.py"] = verify_guest.WINDOWS_HELPER
+    unit = proof["unit_suite"]
+    unit.update(python="3.13.15", modules=verify_guest.WINDOWS_CASES.copy(),
+                windows_suite=deepcopy(verify_guest.WINDOWS_SUITE), planned=443, tests_run=443,
+                successful=443 - unit["skip_count"])
+    proof["unit_summary"] = windows_sandbox.unit_summary(unit, unit["unit_sha256"])
+    return proof, package
+
+
 def review_fixture(proof, *args, package=None):
     """Test only the verifier's JSON output with in-memory input."""
     output = StringIO()
@@ -154,6 +167,133 @@ def review_fixture(proof, *args, package=None):
 
 
 class GuestInventory(unittest.TestCase):
+    def test_windows_inventory_is_complete_and_posix_cases_stay_separate(self):
+        from acceptance import guest_tests as stage, verify_guest_repeats as previous
+        root = stage.HERE.parents[1]
+        self.assertEqual(sha256(stage.HERE.read_bytes()).hexdigest(), verify_guest.WINDOWS_HELPER)
+        self.assertEqual(stage.WINDOWS_VERSION, verify_guest.WINDOWS_SUITE["version"])
+        self.assertEqual(stage.POSIX_ONLY, {"tests/test_publish_portability.py"})
+        self.assertEqual({Path(p).stem for p in stage.POSIX_ONLY}, set(verify_guest.WINDOWS_SUITE["posix_only"]))
+        self.assertFalse(stage.WINDOWS_FIXTURES & stage.POSIX_ONLY)
+        self.assertEqual(stage.WINDOWS_FIXTURES - stage.FIXTURES, {
+            "tests/test_portable_discovery.py", "tests/test_relocated_jobs.py", "desktop/display.cjs",
+            "tests/test_restore_ownership.py", "tests/test_review_drift.py", "tests/test_exit_save.py",
+            "tests/test_library_owner.py", "tests/test_review_targets.py", "tests/test_task_scopes.py",
+        })
+        self.assertEqual(stage.FIXTURES | {"backend.json"} | previous.TOOLS, previous.MEMBERS)
+        self.assertEqual(len(previous.MEMBERS), 52)
+        self.assertEqual(len(stage.WINDOWS_FIXTURES | {"backend.json"} | previous.TOOLS), 61)
+        self.assertEqual(previous.UNIT_HELPER, verify_guest.ARCHIVE_HELPER)
+        self.assertNotEqual(previous.UNIT_HELPER, verify_guest.WINDOWS_HELPER)
+        tests = {(p.relative_to(root)).as_posix() for p in (root / "tests").glob("test_*.py")}
+        self.assertEqual(tests, stage.POSIX_ONLY | {f"tests/test_{n}.py" for n in stage.MODULES})
+        for folder, pattern, expected in (("desktop", "*.cjs", stage.WINDOWS_FIXTURES),
+                                          ("blackbox", "**/*.py", stage.BACKEND)):
+            names = {p.relative_to(root).as_posix() for p in (root / folder).glob(pattern)}
+            self.assertEqual(names, {p for p in expected if p.startswith(folder + "/")})
+        counts = {}
+        for file in tests:
+            tree = ast.parse((root / file).read_text(encoding="utf-8"))
+            counts[Path(file).stem] = sum(isinstance(n, ast.FunctionDef) and n.name.startswith("test_")
+                                          for n in ast.walk(tree))
+        self.assertEqual(counts.pop("test_publish_portability"), 10)
+        self.assertEqual(counts, verify_guest.WINDOWS_CASES)
+        self.assertEqual((len(counts), sum(counts.values())), (26, 443))
+        stage.check_version(lambda name: (root / name).read_bytes())
+
+    def test_staging_rejects_mismatched_package_or_embedded_version(self):
+        from acceptance import guest_tests as stage
+        sources = {"package.json": b'{"version":"0.1.4"}',
+                   "package-lock.json": b'{"version":"0.1.4","packages":{"":{"version":"0.1.4"}}}',
+                   "blackbox/__init__.py": b'__version__ = "0.1.4"'}
+        stage.check_version(sources.__getitem__)
+        for key, raw in sources.items():
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                stage.check_version({**sources, key: raw.replace(b"0.1.4", b"0.1.3")}.__getitem__)
+
+    def test_current_windows_scope_and_optional_git_are_explicit(self):
+        for git in (True, False):
+            proof, pkg = windows_fixture(git)
+            code, result = review_fixture(proof, "--headless", package=pkg)
+            self.assertEqual((code, result["result"]), (0, "PASS" if git else "PASS_WITH_SKIPS"))
+            self.assertEqual(result["windows_suite"], {**verify_guest.WINDOWS_SUITE, "modules": 26})
+            self.assertEqual(result["unit_counts"]["successful"], 443 if git else 442)
+            code, _ = review_fixture(proof, "--headless", "--require-git", package=pkg)
+            self.assertEqual(code, 0 if git else 1)
+
+    def test_previous_candidate_and_redistributed_tests_are_rejected(self):
+        added = {"test_restore_ownership": 13, "test_review_drift": 9, "test_exit_save": 10,
+                 "test_library_owner": 8, "test_review_targets": 12, "test_task_scopes": 17}
+        proof, pkg = windows_fixture()
+        unit = proof["unit_suite"]
+        modules = unit["modules"]
+        for name, amount in added.items():
+            self.assertEqual(modules[name], amount)
+            moved = {**modules, name: amount - 1, "test_vault": modules["test_vault"] + 1}
+            with self.subTest(module=name):
+                self.assertFalse(verify_guest.suite_matches(dict(unit, modules=moved), proof["artifacts"]))
+        # The earlier 0.1.4 candidate also reported its package version as 0.1.4.
+        # Make its 374-test counters internally consistent to test the actual release gate.
+        for name in added:
+            del modules[name]
+        self.assertEqual((len(modules), sum(modules.values())), (20, 374))
+        unit.update(planned=374, tests_run=374, successful=374)
+        proof["unit_summary"] = windows_sandbox.unit_summary(unit, unit["unit_sha256"])
+        for helper in (verify_guest.WINDOWS_HELPER,
+                       "fc0c6cda287c57ae836b6794b0ca28790a4905709e9648f9d59d40f00f8f1155"):
+            proof["artifacts"]["guest_tests.py"] = helper
+            code, report = review_fixture(proof, "--headless", "--require-git", package=pkg)
+            self.assertEqual((code, report["result"]), (1, "FAIL"))
+            self.assertFalse(report["checks"]["unit_counts_match"])
+            self.assertNotIn("windows_suite", report)
+
+    def test_no_missing_or_exchanged_cases_or_downgrade_under_current_helper(self):
+        clean, pkg = windows_fixture()
+        for change in ("no_scope", "fake_target", "posix", "drop", "redistribute", "unknown_helper",
+                       "archive_helper", "boolean", "bad_python", "unreported_git_skip"):
+            proof = deepcopy(clean)
+            unit = proof["unit_suite"]
+            counts = unit["modules"]
+            with self.subTest(change=change):
+                if change == "no_scope":
+                    del unit["windows_suite"]
+                elif change == "fake_target":
+                    unit["windows_suite"]["target"] = "posix"
+                elif change == "posix":
+                    counts["test_publish_portability"] = counts.pop("test_portable_discovery")
+                elif change == "drop":
+                    counts["test_service"] += counts.pop("test_relocated_jobs")
+                elif change == "redistribute":
+                    counts["test_portable_discovery"] -= 1
+                    counts["test_relocated_jobs"] += 1
+                elif change == "unknown_helper":
+                    proof["artifacts"]["guest_tests.py"] = "7" * 64
+                elif change == "archive_helper":
+                    proof["artifacts"]["guest_tests.py"] = verify_guest.ARCHIVE_HELPER
+                elif change == "boolean":
+                    counts["test_vault_stress"] = True
+                elif change == "bad_python":
+                    unit["python"] = "3.13.14"
+                elif change == "unreported_git_skip":
+                    del proof["artifacts"]["git_fixture"], unit["git_fixture"]
+                code, report = review_fixture(proof, "--headless", package=pkg)
+                self.assertEqual((code, report["result"]), (1, "FAIL"))
+                self.assertNotIn("git_fixture", report)
+                self.assertNotIn("windows_suite", report)
+
+    def test_old_modules_only_for_old_package_and_helper(self):
+        old, old_pkg = git_fixture()
+        new, new_pkg = windows_fixture()
+        old_pkg["version"] = "0.1.3"
+        for proof, package in ((old, old_pkg), (new, new_pkg)):
+            self.assertIsNotNone(verify_guest.verify_payload(proof, package))
+        for proof, package in ((old, new_pkg), (new, old_pkg)):
+            code, report = review_fixture(proof, "--headless", "--require-git", package=package)
+            self.assertEqual((code, report["result"]), (1, "FAIL"))
+            self.assertFalse(report["checks"]["payload_matches_package"])
+        old["artifacts"]["guest_tests.py"] = verify_guest.WINDOWS_HELPER
+        self.assertEqual(verify_guest.assess_service(old, headless=True)["result"], "FAIL")
+
     def test_git_summary_only_for_a_complete_offline_headless_run(self):
         proof, package = git_fixture()
         for mode in (["--headless"], ["--headless", "--require-git"]):
@@ -394,7 +534,8 @@ class GuestInventory(unittest.TestCase):
             helper = windows_sandbox.unit_helper()
             self.assertEqual(Path(helper.__file__), windows_sandbox.HERE / "guest_tests.py")
             self.assertEqual(helper.GIT_TEST, verify_guest.GIT_CASE)
-            self.assertEqual({"test_" + n for n in helper.MODULES}, verify_guest.UNIT_MODULES)
+            self.assertEqual({"test_" + n for n in helper.MODULES}, verify_guest.WINDOWS_CASES.keys())
+            self.assertEqual({"test_" + n for n in helper.ARCHIVE_MODULES}, verify_guest.ARCHIVE_MODULES)
             self.assertEqual(windows_sandbox.unit_summary(unit_fixture(True), "a"*64)["result"],
                              "PASS_WITH_SKIPS")
             self.assertEqual(sys.path, before)

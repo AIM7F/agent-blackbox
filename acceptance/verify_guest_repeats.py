@@ -38,7 +38,8 @@ UNINSTALLER = "891efb2de2cb572cbb8c07cc12687e4f05a99e78802c0d72d4a40e87ace6c6ba"
 UNIT_HELPER = "a388fca08117099b7b765f223bfb94e062558f9cb7d6925f1efec25c82149439"
 UNIT_CONTENTS = "b6a940ed272d7d8753060f706aaeca932c465d74baf13449626f447de1e3feab"
 TOOLS = {"tools/" + name for name in ("git.exe", "libiconv-2.dll", "libintl-8.dll", "libpcre2-8-0.dll", "zlib1.dll")}
-MEMBERS = TOOLS | {f"tests/{name}.py" for name in guest.UNIT_MODULES} | set("""
+# This verifier is pinned to 0.1.2. Never follow current Windows discovery.
+MEMBERS = TOOLS | {f"tests/{name}.py" for name in guest.ARCHIVE_MODULES} | set("""
     acceptance/live_codex.py acceptance/live_handoff.py acceptance/live_mixed.py acceptance/ordinary_user.py
     LICENSE NOTICE package.json package-lock.json tests/__init__.py scripts/runtime.py scripts/check_licenses.py
     schemas/continuity-1.0.schema.json schemas/continuity-1.0.example.json
@@ -154,6 +155,8 @@ def timeline(proof):
 
 
 def check_run(proof, fingerprint, package):
+    require(package.get("version") == "0.1.2" and "windows_suite" not in proof["unit_suite"]
+            and proof["unit_suite"]["modules"].keys() == guest.ARCHIVE_MODULES)
     require(guest.digest(fingerprint) and fingerprint != PREVIOUS)
     require(proof.keys() == HOST_FIELDS and guest.number(proof["requested_memory_mb"])
             and proof["requested_memory_mb"] == 4096)

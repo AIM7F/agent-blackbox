@@ -101,6 +101,22 @@ class GuestRepeats(unittest.TestCase):
         with self.assertRaises(ValueError):
             check.check_pair(self.first, other, self.package)
 
+    def test_historical_pair_rejects_new_version_modules_and_coverage(self):
+        self.assertEqual(len(check.MEMBERS), 52)
+        self.assertFalse(check.MEMBERS & {"desktop/display.cjs", "tests/test_relocated_jobs.py",
+                                          "tests/test_portable_discovery.py", "tests/test_publish_portability.py",
+                                          "tests/test_review_drift.py", "tests/test_restore_ownership.py",
+                                          "tests/test_exit_save.py", "tests/test_library_owner.py",
+                                          "tests/test_review_targets.py", "tests/test_task_scopes.py"})
+        with self.assertRaises(ValueError):
+            check.check_runs(self.first, self.second, dict(self.package, version="0.1.4"))
+        for field, value in (("windows_suite", dict(check.guest.WINDOWS_SUITE)),
+                             ("modules", dict(check.guest.WINDOWS_CASES))):
+            other = deepcopy(self.second)
+            other[0]["unit_suite"][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check.check_runs(self.first, other, self.package)
+
     def test_failures_skips_payload_and_identity_cannot_be_overridden(self):
         for field, value in (
             ("requested_memory_mb", 4096.0), ("requested_memory_mb", 2304), ("result", "FAIL"),

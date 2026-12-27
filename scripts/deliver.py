@@ -75,7 +75,11 @@ def history(bundle, proof, head):
     return int(count)
 
 
-def assemble(guest_receipt: Path | None = None, runtime: Path | None = None):
+def assemble(guest_receipt: Path | None = None, runtime: Path | None = None, *,
+             require_guest_units=False, unit_zip: Path | None = None):
+    require(not require_guest_units or (guest_receipt is not None and unit_zip is not None),
+            "Strict review requires the original --guest-receipt and --unit-zip.")
+    require(require_guest_units or unit_zip is None, "Use --require-guest-units with --unit-zip.")
     require(os.name == "nt" and not str(ROOT).startswith("\\\\"), "Use a local Windows checkout.")
     delivery.parents(RELEASE)
     head = revision()
@@ -96,9 +100,16 @@ def assemble(guest_receipt: Path | None = None, runtime: Path | None = None):
         require(work.parent == RELEASE and work.resolve() == work, "Unexpected staging directory.")
         folder = work / "review"
         folder.mkdir(mode=0o700)
+        strict = {}
         if guest_receipt:
             checked = work / "package.json"
             checked.write_text(json.dumps(package), encoding="ascii")
+        if require_guest_units:
+            # Keep all raw VM reports and the Git test fixture outside delivery.
+            # The strict verification below binds them to the final source ZIP.
+            strict = dict(require_guest_units=True, guest_receipt=guest_receipt,
+                          unit_zip=unit_zip, package_report=checked)
+        elif guest_receipt:
             verified = json.loads(run(sys.executable, "-I", "-B", "acceptance/verify_guest.py",
                                       "--headless", "--require-git", "--package-report",
                                       str(checked), str(guest_receipt.resolve(strict=True))))
@@ -130,25 +141,34 @@ def assemble(guest_receipt: Path | None = None, runtime: Path | None = None):
         with (folder / delivery.SUMS).open("x", encoding="ascii", newline="\n") as output:
             output.write(rows)
         digest = checksum(folder / delivery.SUMS)
-        delivery.verify(folder, version, head, digest)
+        result = delivery.verify(folder, version, head, digest, **strict)
         require(revision() == head and not os.path.lexists(dest), "Changed sources or output destination.")
         require(RELEASE.resolve() == RELEASE and folder.resolve() == folder, "Changed build location.")
         # On Windows rename refuses an existing destination, including an empty directory.
         folder.rename(dest)
-    result = delivery.verify(dest, version, head, digest)
+    # Check that publication preserved the exact delivery reviewed above.
+    # The external raw evidence is deliberately not part of the published directory.
+    published = delivery.verify(dest, version, head, digest)
+    require(published["sha256sums"] == result["sha256sums"], "Published delivery changed.")
     return {"delivery": result, "commits_in_verified_bundle": count, "checked_guest_payload": bool(guest_receipt),
+            "checked_guest_units": "guest_units" in result,
             "source_sha256": checksum(dest / source), "installer_sha256": package["installer_sha256"],
             "portable_sha256": package["portable_sha256"], "tree_digest": package["tree_digest"]}
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--guest-receipt", type=Path,
                         help="require a matching headless Sandbox proof with Git and zero skipped tests")
+    parser.add_argument("--require-guest-units", action="store_true",
+                        help="also bind the offline install and Windows suite to all released test inputs")
+    parser.add_argument("--unit-zip", type=Path,
+                        help="original input/unit.zip for the specified Sandbox report, never distributed")
     parser.add_argument("--runtime-archive", type=Path, help="original embedded Python ZIP if outside TEMP")
     args = parser.parse_args()
     try:
-        print(json.dumps(assemble(args.guest_receipt, args.runtime_archive), indent=2))
+        print(json.dumps(assemble(args.guest_receipt, args.runtime_archive,
+                                  require_guest_units=args.require_guest_units, unit_zip=args.unit_zip), indent=2))
     except Exception as error:
         reason = str(error) if type(error) in (ValueError, delivery.Invalid) else type(error).__name__
         print(json.dumps({"result": "FAIL", "reason": reason}))

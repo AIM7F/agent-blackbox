@@ -1,7 +1,8 @@
-"""Stage indexed fixtures and run the Python unit suite only in an offline Windows Sandbox.
+"""Stage indexed fixtures and run the Windows Python suite in an offline Sandbox.
 
 The controller imports stage_inputs. Executing this file directly is guest-only.
 No tests, product modules, provider binaries or account folders are loaded at import.
+Native Linux/macOS publishing cases run separately, never as skipped Windows tests.
 """
 from __future__ import annotations
 
@@ -31,10 +32,19 @@ INTERPRETER = WORK / "python"
 SHELL = Path(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
 GIT_TEST = "tests.test_vault.ProjectTest.test_git_evidence_staged_worktree_no_config_execution"
 MIB = 1024 * 1024
-MODULES = ("adapters", "connections", "continuity", "handoff_scope", "licenses", "mixed_lead", "portable", "privacy",
-           "privacy_assignments", "history_contention", "project_boundaries",
-           "jobs_evidence", "scheduler", "scheduler_finalization", "service", "session_binding",
-           "vault", "vault_stress")
+# verify_archive_pair.py reads FIXTURES to reconstruct the *historical* 0.1.3
+# archive layout. It must never silently expand when the Windows suite grows.
+ARCHIVE_MODULES = ("adapters", "connections", "continuity", "handoff_scope", "licenses", "mixed_lead",
+                   "portable", "privacy", "privacy_assignments", "history_contention", "project_boundaries",
+                   "jobs_evidence", "scheduler", "scheduler_finalization", "service", "session_binding",
+                   "vault", "vault_stress")
+ADDED_MODULES = (
+    "portable_discovery", "relocated_jobs", "restore_ownership", "review_drift",
+    "exit_save", "library_owner", "review_targets", "task_scopes",
+)
+MODULES = ARCHIVE_MODULES + ADDED_MODULES
+POSIX_ONLY = frozenset({"tests/test_publish_portability.py"})
+WINDOWS_VERSION = "0.1.4"
 # Imported by offline checks. Never invoke CLI entry points or profile access.
 LEAD_HELPERS = ("acceptance/live_codex.py", "acceptance/live_handoff.py", "acceptance/live_mixed.py",
                 "acceptance/ordinary_user.py")
@@ -44,7 +54,7 @@ GIT_SOURCE = Path("C:/Program Files/Git/mingw64/bin")
 GIT_DIR = WORK / "tools"
 GIT_FILES = ("git.exe", "libiconv-2.dll", "libintl-8.dll", "libpcre2-8-0.dll", "zlib1.dll")
 GIT_MANIFEST = "0a73effd185b8f9c4e1dbee418076f561d88ed54f73db4b4c978dc040b1fa7bd"
-FIXTURES = {
+FIXTURES = frozenset({
     *LEAD_HELPERS,
     "LICENSE", "NOTICE", "package.json", "package-lock.json", "tests/__init__.py",
     "scripts/runtime.py", "scripts/check_licenses.py",
@@ -53,8 +63,9 @@ FIXTURES = {
     "ui/src/api.ts", "ui/src/app-context.ts", "ui/src/diff.ts", "ui/src/locale.ts",
     "ui/src/changes.tsx", "ui/src/collaboration.tsx", "ui/src/main.tsx", "ui/src/overview.tsx",
     "ui/src/recovery.tsx", "ui/src/settings.tsx", "ui/src/shared.tsx", "ui/src/timeline.tsx",
-    *(f"tests/test_{name}.py" for name in MODULES),
-}
+    *(f"tests/test_{name}.py" for name in ARCHIVE_MODULES),
+})
+WINDOWS_FIXTURES = FIXTURES | {"desktop/display.cjs", *(f"tests/test_{name}.py" for name in ADDED_MODULES)}
 BACKEND = {
     *(f"blackbox/{name}.py" for name in (
         "__init__", "__main__", "connections", "continuity", "continuity_contract", "continuity_render",
@@ -96,6 +107,18 @@ def normalized(data: bytes):
     return sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
+def check_version(read):
+    """Bind both the staged project and the guest's installed sources to this suite."""
+    package = json.loads(read("package.json"))
+    lock = json.loads(read("package-lock.json"))
+    tree = ast.parse(read("blackbox/__init__.py").decode("utf-8"))
+    versions = [node.value.value for node in tree.body if isinstance(node, ast.Assign)
+                and isinstance(node.value, ast.Constant)
+                and any(isinstance(t, ast.Name) and t.id == "__version__" for t in node.targets)]
+    require(package["version"] == lock["version"] == lock["packages"][""]["version"] == WINDOWS_VERSION
+            and versions == [WINDOWS_VERSION])
+
+
 def _indexed():
     """Read regular Git blobs only. Never copy the checkout, an installed home or a cache."""
     root = HERE.parents[1]
@@ -110,18 +133,22 @@ def _indexed():
     rows = git("ls-files", "--stage", "-z", "--", "tests", "blackbox", "desktop", "ui/src",
                "scripts/check_licenses.py", "scripts/runtime.py", "package.json", "package-lock.json",
                "LICENSE", "NOTICE", "schemas", *LEAD_HELPERS)
-    selected = {}
+    selected, separate = {}, set()
     for entry in rows.rstrip(b"\0").split(b"\0"):
         metadata, name = entry.split(b"\t", 1)
         name = name.decode("utf-8")
         mode, oid, stage = metadata.split()
-        if name not in FIXTURES and name not in BACKEND:
+        if name in POSIX_ONLY:
+            require(mode in (b"100644", b"100755") and stage == b"0" and name not in separate)
+            separate.add(name)
+            continue
+        if name not in WINDOWS_FIXTURES and name not in BACKEND:
             # Don't silently leave out new test modules or source files used by the license check.
             require(not name.endswith((".py", ".ts", ".tsx", ".cjs")))
             continue
         require(mode in (b"100644", b"100755") and stage == b"0" and name not in selected)
         selected[name] = oid
-    require(selected.keys() == FIXTURES | BACKEND)
+    require(selected.keys() == WINDOWS_FIXTURES | BACKEND and separate == POSIX_ONLY)
     request = b"".join(v + b"\n" for v in selected.values())
     sizes = git("cat-file", "--batch-check", data=request).splitlines()
     total = 0
@@ -136,6 +163,7 @@ def _indexed():
         require(oid == key and kind == b"blob" and 0 < int(length) <= 2 * MIB)
         selected[name] = blobs.read(int(length))
         require(blobs.read(1) == b"\n")
+    check_version(selected.__getitem__)
     return selected
 
 
@@ -179,7 +207,7 @@ def stage_inputs(incoming: Path, *, include_git=False) -> dict[str, str]:
     backend = {n: normalized(selected[n]) for n in sorted(BACKEND)}
     payload = BytesIO()
     with ZipFile(payload, "w") as archive:
-        for name in sorted(FIXTURES):
+        for name in sorted(WINDOWS_FIXTURES):
             archive.writestr(name, selected[name])
         archive.writestr("backend.json", json.dumps(backend, sort_keys=True))
         if include_git:
@@ -269,7 +297,7 @@ def prepare(runtime: Path, with_git=False):
 
     with ZipFile(ROOT / "unit.zip") as archive:
         binaries = {"tools/" + name for name in GIT_FILES} if with_git else set()
-        allowed = FIXTURES | {"backend.json"} | binaries
+        allowed = WINDOWS_FIXTURES | {"backend.json"} | binaries
         require(set(archive.namelist()) == allowed and len(archive.infolist()) == len(allowed))
         require(all(0 < i.file_size <= (5 if i.filename in binaries else 2) * MIB
                     and not i.compress_type for i in archive.infolist()))
@@ -279,7 +307,7 @@ def prepare(runtime: Path, with_git=False):
                 with (GIT_DIR / name).open("xb") as destination:
                     destination.write(archive.read("tools/" + name))
             git_fixture_files(GIT_DIR)
-        for name in sorted(FIXTURES):
+        for name in sorted(WINDOWS_FIXTURES):
             save(name, archive.read(name))
         checked = json.loads(archive.read("backend.json"))
     require(checked.keys() == BACKEND)
@@ -290,6 +318,7 @@ def prepare(runtime: Path, with_git=False):
         content = path.read_bytes()
         require(normalized(content) == checked[name])
         save(name, content)
+    check_version(lambda name: (SOURCE / name).read_bytes())
 
 
 def environment(nonce, account):
@@ -410,7 +439,7 @@ def portable_diagnostics():
 
 
 def run_tests(with_git=False):
-    """Run the complete discovered suite and emit sanitized identifiers only."""
+    """Run only the complete Windows suite and emit sanitized identifiers."""
     import unittest
 
     expected = INTERPRETER / "python.exe"
@@ -460,11 +489,11 @@ def run_tests(with_git=False):
         os.environ["PATH"] = original_path
     permissions = portable_diagnostics()
     planned = suite.countTestCases()
-    expected_count = sum(
-        1 for module in MODULES
-        for node in ast.walk(ast.parse((SOURCE / "tests" / f"test_{module}.py").read_text(encoding="utf-8")))
-        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
-    )
+    expected_cases = {}
+    for module in MODULES:
+        tree = ast.parse((SOURCE / "tests" / f"test_{module}.py").read_text(encoding="utf-8"))
+        expected_cases["test_" + module] = sum(
+            isinstance(node, ast.FunctionDef) and node.name.startswith("test_") for node in ast.walk(tree))
     errors, failures, skipped = [], [], []
     modules = {}
 
@@ -477,7 +506,7 @@ def run_tests(with_git=False):
         item = {"test": ident(test), "type": cls.__name__[:64]}
         while frame:
             location = Path(frame.tb_frame.f_code.co_filename)
-            if location.is_relative_to(SOURCE) and location.relative_to(SOURCE).as_posix() in FIXTURES | BACKEND:
+            if location.is_relative_to(SOURCE) and location.relative_to(SOURCE).as_posix() in WINDOWS_FIXTURES | BACKEND:
                 item.update(source=location.relative_to(SOURCE).as_posix(), line=frame.tb_lineno)
             frame = frame.tb_next
         return item
@@ -520,7 +549,8 @@ def run_tests(with_git=False):
     result = Result()
     started = time.monotonic()
     suite.run(result)
-    complete = (planned == expected_count == result.testsRun and set(modules) == {"test_" + n for n in MODULES})
+    complete = (planned == sum(expected_cases.values()) == result.testsRun
+                and modules == expected_cases and min(expected_cases.values()) > 0)
     evidence = {}
     if git:
         git_fixture_files(GIT_DIR)
@@ -574,6 +604,8 @@ def main():
         require(checks["offline_at_start"])
         report["stage"] = "prepare"
         prepare(runtime, with_git)
+        report["windows_suite"] = {"version": WINDOWS_VERSION, "target": "win32-x64",
+                                   "posix_only": sorted(Path(name).stem for name in POSIX_ONLY)}
         checks["runtime_and_source"] = True
         report["stage"] = "worker"
         done = subprocess.run([str(INTERPRETER / "python.exe"), "-I", "-S", "-B", "-u", "-X", "utf8",

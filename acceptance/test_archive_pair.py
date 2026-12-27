@@ -80,6 +80,7 @@ class ArchivePair(unittest.TestCase):
             return self.files[path]
 
         self.enterContext(patch.object(check.previous, "read_file", read))
+        self.enterContext(patch.object(check.guest, "ARCHIVE_HELPER", historical.digest("guest_tests.py")))
         self.enterContext(patch.multiple(check, PACKAGE_SHA=digest(self.files[self.package_path]),
                                          HELPER_CONTENTS=content(helpers), UNIT_CONTENTS=content(data),
                                          UNIT_HELPER=historical.digest("guest_tests.py"),

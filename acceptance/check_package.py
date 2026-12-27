@@ -48,6 +48,8 @@ README_BYTES = """Agent Blackbox · Windows x64
 4. 升级或移动前完全退出应用，另行备份 UserData。请勿上传或分享含个人记录的文件夹。
 5. 记录库和工程所在磁盘需保留 512 MiB 以上可用空间，另留出保存和恢复所需空间。
    Windows 和编程代理仍可能在系统盘写入数据。
+6. 换电脑时，请在新机全新解压原始 ZIP，单独复制工程文件并导入已核对的交接摘要。
+   保留旧机 UserData。不要搬用旧账号的登录凭据或更改所有者权限。
 
 1. Extract the entire ZIP to a new private, writable local NTFS folder outside projects and synced or shared folders.
 2. Open App and double-click Agent Blackbox.exe. Choose a project and click Start protection.
@@ -55,6 +57,8 @@ README_BYTES = """Agent Blackbox · Windows x64
 4. Quit fully and back up UserData before moving or upgrading. Keep this folder private.
 5. Keep over 512 MiB free on both the library and project drives, plus room for saves and restores.
    Windows and coding agents may still write to the system drive.
+6. On another PC extract a fresh ZIP. Copy project files separately and import a reviewed handoff.
+   Keep the original UserData. Never copy login credentials or change folder ownership.
 """.replace("\n", "\r\n").encode("utf-8")
 
 
@@ -116,8 +120,9 @@ def read_json(raw):
     return json.loads(raw, object_pairs_hook=unique)
 
 
-REQUIRED = {"LICENSE", "NOTICE", "assets/icon.png", "desktop/main.cjs", "desktop/bridge.cjs",
-            "desktop/preload.cjs", "package.json", "package-lock.json",
+PLATFORM_TOOLS = {"scripts/posix_bundle.py", "acceptance/native_smoke.py"}
+REQUIRED = PLATFORM_TOOLS | {"LICENSE", "NOTICE", "assets/icon.png", "desktop/main.cjs", "desktop/bridge.cjs",
+            "desktop/preload.cjs", "desktop/display.cjs", "package.json", "package-lock.json",
             "blackbox/__main__.py", "blackbox/__init__.py"}
 
 
@@ -169,7 +174,7 @@ def indexed_source():
 
     files = {}
     entries = git("ls-files", "--stage", "-z", "--", "blackbox", "desktop", "LICENSE", "NOTICE",
-                  "assets/icon.png", "package.json", "package-lock.json")
+                  "assets/icon.png", "package.json", "package-lock.json", *sorted(PLATFORM_TOOLS))
     for row in entries.rstrip(b"\0").split(b"\0"):
         meta, path = row.split(b"\t", 1)
         mode, key, stage = meta.split()
@@ -188,7 +193,12 @@ def indexed_source():
 def asar_entries(path):
     """Read the Chromium Pickle header and verify every ASAR payload in memory."""
     require(16 < path.stat().st_size <= 16 * MIB, "invalid ASAR size")
-    data = path.read_bytes()
+    return asar_bytes(path.read_bytes())
+
+
+def asar_bytes(data):
+    """Also used to check an embedded ASAR without extracting or executing it."""
+    require(16 < len(data) <= 16 * MIB, "invalid ASAR size")
     marker, size, payload, length = struct.unpack_from("<4I", data)
     start = size + 8
     require(marker == 4 and size == payload + 4 and 0 <= payload - length - 4 <= 3
@@ -208,7 +218,8 @@ def asar_entries(path):
             require(set(item) == {"integrity", "offset", "size"}, "link or unsupported ASAR member")
             offset = start + int(item["offset"])
             end = offset + item["size"]
-            require(start <= offset < end <= len(data), "ASAR member outside archive")
+            require(start <= offset < end <= len(data) and (offset, end) not in spans,
+                    "ASAR member outside archive or duplicate extent")
             spans.add((offset, end))
             raw = data[offset:end]
             info = item["integrity"]
