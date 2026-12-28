@@ -7,7 +7,10 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import stat
+import sys
 import threading
+import unicodedata
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -26,6 +29,34 @@ def dump(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+def _mac_alias(path: Path) -> Path:
+    """Accept exactly the system's /var and /tmp links, never a user-supplied target."""
+    if path.anchor != "/" or len(path.parts) < 2 or path.parts[1] not in {"var", "tmp"}:
+        return path
+    base = path.parents[-1] / path.parts[1]
+    info = os.lstat(base)
+    if not stat.S_ISLNK(info.st_mode):
+        return path
+    target = "private/" + base.name
+    if info.st_uid != 0 or os.readlink(base) not in (target, "/" + target):
+        raise ValueError("linked_folder")
+    return base.parent.joinpath(target, *path.parts[2:])
+
+
+def checked_directory_path(path: Path) -> Path:
+    """Check ancestors before opening a directory or creating the macOS library."""
+    if sys.platform == "darwin":
+        if not path.is_absolute() or ".." in path.parts or str(path).startswith("//"):
+            raise ValueError("invalid_directory")
+        path = _mac_alias(path)
+        chain = (*reversed(path.parents), path)
+    else:
+        chain = (path, *path.parents)
+    if any(parent.is_symlink() or parent.is_junction() for parent in chain):
+        raise ValueError("linked_folder")
+    return path
+
+
 def local_folder(raw: str, *, project: bool = False) -> Path:
     """Validate selected folders without implicitly following links to a different scope."""
     if not isinstance(raw, str) or not raw or raw.startswith(("\\\\", "//")) or "\0" in raw:
@@ -35,13 +66,16 @@ def local_folder(raw: str, *, project: bool = False) -> Path:
         raise ValueError("invalid_directory")
     if os.name == "nt" and (":" in raw[2:] or not path.drive or path.drive.startswith("\\")):
         raise ValueError("invalid_directory")
-    if any(parent.is_symlink() or parent.is_junction() for parent in (path, *path.parents)):
-        raise ValueError("linked_folder")
+    path = checked_directory_path(path)
     if not path.is_dir():
         raise ValueError("invalid_directory")
     root = path.resolve(strict=True)
-    if root == Path(root.anchor) or (project and root == Path.home().resolve()):
+    if root == Path(root.anchor):
         raise ValueError("broad_folder")
+    if project:
+        home = Path.home().resolve()
+        if root == home or (sys.platform == "darwin" and home.exists() and home.samefile(root)):
+            raise ValueError("broad_folder")
     # The vault normally sees relative paths. Check all ancestors here as
     # well, so selecting a directory *within* a credential store cannot make
     # its contents appear like ordinary source files.
@@ -50,8 +84,34 @@ def local_folder(raw: str, *, project: bool = False) -> Path:
     return root
 
 
+def _mac_parts(path: Path) -> tuple[str, ...]:
+    # Deny list only. Do not use normalized names to open a file, look up a
+    # history, or grant access. An offline account need not be probed.
+    parts = tuple(unicodedata.normalize("NFC", p).casefold() for p in path.parts)
+    if len(parts) >= 2 and parts[0] == "/" and parts[1] in {"var", "tmp"}:
+        return ("/", "private", *parts[1:])
+    return parts
+
+
+def within_scope(path: Path, parent: Path) -> bool:
+    if sys.platform != "darwin":
+        return path.is_relative_to(parent)
+    scope = _mac_parts(parent)
+    return _mac_parts(path)[:len(scope)] == scope
+
+
 def overlaps(a: Path, b: Path) -> bool:
-    return a.is_relative_to(b) or b.is_relative_to(a)
+    return within_scope(a, b) or within_scope(b, a)
+
+
+def in_library(folder: Path, data: Path) -> bool:
+    """Also reject a selected directory inside the library under another mount name."""
+    if within_scope(folder, data):
+        return True
+    if sys.platform == "darwin":
+        owner = data.lstat()
+        return any(os.path.samestat(parent.lstat(), owner) for parent in (folder, *folder.parents))
+    return False
 
 
 class InstanceLock:

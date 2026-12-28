@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import unicodedata
 
 from .privacy import contains_secret, is_sensitive_path
@@ -325,6 +326,14 @@ class IgnoreRules:
                 candidate = "/".join(parts[:index]) if anchored else part
                 if fnmatch.fnmatchcase(candidate, pattern):
                     return True
+                # APFS may return a different canonically equivalent spelling
+                # than the ignore file. Preserve the original glob semantics
+                # (especially ? and character classes) and only add exclusions.
+                if sys.platform == "darwin" and not (candidate.isascii() and pattern.isascii()):
+                    for form in ("NFC", "NFD"):
+                        if fnmatch.fnmatchcase(unicodedata.normalize(form, candidate),
+                                               unicodedata.normalize(form, pattern)):
+                            return True
         return False
 
     def check_entry(self, relative: str) -> str:

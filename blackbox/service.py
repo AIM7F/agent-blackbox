@@ -6,13 +6,14 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import sys
 import time
 
 from . import __version__, adapters, continuity
 from .connections import configured_fields, launch_config, requires_proxy, library_route
 from .privacy import contains_secret, is_sensitive_path
 from .projects import AGENTS, Projects, checked_text, confirmed_missing_checkout
-from .storage import Registry, local_folder, overlaps
+from .storage import Registry, checked_directory_path, local_folder, overlaps
 from .messages import message
 from .vault_io import directory_identity, trusted_directory, write_new_export
 from .vault_paths import read_regular
@@ -54,6 +55,8 @@ def packet_view(packet, language):
 class Service:
     def __init__(self, data: Path):
         data = data.absolute()
+        if sys.platform == "darwin":
+            data = checked_directory_path(data)
         data.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.data = local_folder(str(data))
         self.db = Registry(self.data)
@@ -365,7 +368,9 @@ class Service:
                     or path.name.casefold() in {"package.json", "settings.json", "config.json"}):
                 raise ValueError("invalid_packet")
             try:
-                local_folder(str(path.parent))
+                parent = local_folder(str(path.parent))
+                if sys.platform == "darwin":
+                    path = parent / path.name
                 content, _ = read_regular(path, limit=continuity.MAX_PACKET_BYTES)
                 packet = continuity.load_packet(content.decode("utf-8-sig"))
             except (ValueError, OSError, UnicodeError) as exc:
@@ -434,6 +439,8 @@ class Service:
                 or is_sensitive_path(name) or contains_secret(file.name)):
             raise ValueError("export_destination")
         try:
+            if sys.platform == "darwin":
+                file = checked_directory_path(file.parent) / file.name
             owner = trusted_directory(file.parent)
             # Includes paused and archived projects. A subsequent collaboration
             # must never pick up a transfer merely because it shares a folder.
@@ -462,6 +469,9 @@ class Service:
         # same volume. Check the selected destination's ancestors against the
         # stored identities. Never look up a missing checkout to do so.
         owned = {(r["root_device"], r["root_number"]) for r in projects}
+        if sys.platform == "darwin":
+            device, number = directory_identity(self.data)
+            owned.add((str(device), str(number)))
         owned.update((r["device"], r["folder_number"]) for r in self.db.rows(
             "SELECT device,folder_number FROM profile_bindings UNION "
             "SELECT device,folder_number FROM project_bindings WHERE device<>''"))

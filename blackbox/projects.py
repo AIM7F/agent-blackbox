@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 import stat
 import subprocess
+import sys
 from threading import Event, RLock, Thread
 import time
 
@@ -14,7 +15,7 @@ from . import adapters
 from .messages import code_for, message
 from .observer import DirectoryObserver
 from .privacy import is_sensitive_path, redact
-from .storage import Registry, dump, fresh_id, local_folder, overlaps, utc
+from .storage import Registry, dump, fresh_id, in_library, local_folder, overlaps, utc, within_scope
 from .vault import RescueVault, Vault
 from .vault_paths import is_link, path_key
 
@@ -64,12 +65,18 @@ def _scope_parts(folder: Path) -> tuple[str, ...]:
     return tuple(path_key(part).upper() for part in folder.parts)
 
 
-def _separate_projects(folder: Path, registered, *, adding=False) -> None:
+def _separate_projects(folder: Path, registered, *, adding=False, selected_info=None) -> None:
     """Existing children remain usable. An older, broader parent is history-only."""
     selected = _scope_parts(folder)
     for row in registered:
         existing = _scope_parts(Path(row["root"]))
         if selected == existing:
+            if selected_info is not None and sys.platform == "darwin" and str(folder) != row["root"]:
+                # A picker can return another spelling of the same APFS
+                # checkout. Never silently fork (or revive) a bound history.
+                # Different inodes on a case-sensitive volume stay independent.
+                if (str(selected_info.st_dev), str(selected_info.st_ino)) == (row["root_device"], row["root_number"]):
+                    raise ValueError("project_profile_alias")
             continue  # Same checkout in explicitly chosen, independent account scopes.
         if existing[:len(selected)] == selected or adding and selected[:len(existing)] == existing:
             raise ValueError("project_overlap")
@@ -276,7 +283,8 @@ class Projects:
         config = config_directory(agent, str(folder))
         if agent == "gemini" and not config.is_dir():
             raise ValueError("gemini_home_required")
-        if overlaps(config, self.data) or any(overlaps(config, Path(p["root"])) for p in self.db.projects()):
+        if (within_scope(self.data, config) or in_library(config, self.data)
+                or any(overlaps(config, Path(p["root"])) for p in self.db.projects())):
             raise ValueError("overlap")
         config = local_folder(str(config))
         info = config.stat()
@@ -385,7 +393,7 @@ class Projects:
                     raise ValueError("overlap")
 
     def _check_location(self, folder: Path):
-        if overlaps(folder, self.data):
+        if within_scope(self.data, folder) or in_library(folder, self.data):
             raise ValueError("overlap")
         self.check_profile_scopes(folder, project=True)
 
@@ -514,7 +522,7 @@ class Projects:
             with self.db.transaction() as conn:
                 # Serialize the scope check with registration. No observer, vault
                 # or snapshot is created when the user selects a nested project.
-                _separate_projects(folder, self._registered_roots(folder), adding=True)
+                _separate_projects(folder, self._registered_roots(folder), adding=True, selected_info=info)
                 conn.execute(
                     "INSERT INTO projects(id,root,root_key,root_device,root_number,agent,profile,profile_key,"
                     "profile_label,active,created,fields) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)",
@@ -645,15 +653,17 @@ class Projects:
         if not log.is_absolute() or str(log).startswith(("//", "\\\\")) or is_sensitive_path(log.name):
             raise ValueError("invalid_session_file")
         parent = local_folder(str(log.parent))
-        if parent.is_relative_to(self.data):
+        if in_library(parent, self.data):
             raise ValueError("invalid_session_file")
+        if sys.platform == "darwin":
+            log = parent / log.name
         profile = self.profile(row, preview=not refresh)
         selected = config_directory(row["agent"], row["profile"])
         before = folder_identity(selected)
         native = False
         for agent, folder in self._profile_scopes(parent):
-            if parent.is_relative_to(folder):
-                if agent != row["agent"] or folder != selected:
+            if within_scope(parent, folder):
+                if agent != row["agent"] or folder != selected or not parent.is_relative_to(folder):
                     raise ValueError("session_profile_mismatch")
                 log_directory = {"codex": "sessions", "claude": "projects", "gemini": "tmp"}[row["agent"]]
                 if not parent.is_relative_to(folder / log_directory):
