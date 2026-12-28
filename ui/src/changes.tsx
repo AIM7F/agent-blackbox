@@ -168,7 +168,7 @@ export function Changes({ source, onClose, onApplied }: {
   source: Comparison, onClose: () => void, onApplied: () => void
 }) {
   const { t, time, number, language } = useLanguage()
-  const { notify, refresh } = useApp()
+  const { notify, refresh, state } = useApp()
   const project = useProject()
   const op = useOperation()
   const [result, setResult] = useState<ComparisonResult>()
@@ -184,7 +184,8 @@ export function Changes({ source, onClose, onApplied }: {
   const [error, setError] = useState('')
   const merging = source.type === 'proposal'
   const scope = JSON.stringify([project.id, source.type, source.id])
-  const unavailable = merging && source.blocked
+  const viewOnly = merging && !!state.offline_preview
+  const unavailable = merging && (viewOnly || source.blocked)
   const requestKey = JSON.stringify([scope, revision, language, unavailable])
   // Invalidate the confirmation immediately, including while a refresh is in
   // flight. Only a new review of this exact selection can enable the write.
@@ -263,7 +264,8 @@ export function Changes({ source, onClose, onApplied }: {
     })
   }
 
-  const title = confirm ? (merging ? t('确认合并', 'Confirm integration') : t('确认恢复', 'Confirm restore'))
+  const title = viewOnly ? t('查看提案', 'View proposal')
+    : confirm ? (merging ? t('确认合并', 'Confirm integration') : t('确认恢复', 'Confirm restore'))
     : (merging ? t('审查协作成果', 'Review proposed changes') : t('比较历史版本', 'Compare with saved version'))
   return <Modal title={title} wide={!confirm} onClose={onClose} busy={op.busy} footer={<>
     {confirm ? <>
@@ -298,15 +300,18 @@ export function Changes({ source, onClose, onApplied }: {
       {submitted === requestKey && <Alert>{t('本次确认已使用。请先核对当前文件，如需继续，请重新比较。', 'This confirmation has been used. Check the files and compare again before continuing.')}</Alert>}
       {error && <Alert tone="bad">{error}</Alert>}
       {!changes && !error && <div className="row"><Spinner />{t('正在比较当前工程…', 'Comparing current project…')}</div>}
-      {current?.refreshed && <p className="small-text" role="status" data-testid="selection-refreshed">
+      {current?.refreshed && !viewOnly && <p className="small-text" role="status" data-testid="selection-refreshed">
         {t('仅保留了未变化的已选项。请核对新增或变化的文件。', 'Only unchanged selections were kept. Review new or changed files.')}
       </p>}
       {changes && !changes.length && <Empty icon={Check} title={t('没有可应用的文件差异', 'No applicable differences')}>
         {t('仅比较保护范围内的文件。', 'Only files inside protection coverage were compared.')}
       </Empty>}
       {changes && changes.length > 0 && <>
-        <p className="small-text">{t('当前工程', 'Current project')} → {merging ? t('协作结果', 'Proposed result') : time(source.at)} · {t('列表显示实际将执行的文件操作。', 'The list shows the actions that will be applied.')}</p>
-        {blocked && <Alert>{changes.some(change => change.review_drift)
+        <p className="small-text">{t('当前工程', 'Current project')} → {merging ? t('协作结果', 'Proposed result') : time(source.at)} · {viewOnly
+          ? t('仅供查看，不会修改工程文件。', 'View only. Project files will not change.')
+          : t('列表显示实际将执行的文件操作。', 'The list shows the actions that will be applied.')}</p>
+        {viewOnly && changes.some(change => change.review_drift) && <Alert>{t('审查后工程文件有变化。', 'Project files have changed since review.')}</Alert>}
+        {blocked && !viewOnly && <Alert>{changes.some(change => change.review_drift)
           ? t('审查后工程文件有变化，暂时不能合并。原提案已保留。请根据当前工程重新发起协作，或还原到审查时的状态后重新比较。',
             'The project changed after review. Your proposal is safe. Start a new run with the current files or compare again after restoring the reviewed state.')
           : t('存在冲突或尚未通过审查。请先查看任务详情并处理问题。', 'Conflicts or a pending review prevent integration. Check the tasks first.')}</Alert>}

@@ -79,7 +79,7 @@ export function projectProfile(project: Project): Profile {
 }
 
 export function agentAvailable(state: State, id: AgentId, profile?: string | null) {
-  return !state.blocked_agents.includes(id) && state.agents.some(agent =>
+  return !state.offline_preview && !state.blocked_agents.includes(id) && state.agents.some(agent =>
     agent.id === id && agent.available && (Boolean(profile) || agent.default_profile_valid !== false))
 }
 

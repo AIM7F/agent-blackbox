@@ -22,6 +22,7 @@ function isWorking(run: Run) {
 
 function useRunLabels() {
   const { t } = useLanguage()
+  const { state } = useApp()
   const labels: Record<string, [string, Tone]> = {
     pending_save: [t('尚未保存', 'Save pending'), 'warn'],
     queued: [t('等待执行', 'Queued'), 'plain'],
@@ -34,7 +35,7 @@ function useRunLabels() {
     review: [t('独立审查', 'In review'), 'plain'],
     manual: [t('人工接管', 'Manual'), 'warn'],
     done: [t('任务已结束', 'Finished'), 'good'],
-    ready: [t('可合并', 'Ready to integrate'), 'good'],
+    ready: state.offline_preview ? [t('提案已保存', 'Proposal saved'), 'plain'] : [t('可合并', 'Ready to integrate'), 'good'],
     committing: [t('合并中', 'Integrating'), 'working'],
     integrated: [t('已合并', 'Integrated'), 'good'],
   }
@@ -87,7 +88,8 @@ function useRunLabels() {
     ['interrupted', t('执行中断', 'Task interrupted')],
   ])
   return {
-    summary: (task: Task) => summaries.get(task.error ?? '') ?? t('请展开查看详情', 'Expand for details'),
+    summary: (task: Task) => summaries.get(task.error ?? '') ?? (state.offline_preview
+      ? t('任务未完成', 'Task incomplete') : t('请展开查看详情', 'Expand for details')),
     role: (id: string) => roles[id] ?? id,
     badge: (status: string) => {
       const [label, tone] = labels[status] ?? [t('状态未知', 'Unknown'), 'plain']
@@ -413,6 +415,7 @@ function TaskItem({ task, editable, busy, canReassign, request, docs }: {
 }) {
   const { t, time } = useLanguage()
   const { role, badge, issue, summary } = useRunLabels()
+  const offline = useApp().state.offline_preview
   const Icon = task.id === 'review' ? ScanSearch : task.id === 'tests' ? FlaskConical : Code2
   const manual = task.status === 'manual'
   const problem = task.status === 'failed' || task.status === 'blocked'
@@ -432,9 +435,10 @@ function TaskItem({ task, editable, busy, canReassign, request, docs }: {
       {task.depends.length > 0 && <p className="hint">{t('依赖', 'Depends on')} · {task.depends.map(role).join(' / ')}</p>}
       {task.acceptance && <p className="small-text break"><strong>{t('验收条件', 'Acceptance')} · </strong>{task.acceptance}</p>}
       {task.started_at && <p className="hint">{time(task.started_at)}{task.finished_at ? ' → ' + time(task.finished_at) : ''}</p>}
-      {task.needs_assignment && <Alert>{t('无法核实原负责人。请重新分配任务，也可以明确选择当前显示的成员。', 'The original assignee could not be verified. Reassign this task, even if you want to keep the member shown.')}</Alert>}
-      {problem && !task.needs_assignment && <Alert tone="bad">{issue(task) || t('任务中断，请检查后重试。', 'Task interrupted. Check before retrying.')}</Alert>}
-      {manual && <Alert>{t('请只编辑此任务的独立副本。完成后点“提交人工修改”。', 'Edit only this task’s workspace, then submit the manual changes.')}</Alert>}
+      {task.needs_assignment && <Alert>{offline ? t('无法核实原负责人。', 'The original assignee could not be verified.')
+        : t('无法核实原负责人。请重新分配任务，也可以明确选择当前显示的成员。', 'The original assignee could not be verified. Reassign this task, even if you want to keep the member shown.')}</Alert>}
+      {!offline && problem && !task.needs_assignment && <Alert tone="bad">{issue(task) || t('任务中断，请检查后重试。', 'Task interrupted. Check before retrying.')}</Alert>}
+      {!offline && manual && <Alert>{t('请只编辑此任务的独立副本。完成后点“提交人工修改”。', 'Edit only this task’s workspace, then submit the manual changes.')}</Alert>}
       {task.files.length > 0 && <div><strong className="small-text">{t('修改文件', 'Changed files')}</strong>
         <ul className="paths">{task.files.map(path => <li key={path} dir="ltr">{path}</li>)}</ul>
       </div>}
@@ -464,6 +468,7 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
 }) {
   const runs = page.items
   const { state, refresh } = useApp()
+  const offline = !!state.offline_preview
   const project = useProject()
   const { t, time } = useLanguage()
   const { badge, role } = useRunLabels()
@@ -476,7 +481,7 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
   const protectedProject = project.active && !project.archived
   const inaccessible = run.error === 'workspace_moved' || run.error === 'queue_corrupt'
   const canCompare = !inaccessible && protectedProject && !pending
-  const canConfirm = !inaccessible && ((canCompare && !run.needs_history_review) || command?.action === 'pause' || command?.action === 'stop')
+  const canConfirm = !inaccessible && ((!offline && canCompare && !run.needs_history_review) || command?.action === 'pause' || command?.action === 'stop')
   useEffect(() => {
     if (!canCompare) setComparing(false)
     if (!canConfirm) setCommand(undefined)
@@ -486,9 +491,10 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
   const active = page.busy_id ?? runs.find(isWorking)?.id
   const otherActive = active && active !== run.id
   const ready = !pending && run.status === 'ready' && run.review?.tests === 'passed' && run.review?.verdict === 'approve'
+  const canIntegrate = ready && !offline
   const agentBlocked = run.tasks.some(task => state.blocked_agents.includes(task.agent))
     || run.authorized?.some(profile => state.blocked_agents.includes(profile.id))
-  const mayAuthorize = canCompare && !terminal && !otherActive && !agentBlocked
+  const mayAuthorize = !offline && canCompare && !terminal && !otherActive && !agentBlocked
   const mayReview = mayAuthorize && !run.needs_history_review
   const partial = Boolean(run.integrated_files?.length)
   const editable = mayReview && !partial
@@ -538,7 +544,9 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
     })
   }
   const dialogs: Record<TaskAction, [string, string]> = {
-    pause: [t('暂停协作', 'Pause collaboration'), t('会结束当前工作进程。进度和独立副本将保留，继续时重新启动未结束的任务。', 'Current workers will close. Progress and working copies are kept. Unfinished tasks restart when you continue.')],
+    pause: [t('暂停协作', 'Pause collaboration'), offline
+      ? t('当前工作进程将停止，已保存的进度和独立副本将保留。此预览版不能重启任务。', 'Workers will stop. Saved progress and working copies will remain. This preview cannot restart tasks.')
+      : t('会结束当前工作进程。进度和独立副本将保留，继续时重新启动未结束的任务。', 'Current workers will close. Progress and working copies are kept. Unfinished tasks restart when you continue.')],
     resume: [t('继续协作', 'Resume collaboration'), t('将用已授权的代理继续未完成的任务，可能使用账户额度。', 'Authorized agents will continue unfinished tasks. This may use your quota.')],
     stop: [t('停止协作', 'Stop collaboration'), t('只会停止这次协作的工作进程。保留任务队列和已完成成果。', 'Only workers for this run will stop. The queue and completed work are kept.')],
     takeover: [t('人工接管任务', 'Take over this task'), t('将停止该任务和相关审查。请在隔离的任务目录中完成编辑。', 'This stops the task and dependent review. Edit only in the isolated task folder.')],
@@ -553,7 +561,7 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
         {runs.length > 1 && <Select value={run.id} onChange={selectRun} label={t('切换协作', 'Choose run')}>
           {runs.map(item => <option key={item.id} value={item.id}>{time(item.at)} · {item.goal.slice(0, 36)}</option>)}
         </Select>}
-        {!active && <button className="button compact" onClick={newRun}><Plus size={15} />{t('新建协作', 'New run')}</button>}
+        {!offline && !active && <button className="button compact" onClick={newRun}><Plus size={15} />{t('新建协作', 'New run')}</button>}
         {otherActive && <button className="button compact" data-testid="view-active-run" disabled={op.busy}
           onClick={() => goTo(page.busy_offset ?? offset, active)}>{t('查看进行中的协作', 'View active run')}</button>}
       </div>
@@ -573,7 +581,11 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
       <p className="run-goal">{run.goal}</p>
       <div className="hint">{time(run.at)}{!pending && !inaccessible && <> · {t('已结束任务', 'Tasks finished')} {run.tasks.filter(task => task.status === 'done').length}/{run.tasks.length}</>}</div>
     </div>
-    {inaccessible && <Alert tone="warn">{run.error === 'workspace_moved'
+    {offline && !inaccessible && !terminal && <p className="hint">{t('此预览版可查看协作记录和提案。请用上方“准备交接材料”导出摘要，暂不支持启动代理或合并改动。',
+      'This preview can show saved runs and proposals. Use “Prepare a handoff” above to export a summary. Agent launches and integration are unavailable.')}</p>}
+    {inaccessible && <Alert tone="warn">{offline
+      ? t('无法核对任务目录或记录。请保留原资料，可从时间线查看已保存的工程版本。', 'The run folder or record could not be verified. Keep the original data and check saved versions on the timeline.')
+      : run.error === 'workspace_moved'
       ? t('无法核对原任务目录。旧记录已保留，请从当前工程新建协作。', 'The previous work folder could not be verified. Your record is preserved. Start a new run in this project.')
       : t('这次协作的记录不完整，已停止操作。请保留原资料，另建协作。', 'This team record is incomplete. Keep your original data and start a new run.')}</Alert>}
     {pending && <Alert tone="bad"><span data-testid="run-pending-save">
@@ -581,10 +593,11 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
         'Results are not saved yet. Check free disk space. Keep this app open and avoid restarting the run while it retries saving.')}
     </span></Alert>}
     {run.conflicts.length > 0 && <Alert tone="bad">
-      <strong>{t('有重叠或越界修改，请接管对应任务或重试。', 'Conflicting or out-of-scope changes. Take over or retry the affected tasks.')}</strong>
+      <strong>{offline ? t('以下修改有重叠或超出分工范围。', 'These changes overlap or fall outside the assigned scope.')
+        : t('有重叠或越界修改，请接管对应任务或重试。', 'Conflicting or out-of-scope changes. Take over or retry the affected tasks.')}</strong>
       <pre>{run.conflicts.join('\n')}</pre>
     </Alert>}
-    {run.needs_history_review && !terminal && !pending && <Alert tone="warn">
+    {!offline && run.needs_history_review && !terminal && !pending && <Alert tone="warn">
       <div className="stack">
         <span>{t('旧任务里有一份历史摘要。继续前请核对内容与接收者。也可以新建协作，不附上旧记录。',
           'This older run has an attached summary. Review it and its recipients to continue, or start a new run without it.')}</span>
@@ -608,11 +621,13 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
       <p>{t('确认只允许这次协作再次使用上面的原文。另行继续或重试后，代理才会收到材料并可能使用账号额度。',
         'Approval applies to this run only. Agents receive this material and may consume quota only after you separately resume or retry.')}</p>
     </Confirm>}
-    {paused && !pending && !run.needs_history_review && <Alert>{t('队列和成果已保留。继续后将启动未完成的任务。', 'Queue and results saved. Resume to restart unfinished work.')}</Alert>}
-    {!terminal && !protectedProject && <Alert>{project.archived
+    {!offline && paused && !pending && !run.needs_history_review && <Alert>{t('队列和成果已保留。继续后将启动未完成的任务。', 'Queue and results saved. Resume to restart unfinished work.')}</Alert>}
+    {!terminal && !protectedProject && <Alert>{offline
+      ? t('工程保护未开启。继续保护后可查看提案。', 'Resume project protection to view proposals.')
+      : project.archived
       ? t('工程已归档。要继续协作，请先取消归档，再重新核对修改。', 'Unarchive this project and review its changes again before continuing.')
       : t('工程保护已暂停。请先继续保护，再核对修改或恢复协作。', 'Resume project protection before reviewing changes or continuing the run.')}</Alert>}
-    {!terminal && protectedProject && !ready && agentBlocked && <Alert>{t('本次协作包含禁止启动的代理。可以查看记录，无法继续执行。', 'A participant is disabled. You can inspect this run, but it cannot resume.')}</Alert>}
+    {!offline && !terminal && protectedProject && !ready && agentBlocked && <Alert>{t('本次协作包含禁止启动的代理。可以查看记录，无法继续执行。', 'A participant is disabled. You can inspect this run, but it cannot resume.')}</Alert>}
     <div className="task-list">
       {run.tasks.map(task => <div key={task.id}>
         <TaskItem task={task} busy={op.busy} editable={editable} canReassign={choices(task).length > 0} request={request} docs={run.plan?.scope === 'docs'} />
@@ -628,7 +643,7 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
         : run.review.verdict === 'changes_requested' ? t('审查要求修改', 'Changes requested') : t('审查待核实', 'Review unverified')}</strong>
       {' · '}{run.review.tests === 'passed' ? t('已观察到测试通过', 'Passing test evidence observed')
         : run.review.tests === 'failed' ? t('测试失败', 'Tests failed') : t('没有观察到测试通过的证据', 'No verified test pass')}
-      {reviewSetupCancelled && <p data-testid="review-setup-cancelled">{t(
+      {!offline && reviewSetupCancelled && <p data-testid="review-setup-cancelled">{t(
         'Windows 报告审查命令的启动准备被取消。工作副本已保留。确认本机允许执行测试后，可只重试审查。',
         'Windows reported that setup for a review command was canceled. Your copies are saved. Once tests can run on this PC, retry just the review.')}</p>}
       {run.review.tests === 'unverified' && <p>{t('需要可识别的测试命令、正常退出和实际通过的用例。代理自述不会作为验证依据。',
@@ -641,7 +656,7 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
         </p>}
         {run.review.reviewed_files.length > 0 && <ul className="paths">{run.review.reviewed_files.map(path => <li key={path}>{path}</li>)}</ul>}
       </details>}
-      {!ready && !terminal && <p>{partial
+      {!offline && !ready && !terminal && <p>{partial
         ? t('部分文件已经合并。只能重新审查原有成果，不能更改分工。', 'Some files have been merged. You can review the same work again. Assignments are locked.')
         : t('可展开上方任务修订成果，再进行审查。', 'Expand the tasks above to revise the work before reviewing it again.')}</p>}
     </Alert>}
@@ -649,9 +664,10 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
     {!inaccessible && !terminal && !otherActive && !(pending && paused) && <div className="actions">
       {reviewAgain && <button className="button primary" data-testid="review-again" disabled={op.busy}
         onClick={() => request({ action:'retry', task:reviewer })}><ScanSearch size={16} />{reviewAction}</button>}
-      {paused ? <button className="button primary" disabled={op.busy || !mayReview} onClick={() => request({action:'resume'})} data-testid="resume-run">
+      {paused && !offline && <button className="button primary" disabled={op.busy || !mayReview} onClick={() => request({action:'resume'})} data-testid="resume-run">
         <Play size={15} />{t('继续协作', 'Resume run')}
-      </button> : <>
+      </button>}
+      {!paused && (!offline || isWorking(run)) && <>
         {!ready && <button className="button compact" disabled={op.busy} onClick={() => request({action:'pause'})} data-testid="pause-run">
           <Pause size={14} />{t('暂停协作', 'Pause run')}
         </button>}
@@ -659,10 +675,10 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
           <Square size={14} />{t('停止协作', 'Stop run')}
         </button>
       </>}
-      {canCompare && run.changes > 0 && <button className={ready ? 'button primary' : 'button'} disabled={op.busy}
+      {canCompare && run.changes > 0 && <button className={canIntegrate ? 'button primary' : 'button'} disabled={op.busy}
         onClick={() => setComparing(true)} data-testid="review-run">
-        {ready ? <GitMerge size={16} /> : <ClipboardList size={16} />}
-        {ready ? t('审查并合并', 'Review & integrate') : t('查看修改', 'View changes')} · {run.changes}
+        {canIntegrate ? <GitMerge size={16} /> : <ClipboardList size={16} />}
+        {offline ? t('查看提案', 'View proposal') : canIntegrate ? t('审查并合并', 'Review & integrate') : t('查看修改', 'View changes')} · {run.changes}
       </button>}
     </div>}
     {!pending && run.recovery && <div data-testid="merge-interruption"><Alert>{run.recovery === 'matched'
@@ -691,14 +707,14 @@ function RunPanel({ run, onUpdated, newRun, page, offset, goTo, selectRun }: {
         {alternatives.map(profile => <option key={profileKey(profile)} value={profileKey(profile)}>{profileName(profile)}</option>)}
       </Select>}
     </Confirm>}
-    {canCompare && comparing && <Changes source={{ type:'proposal', id:run.id, at:run.at, blocked:!ready }}
+    {canCompare && comparing && <Changes source={{ type:'proposal', id:run.id, at:run.at, blocked:!canIntegrate }}
       onClose={() => setComparing(false)} onApplied={() => { setComparing(false); onUpdated(run) }} />}
   </section>
 }
 
 export function Collaboration({ initialRun }: { initialRun?: string }) {
   const project = useProject()
-  const { teamDraft, saveTeamDraft } = useApp()
+  const { state, teamDraft, saveTeamDraft } = useApp()
   const { t, language } = useLanguage()
   const [history, setHistory] = useState<{ page: RunPage; offset: number }>()
   const [selected, setSelected] = useState(initialRun ?? '')
@@ -771,7 +787,7 @@ export function Collaboration({ initialRun }: { initialRun?: string }) {
   const run = runs?.find(item => item.id === selected) ?? runs?.find(isWorking) ?? runs?.[0]
   if (error) return <Alert tone="bad">{error}{' '}<button className="inline-link" onClick={() => void load()}><RefreshCw size={13} /> {t('重试', 'Retry')}</button></Alert>
   if (!history) return <div className="row hint"><Spinner />{t('正在读取协作记录…', 'Loading team history…')}</div>
-  if (!run || (composing && !working)) return <Composer key={project.id} onStart={next => updated(next, true)} cancel={run ? () => toggleComposer(false) : undefined} />
+  if (!run || (!state.offline_preview && composing && !working)) return <Composer key={project.id} onStart={next => updated(next, true)} cancel={run ? () => toggleComposer(false) : undefined} />
   return <RunPanel key={run.id} run={run} page={history.page} offset={history.offset} goTo={load}
     selectRun={setSelected} onUpdated={updated} newRun={() => toggleComposer(true)} />
 }

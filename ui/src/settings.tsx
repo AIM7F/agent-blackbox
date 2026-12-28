@@ -148,8 +148,8 @@ function Agents() {
       </div>
     </div>
     <p className="hint">{state.offline_preview
-      ? t('本平台预览版支持本地保护、恢复和摘要交接。暂不启动编程代理。',
-        'This preview protects files, restores versions and exports handoffs locally. Agent launches are unavailable.')
+      ? t('此预览版可在本机保护文件、恢复版本和导出摘要，无需登录。暂不支持启动代理。',
+        'Protect files, restore versions and export summaries locally without signing in. This preview cannot launch agents.')
       : focus === 'agents'
       ? t('打开开关后返回协作，选中要加入的代理。打开开关不会启动任务。', 'Enable an agent, then return to your team to select it. These switches do not start a run.')
       : t('开关控制本软件能否启动该代理。关闭后仍可保护文件、查看本地会话和导出摘要。', 'Allow this app to launch each agent. File protection, local session history and exports work even when launches are disabled.')}</p>
@@ -157,26 +157,29 @@ function Agents() {
       <AgentMark id={agent.id} />
       <div className="grow">
         <strong>{agentName(agent.id)}{agent.id === 'antigravity' && t(' · 实验性', ' · Experimental')}</strong>
-        <p className="hint clip" title={agent.path ?? undefined}>
-          {agent.available ? agent.path ?? t('可在本机启动', 'Available locally')
+        {(!state.offline_preview || agent.path) && <p className="hint clip" title={agent.path ?? undefined}>
+          {state.offline_preview ? agent.path
+            : agent.available ? agent.path ?? t('可在本机启动', 'Available locally')
             : t('请从官方渠道安装并登录，然后刷新。', 'Install from the provider, sign in and refresh.')}
-        </p>
-        {agent.id === 'antigravity' && <p className="hint">{agent.available
+        </p>}
+        {agent.id === 'antigravity' && <p className="hint">{state.offline_preview
+          ? t('暂不读取原会话，也不支持独立账号环境。', 'Session logs and separate profiles are unavailable.')
+          : agent.available
           ? t('与 Gemini CLI 分开授权。支持协作与交接，暂不支持原会话或独立账号环境。', 'Authorized separately from Gemini CLI. Supports collaboration and handoff. Native sessions and separate profiles are unavailable.')
           : t('这里需要 Antigravity CLI（agy）。仅安装桌面编辑器或 Gemini CLI 还不够。', 'This requires Antigravity CLI (agy), installed separately from the desktop editor and Gemini CLI.')}</p>}
-        {agent.id === 'antigravity' && agent.available && <p className="hint">
+        {!state.offline_preview && agent.id === 'antigravity' && agent.available && <p className="hint">
           {t('未指定模型时，由 Antigravity CLI 自行选择，可能使用 Gemini 以外的模型。',
             'Without an explicit model, Antigravity CLI chooses one. It may use a model other than Gemini.')}
         </p>}
-        {agent.id === 'antigravity' && state.agy_guard && <p className="hint" data-testid="agy-guard">
+        {!state.offline_preview && agent.id === 'antigravity' && state.agy_guard && <p className="hint" data-testid="agy-guard">
           {t('启动前核对指定代理出口。核对失败时不会启动。此检查仅在启动时进行。',
             'A required proxy check runs before each launch. If verification fails, this agent stays stopped. The check is not continuous.')}
         </p>}
       </div>
-      <Badge tone={agent.available && !state.blocked_agents.includes(agent.id) ? 'good' : 'plain'}>
-        {agent.available ? (state.blocked_agents.includes(agent.id) ? t('启动关闭', 'Launch disabled') : t('允许启动', 'Launch allowed')) : t('未检测到', 'Not detected')}
+      <Badge tone={!state.offline_preview && agent.available && !state.blocked_agents.includes(agent.id) ? 'good' : 'plain'}>
+        {agent.available ? (state.offline_preview || state.blocked_agents.includes(agent.id) ? t('启动关闭', 'Launch disabled') : t('允许启动', 'Launch allowed')) : t('未检测到', 'Not detected')}
       </Badge>
-      <Switch id={'launch-' + agent.id} checked={!state.blocked_agents.includes(agent.id) && agent.available} label={t('允许启动 ', 'Allow launching ') + agentName(agent.id)}
+      <Switch id={'launch-' + agent.id} checked={!state.offline_preview && !state.blocked_agents.includes(agent.id) && agent.available} label={t('允许启动 ', 'Allow launching ') + agentName(agent.id)}
         disabled={op.busy || !agent.available || state.offline_preview === true} onChange={allowed => setAllowed(agent.id, allowed)} />
     </div>)}
     <details className="settings-details" open={custom.length > 0}>

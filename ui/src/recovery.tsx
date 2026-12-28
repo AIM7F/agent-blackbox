@@ -143,7 +143,7 @@ function NativeRecovery({ changed }: { changed: () => void }) {
       <div className="code-panel break">{path}</div>
       <p>{t('只选择属于此工程、此账号的记录。程序会将可读取的需求、回复、命令与结果过滤后保存在本机，并继续读取该文件的新内容。', 'Select a log for this project and account. Readable requests, replies, commands and results are filtered and saved locally. New entries from this file will also be read.')}</p>
     </Confirm>}
-    {modal === 'resume' && <Confirm title={t('请求恢复原生会话？', 'Request native resume?')} onClose={close} busy={op.busy}
+    {modal === 'resume' && !state.offline_preview && <Confirm title={t('请求恢复原生会话？', 'Request native resume?')} onClose={close} busy={op.busy}
       confirm={t('打开原生会话', 'Open native session')} onConfirm={act} error={op.error}>
       <p className="break">{provider} · {project.root}</p>
       <p>{t('将启动本机代理。是否能恢复原对话，取决于代理保留的会话和当前登录状态。', 'This opens your local agent. Resuming depends on its retained session and current sign-in.')}</p>
@@ -278,6 +278,7 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
   const [changingRecipient, setChangingRecipient] = useState(false)
   const current = state.profiles.find(p => profileKey(p) === profileKey(picked))
   const target = current ?? picked
+  const targetLabel = state.offline_preview ? t('为此代理准备', 'Prepare for') : undefined
   const canStart = live && !!current && agentAvailable(state, target.id, target.profile) && project.active
   const canHandoff = canStart && !held
   const reviewer = target.id !== 'codex' && agentAvailable(state, 'codex', project.agent === 'codex' ? project.profile : null)
@@ -406,8 +407,8 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
       </div>
       <ArrowRight size={18} />
       <label className="field">
-        {t('交接给', 'Hand off to')}
-        <Select id="handoff-target" label={t('交接目标', 'Recipient')} value={profileKey(target)}
+        {targetLabel ?? t('交接给', 'Hand off to')}
+        <Select id="handoff-target" label={targetLabel ?? t('交接目标', 'Recipient')} value={profileKey(target)}
           onChange={value => {
             const next = state.profiles.find(p => profileKey(p) === value)
             if (next) {
@@ -459,7 +460,10 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
     <div className="card-head">
       <div className="grow">
         <h2>{!live ? t('工程摘要', 'Project summary') : handoff ? t('检查交接材料', 'Review handoff') : t('用工程摘要继续', 'Continue with project context')}</h2>
-        {live && <p>{handoff && canStart && target.id !== 'codex' && !(reviewer && includeReview) ? (target.id === 'antigravity' ? agyReviewNotice : copyOnlyNotice)
+        {live && <p>{handoff && state.offline_preview
+          ? t('核对后复制摘要或保存文本，再交给新会话。此预览版不会启动代理或自动发送内容。',
+            'Check the summary, then copy it or save the text for a new session. This preview does not launch agents or send anything automatically.')
+          : handoff && canStart && target.id !== 'codex' && !(reviewer && includeReview) ? (target.id === 'antigravity' ? agyReviewNotice : copyOnlyNotice)
           : handoff ? t('后续任务在独立副本中进行。合并前可逐项检查改动。', 'Work runs in a separate copy. Review changes before merging.')
           : t('将摘要粘贴到新会话。它能还原工程背景，无法还原丢失的原始对话。', 'Paste this into a new session. It reconstructs project context, not lost conversation history.')}</p>}
       </div>
@@ -494,7 +498,7 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
       {edited && <p className="hint">{t('此编辑仅用于当前副本。离开页面后会丢失，请先复制或保存。', 'Edits apply to this copy only. Copy or save before leaving the page.')}</p>}
     </>}
     {op.error && !sending && <Alert tone="bad">{op.error}</Alert>}
-      {live && handoff && current && !canStart && <Alert tone="plain">{state.blocked_agents.includes(target.id)
+      {live && handoff && current && !canStart && !state.offline_preview && <Alert tone="plain">{state.blocked_agents.includes(target.id)
         ? t('该代理已禁用启动。仍可在本机复制或导出材料。', 'Launching this agent is disabled. You can copy or export the context locally.')
         : agentAvailable(state, target.id, target.profile)
       ? t('当前工程保护未就绪。可先导出材料。', 'Protection is not ready. You can still export the context.')
@@ -512,7 +516,9 @@ function PacketPanel({ handoff, revision, changed }: { handoff: boolean; revisio
       </button>
     </div>
     {packet && <details>
-      <summary data-testid="packet-transfer">{savedOnly ? t('另存为 JSON', 'Save as JSON') : t('在其他工程中复用', 'Transfer between projects')}</summary>
+      <summary data-testid="packet-transfer">{savedOnly ? t('另存为 JSON', 'Save as JSON')
+        : state.offline_preview ? t('导出或导入 JSON', 'Export or import JSON')
+        : t('在其他工程中复用', 'Transfer between projects')}</summary>
       {live && <p className="hint">{t('版本化 JSON 文件保留来源信息。导入前会显示预览。', 'Versioned JSON preserves provenance. Review it before importing.')}</p>}
       <div className="actions">
         <button className="button compact" disabled={!canExportJson} data-testid="packet-save-json"

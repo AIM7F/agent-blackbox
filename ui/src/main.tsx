@@ -98,7 +98,10 @@ function NewProject({ path, onPath, onClose, onProtected }: {
           {profileName(p)}{p.id === 'antigravity' && t(' · 实验性', ' · Experimental')}{!valid(p) ? t(' · 请检查目录', ' · Check folder') : agentAvailable(state, p.id, p.profile) ? '' : state.blocked_agents.includes(p.id) ? t(' · 仅本地', ' · Local only') : t(' · 未检测到', ' · Not detected')}
         </option>)}
       </Select>
-      <span className="hint">{chosen?.id === 'antigravity'
+      <span className="hint">{chosen?.id === 'antigravity' && state.offline_preview
+        ? t('反重力在此预览版中仅用于区分工程记录和准备交接材料。不能启动代理或读取原会话。',
+          'This preview can group records under Antigravity CLI and prepare a handoff. It cannot start the agent or read its sessions.')
+        : chosen?.id === 'antigravity'
         ? t('反重力命令行工具 Antigravity CLI（agy）支持协作与摘要交接，暂不读取或恢复原会话。它与桌面编辑器、Gemini CLI 分开安装。',
           'Antigravity CLI (agy) supports team runs and summary handoffs. It is separate from the desktop editor and Gemini CLI. Blackbox cannot read or resume its past sessions.')
         : t('独立账号可先在设置中添加，再选择对应环境。', 'For a separate account, add its environment in Settings first.')}</span>

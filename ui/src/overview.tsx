@@ -157,7 +157,8 @@ export function Overview({ initialRun, stale }: { initialRun?: string; stale: bo
           <ArchiveRestore size={18} />{t('恢复工作', 'Recover work')}<ArrowRight size={15} />
         </button>
         <button onClick={() => go({page:'recovery', mode:'handoff'})} data-testid="quick-handoff">
-          <ArrowRightLeft size={18} />{t('交接给其他代理', 'Hand off to another agent')}<ArrowRight size={15} />
+          <ArrowRightLeft size={18} />{state.offline_preview ? t('准备交接材料', 'Prepare a handoff')
+            : t('交接给其他代理', 'Hand off to another agent')}<ArrowRight size={15} />
         </button>
       </div>
     </section>
