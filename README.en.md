@@ -1,5 +1,7 @@
 # Agent Blackbox
 
+**On a Mac?** See the [Apple silicon and Intel offline previews](docs/mac-preview.md). Launch on macOS remains unverified. Automated agent collaboration is currently limited to Windows.
+
 [简体中文](README.md) · [Quick start](docs/start.html) · [Install on Windows](docs/install.md) · [User guide](docs/guide.md) · [Antigravity and Codex](docs/antigravity.md#english) · [Moving computers](docs/move.md#english) · [First aid](docs/first-aid.md#windows-first-aid) · [Test summary](docs/verification-0.1.4.html) · [Audit (中文)](docs/audit.zh-Hant.md) · [Goal review (中文)](docs/goal-review.zh-Hant.md) · [Test results](docs/acceptance-results.md)
 
 Agent Blackbox is a Windows x64 desktop app that helps you pick up a coding project after a crash, a lost conversation or a change of agent. It saves local file history, prepares a handoff summary and coordinates coding agents in separate working copies.

@@ -1,5 +1,7 @@
 # Agent Blackbox
 
+**使用 Mac？** [Mac 离线预览与测试范围](docs/mac-preview.md)涵盖 Apple 芯片和 Intel 两种包。尚未在 macOS 启动验证，自动代理协作仅在 Windows 版提供。
+
 [English](README.en.md) · [图解入门](docs/start.html) · [安装与卸载](docs/install.zh-CN.md) · [使用手册](docs/guide.zh-CN.md) · [反重力与 Codex](docs/antigravity.md) · [换电脑](docs/move.md) · [急救卡](docs/first-aid.md) · [验收摘要](docs/verification-0.1.4.html) · [修正记录](docs/audit.zh-Hant.md) · [原始目标核对](docs/goal-review.zh-Hant.md) · [实测记录](docs/acceptance-results.md)
 
 **让工程在会话结束后还能继续。** Agent Blackbox 是一款 Windows 桌面应用。它在本机保存代码版本，帮你找回改坏的文件、整理任务交接材料，还能让多个编程代理在独立副本里协作。

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4 · macOS local cross-build · 2026-12-28
+
+- Build separate Apple silicon and Intel offline previews with an embedded runtime and a bilingual handbook. Native launch, Gatekeeper acceptance and account integrations remain unverified. See [test scope](docs/mac-preview.md).
+- Protect macOS library paths and Unicode exclusions, avoid the Git installer prompt during background discovery and route Command-Q through the guarded quit path. Hide unsupported agent actions in offline previews.
+
 ## 0.1.4 · Windows x64 local preview · 2026-12-27
 
 - Keep the selected project when a refresh fails. Show uncertain status and partial session capture separately from file history. Drop stale tray counts after hiding a window.

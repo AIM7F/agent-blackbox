@@ -7,7 +7,7 @@
 Try a disposable project first. The preview covers local snapshots, history comparisons, selective restore, pre-restore backups and handoff summary export. Review the changes before confirming which files to restore. **Model collaboration cannot be started outside Windows.** The package includes Python. Offline project work requires no model account.
 
 - **Linux** 需可用的图形会话、兼容 Electron 的系统图形库及可正常工作的沙箱。Requires a graphical session, compatible system libraries for Electron and a working sandbox.
-- **macOS** 仅供本机构建预览，未提供开发者签名或公证。Local preview builds have no Developer ID signature or notarization.
+- **macOS** [Apple 芯片与 Intel 本地试用包](mac-preview.md)分别交叉构建，尚未在 Mac 上验证启动。Cross-built previews have no Developer ID signature or notarization. Native builds and tests are described below.
 
 若系统阻止启动，请停止并保留安全设置。If launch is blocked, stop and keep the sandbox, Gatekeeper and other system protections enabled.
 

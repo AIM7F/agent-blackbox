@@ -28,7 +28,7 @@
 
 [安装包清单](acceptance-results/windows-move-package.json) · [两轮安装与重装](acceptance-results/windows-move-paired.json) · [首次使用](acceptance-results/windows-move-window-review.json) · [两个独立沙箱交接](acceptance-results/windows-move-two-guests.json) · [异常退出](acceptance-results/windows-move-restart-review.json) · [实验记录与局限](acceptance-results.md)
 
-**使用限制。** 这是未签名、未经公开发布的候选包。Windows 测试采用独立禁网环境，尚未核实真人首次安装、Windows 整机重启或断电。新版没有使用真实服务商账号进行协作。0.1.0 的[真实 Codex 与反重力 CLI 协作](acceptance-results/windows-audit-mixed.json)和[未能完成整合的中断试验](acceptance-results/windows-audit-mixed-interruption.json)仍分别保留。暂时没有 macOS 交付包。[Linux 预览](native-preview.md)只提供离线工程功能。不同处理器架构及受管理设备需分别验证。
+**使用限制。** 这是未签名、未经公开发布的候选包。Windows 测试采用独立禁网环境，尚未核实真人首次安装、Windows 整机重启或断电。新版没有使用真实服务商账号进行协作。0.1.0 的[真实 Codex 与反重力 CLI 协作](acceptance-results/windows-audit-mixed.json)和[未能完成整合的中断试验](acceptance-results/windows-audit-mixed-interruption.json)仍分别保留。该次 Windows 验收未包括 macOS。后续的 [Mac 试用包](mac-preview.md)和 [Linux 预览](native-preview.md)只提供离线工程功能。不同处理器架构及受管理设备需分别验证。
 
 **恢复时被打断**　先停止其他程序对该工程的写入，再重开。如果看到“文件和备份已保存”，不必再合并。请关闭占用文件的程序后重新保存。看到“上次操作可能只完成了一部分”时请保留现场，从时间线把操作前的备份另存到新目录。不要按临时文件名自行批量删除。查看[中断测试](acceptance-results/windows-move-publications.json)及[失败复现](acceptance-results/windows-move-withdrawn-reproduction.json)。
 
@@ -45,4 +45,4 @@ Choose one Windows x64 package. The installer is the easier option. For the port
 
 [Installation](install.md) · [User guide](guide.md) · [Offline report](verification-0.1.4.html) · [Privacy](privacy.md) · [Distribution review](distribution-review.md)
 
-These local preview packages are unsigned. No public release is authorized. The sandbox tests do not establish ordinary-user setup time, a full Windows reboot, power-loss survival or cross-device account access. Linux is scoped to offline projects. macOS and other target architectures remain unverified.
+These Windows preview packages are unsigned. No public release is authorized. The sandbox tests do not establish ordinary-user setup time, a full Windows reboot, power-loss survival or cross-device account access. Linux and the subsequent [Mac previews](mac-preview.md) are scoped to offline projects. Native macOS launch remains unverified.
