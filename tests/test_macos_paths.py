@@ -57,7 +57,7 @@ class MacPaths(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "linked_folder"):
                 storage._mac_alias(PurePosixPath("/var"))
             system.reset_mock()
-            for value in ("/private/var/x", "/tmp-other/x", "/Users/test/tmp", "/"):
+            for value in ("/private/var/x", "/tmp-other/x", "/Users/<fixture>/tmp", "/"):
                 self.assertEqual(storage._mac_alias(PurePosixPath(value)), PurePosixPath(value))
             system.lstat.assert_not_called()
 
