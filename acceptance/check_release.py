@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -72,6 +73,17 @@ def unsafe_name(name: str) -> bool:
     return any(pattern.search(raw) for pattern in SIGNATURES.values())
 
 
+def reviewed_historical_example(name, code, line, data, *, indexed):
+    """One past, hand-reviewed alias test used a fictional home named 'test'.
+
+    Match its exact unmodified bytes. An indexed copy, another file, an edit
+    or any other rule is still a blocking finding. Keep the match in reports.
+    """
+    return (not indexed and name == "tests/test_macos_paths.py" and code == "home-path"
+            and line == 60 and sha256(data).hexdigest() ==
+            "d1f9a919f965112313e34863b96ee204658021d828dd7257f23d012f694c6a5e")
+
+
 def check_index(history: bool) -> dict:
     if not (ROOT / ".git").exists():
         raise ValueError("run this check from the repository's source checkout")
@@ -106,6 +118,8 @@ def check_index(history: bool) -> dict:
         files[oid] = name
     if count == 0:
         raise ValueError("empty Git index")
+    indexed_objects = frozenset(files)
+    reviewed_examples = []
     if history:
         for row in git("rev-list", "--objects", "--all").splitlines():
             raw_id, _, raw_name = row.partition(b" ")
@@ -158,7 +172,13 @@ def check_index(history: bool) -> dict:
                 for code, pattern in SIGNATURES.items():
                     found = pattern.search(data)
                     if found:
-                        issue(code, name, oid, data.count(b"\n", 0, found.start()) + 1)
+                        line = data.count(b"\n", 0, found.start()) + 1
+                        if header[1] == b"blob" and reviewed_historical_example(
+                                name, code, line, data, indexed=oid in indexed_objects):
+                            reviewed_examples.append({"rule": code, "file": name, "object": oid[:12],
+                                                      "line": line, "reason": "synthetic macOS path fixture"})
+                        else:
+                            issue(code, name, oid, line)
         finally:
             child.stdin.close()
         if child.wait(timeout=10):
@@ -168,6 +188,7 @@ def check_index(history: bool) -> dict:
         "index_entries": count,
         "checked_objects": checked,
         "include_history": history,
+        "reviewed_historical_examples": reviewed_examples,
         "issues": issues,
     }
 
