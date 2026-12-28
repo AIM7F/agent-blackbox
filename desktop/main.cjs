@@ -117,6 +117,7 @@ function launchService() {
 
 function showWindow() {
   if (!main || main.isDestroyed()) return
+  if (process.platform === 'darwin' && app.isHidden()) app.show()
   if (main.isMinimized()) main.restore()
   main.show()
   main.focus()
@@ -169,6 +170,31 @@ function requestUserQuit() {
   }
 }
 
+function installMacMenu() {
+  // A native Quit role calls app.quit() directly, bypassing the last-save
+  // check. Use the same explicit request as the tray. Cmd+W still closes
+  // the current window and respects the user's background preference.
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'Agent Blackbox', submenu: [
+      { role: 'about' }, { type: 'separator' },
+      { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
+      { type: 'separator' },
+      { label: translate('退出 Agent Blackbox', 'Quit Agent Blackbox'), accelerator: 'Command+Q', click: requestUserQuit }
+    ] },
+    { label: translate('文件', 'File'), submenu: [{ role: 'close' }] },
+    { label: translate('编辑', 'Edit'), submenu: [
+      { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+      { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' },
+      { role: 'delete' }, { role: 'selectAll' }
+    ] },
+    { role: 'windowMenu', label: translate('窗口', 'Window'), submenu: [
+      { role: 'minimize' }, { role: 'zoom' }, { type: 'separator' },
+      { label: translate('显示 Agent Blackbox', 'Show Agent Blackbox'), click: showWindow },
+      { role: 'front' }
+    ] }
+  ]))
+}
+
 async function trayOperation(project) {
   try {
     await bridge.request(project.active ? 'pause' : 'resume', { project: project.id })
@@ -191,7 +217,10 @@ function handleState(value) {
     for (const project of value.projects) project.session_native = false
   }
   if (quitting || readyToQuit) return value
-  language = value.language
+  if (language !== value.language) {
+    language = value.language
+    if (process.platform === 'darwin') installMacMenu()
+  }
   trayEnabled = value.tray
   const projects = value.projects.filter(p => !p.archived)
   const signature = JSON.stringify([language, trayEnabled, projects.map(p =>
@@ -377,7 +406,8 @@ async function dispatch(method, params) {
 }
 
 function initialize() {
-  Menu.setApplicationMenu(null)
+  if (process.platform === 'darwin') installMacMenu()
+  else Menu.setApplicationMenu(null)
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
   session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
@@ -404,7 +434,7 @@ function initialize() {
   main.on('unresponsive', () => indicator?.fail())
   main.webContents.on('render-process-gone', () => indicator?.fail())
   main.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  // Native browser menu is hidden. Keep familiar zoom shortcuts available
+  // The app menu omits browser controls. Keep familiar zoom shortcuts available
   // without exposing reload or navigation to a different page.
   main.webContents.on('before-input-event', (event, key) => {
     if (key.type !== 'keyDown' || !(key.control || key.meta) || key.alt) return
