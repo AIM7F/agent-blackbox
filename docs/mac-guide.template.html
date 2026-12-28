@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Agent Blackbox · Mac 使用说明书 / Getting started</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f2;color:#253c34;font:16px/1.8 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+header{background:#192f29;color:white}header div,main{max-width:860px;margin:auto;padding:20px clamp(18px,5vw,48px)}
+header div{display:flex;align-items:center;gap:13px;font-weight:600;font-size:19px}header a{margin-left:auto;color:#d5f6e6;font-size:14px}header img{height:36px;width:36px}
+main{padding-top:26px;padding-bottom:60px;background:white}p{margin:6px 0 14px}h1,h2,h3{color:#133c2f;line-height:1.35}
+h1{font-size:clamp(26px,5vw,36px);margin:8px 0 12px}h2{font-size:22px;margin:0 0 14px}h3{font-size:17px;margin:19px 0 5px}
+a{color:#08684d;text-underline-offset:4px}a:focus-visible,summary:focus-visible{outline:3px solid #d07a40;outline-offset:3px}
+small,figcaption{font-size:14px;color:#52665f}small{font-weight:600}nav{display:flex;gap:8px 18px;flex-wrap:wrap;padding:9px 0 16px;font-size:15px}
+ol,ul{margin:10px 0;padding-left:25px}li{padding-left:4px;margin-bottom:9px}li::marker{font-weight:bold;color:#116749}
+aside{margin:12px 0 20px;background:#ebf5ee;border-left:4px solid #107052;padding:13px 17px;border-radius:2px 9px 9px 2px;font-size:15px}
+.important{background:#fff3e5;border-color:#bc622d}section,article{border-top:1px solid #dbe4dc;padding-top:25px;margin:22px 0 0;scroll-margin:6px}
+code,kbd{font-size:.91em;color:#104933;background:#eef3ef;padding:2px 5px;border-radius:5px}
+figure{margin:16px 0}figure img{max-width:100%;height:auto;border:1px solid #d9e3da;border-radius:9px}figcaption{margin-top:3px}
+details{border-bottom:1px solid #e5ece6;padding:10px 0}summary{cursor:pointer;color:#11583f;font-weight:bold}
+footer{margin-top:24px;font-size:14px} @media print{nav,header a,footer{display:none}main{padding:0}figure,li,aside,details{break-inside:avoid}}
+</style></head>
+<body id="top">
+<header><div><img width="36" height="36" alt="" src="@@icon@@"><span>Agent Blackbox</span><a href="#english" lang="en">English</a></div></header>
+<main>
+<small>Mac 试用版　0.1.4　/　@@cpu@@　/　macOS 13 或更新版本</small>
+<h1>第一次使用，先保存一个工程</h1>
+<p>在本机记录代码和文本的变化，找回改错的文件，给下一位助手准备交接材料。保护文件可以离线使用，无需登录或安装 Python。</p>
+<nav aria-label="目录"><a href="#setup">安装</a><a href="#protect">开始保护</a><a href="#try">练习恢复</a><a href="#handoff">恢复与交接</a><a href="#quit">退出和卸载</a></nav>
+<aside class="important"><b>打开前请留意</b><br>这个预览包在 Windows 上组装，尚未在 Mac 实机验证。应用做了本地临时签名，没有 Apple 开发者身份签名或公证。若系统拦截、报损坏或无法核实开发者，请停止安装，保留安全设置，把提示文字和系统版本反馈给邀请人。</aside>
+<section id="setup"><h2>1　安装到 Mac</h2>
+<ol>
+<li>打开苹果菜单  →「关于本机」。这份适用于<b>@@match@@</b>。系统版本至少为 macOS 13，首次试用建议留出 2 GB 以上可用空间。</li>
+<li>用 Mac 自带的归档实用工具解压原始 ZIP。看到 <b>Agent Blackbox</b> 应用和这份说明书即可。请勿在 Windows 解压后再转发文件夹。</li>
+<li>把应用拖入「应用程序」，从那里双击打开。只选择获准访问的练习文件夹。若已有同名应用或旧记录，请先退出并备份，避免直接覆盖。</li>
+</ol></section>
+<section id="protect"><h2>2　开始保护</h2>
+<p>建议第一次用临时文件夹练习。已有项目请先移出密钥和私人资料。可用 <code>.blackboxignore</code> 设置排除项，单靠 <code>.gitignore</code> 可能仍会收录。</p>
+<ol>
+<li>点「选择工程文件夹」，只选一个工程目录。没有编程助手时也可以仅保护文件。</li>
+<li>确认路径，点「开始保护」。回到总览查看「保护中」和「上次成功保存」。</li>
+<li>在「时间线 → 工程版本」选择最新版本，点「浏览全部文件」检查重要文件。需要立即记录时，先在编辑器存盘，再点「保存版本」。</li>
+</ol>
+<figure><img src="@@timeline@@" width="1181" height="761" alt="示例时间线，左侧选择版本，右侧可以浏览文件、另存副本、比较与恢复。"><figcaption>功能示意图来自同版桌面界面的 Readmeter 示例工程。Mac 窗口外观和实际工程名可能不同。</figcaption></figure>
+<aside>文件记录与会话记录分开保存。大文件、媒体、被排除的内容和还没存盘的编辑可能不在历史里。可从「查看保护范围」核对。重要工程仍需另做备份。</aside></section>
+<section id="try"><h2>3　试着找回菜单，保留新的营业时间</h2>
+<ol>
+<li>在一个空白的 <code>Cafe</code> 文件夹里，用文本编辑器保存两份纯文本。<code>Menu.txt</code> 写 <b>Tea 5</b>，<code>Hours.txt</code> 写 <b>9</b>。用「文本编辑」时先选择「格式 → 制作纯文本」。</li>
+<li>按上节保护 Cafe，核对第一版有两份文件。然后暂时把 Menu.txt 移到 Cafe 外，把 Hours.txt 改为 <b>10</b> 并保存。等到时间线记录这两处变化。</li>
+<li>选择第一版，点「比较与恢复」。清空筛选，取消「选择全部文件」，只勾 Menu.txt。点「恢复」，确认只会新建这一份文件，再点「备份并恢复」。若清单包含其他文件先取消。</li>
+</ol>
+<aside><b>成功的标志</b>　重新打开两份文件，菜单是 Tea 5，营业时间仍是 10。想撤销时，在时间线选择「恢复前备份」，重新比较并确认。</aside>
+<p>担心覆盖现有工作时，可以选择「另存为新工程副本」，在工程和记录库外另选私人文件夹核对。副本会额外占用空间。</p></section>
+<section id="handoff"><h2>4　对话丢了，或想换一个助手</h2>
+<ol>
+<li>在「恢复与交接」补充工程目标、限制和下一步。只在自己授权后关联同一工程和账号的本地会话文件。授权后会持续收录可读取的新内容。</li>
+<li>打开交接材料，核对摘要，删去私密内容，再选「复制摘要」或「保存文本」。保存前核对工程名称和账号。仅保存到本机不会启动模型。</li>
+<li>需要继续时，自行打开你信任的助手，在新会话中粘贴已审阅的文字。导出 JSON 可能含有草稿里已删去的原始信息，请单独核对。导入只新增摘要备注，无法带回工程文件或原生对话。</li>
+</ol>
+<p>本版可用文件时间线、比较、恢复、查看已有提案与手动交接。启动编程代理、恢复代理原生会话、自动多代理协作和合并仍未开放。未安装 Git 时仍可保存工程，Git 状态可能显示未知。</p></section>
+<section id="quit"><h2>5　暂停、退出和卸载</h2>
+<details open><summary>想彻底退出</summary><p>在编辑器里存盘，点「保存版本」并检查时间。点红色关闭按钮可能让程序留在后台。用菜单「Agent Blackbox → 退出 Agent Blackbox」或按 <kbd>⌘ Q</kbd> 完全退出。若提示尚未保存，先返回检查。点击 Dock 图标可重新显示窗口。</p></details>
+<details><summary>空间不足或找不到工程</summary><p>在「设置」查看本机保存位置。请保留完整记录库，腾出空间后回到总览核对最新版本。选错目录时先核对原路径和来源，避免重复添加。应用和原始工程都在同一块磁盘时，仍需异地备份。</p></details>
+<details><summary>不用了，怎样卸载？</summary><p>记下记录目录，完全退出，把工程和记录库分别备份。仅将「应用程序」中的 Agent Blackbox 移到废纸篓。不要顺手删除个人记录或原始工程。</p></details>
+<p>反馈时只需写芯片型号、系统版本、在哪一步卡住以及有没有找回文件。请勿发送账号信息、私人路径、完整日志或工程文件。</p></section>
+<article lang="en" id="english"><h2>Mac guide · @@cpu@@</h2>
+<p>This is a cross-built preview for macOS 13 or later. It has an ad hoc signature only. It has no Developer ID signature or Apple notarization and has not been launched on a Mac. If macOS blocks it, stop and keep security protections enabled.</p>
+<ol><li>Check the chip in About This Mac. Extract the original ZIP on your Mac, drag Agent Blackbox to Applications and open it there.</li>
+<li>Pick a small local project. Remove secrets before saving. Select <b>Start protection</b> and check the last successful save. Pick a version on the timeline and browse its files. Offline file protection does not need a model account.</li>
+<li>Try two plain text files in a practice folder. Save Menu.txt with Tea 5 and Hours.txt with 9. After checking both in the first version, move Menu.txt outside the folder and update Hours.txt to 10. Wait for a new version.</li>
+<li>Compare against the first version. Clear any filters and deselect all. Select only Menu.txt. Review the proposed changes before confirming the backup and restore. Check that Hours.txt is still 10.</li>
+<li>To continue work elsewhere, review a handoff and copy or save the text. Importing a summary does not restore project files or provider history. This preview cannot launch agents, resume native sessions or run automated teams.</li>
+<li>After saving, use Command-Q to quit fully. Before removing the app, separately back up your project and the library shown in Settings.</li></ol></article>
+<footer><a href="#top">返回顶部 / Back to top ↑</a></footer>
+</main></body></html>
