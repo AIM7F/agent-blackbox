@@ -78,6 +78,6 @@ npm run portable
 
 构建结果位于 `release/`。本地候选包尚未签名。升级后请先核对新保存版本和跳过项。[升级说明](docs/release-notes-0.1.4.md) · [Linux 构建](docs/native-preview.md)目前仅作离线工程预览。其他操作系统和处理器组合请按[实际验收记录](docs/acceptance-results.md)判断。
 
-[架构](docs/architecture.zh-CN.md) · [构建与发布审核](docs/build-pipeline.md) · [独立验收](docs/acceptance.md) · [性能数据](docs/performance.md) · [项目调研](docs/research.md) · [版本变更](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
+[持续集成模板（未启用）](docs/workflows/README.md) · [架构](docs/architecture.zh-CN.md) · [构建与发布审核](docs/build-pipeline.md) · [独立验收](docs/acceptance.md) · [性能数据](docs/performance.md) · [项目调研](docs/research.md) · [版本变更](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 
 源代码使用 [Apache License 2.0](LICENSE)。随包组件保留各自的[许可证和声明](docs/dependencies.md)。对外分发前请查看[二进制分发审核](docs/distribution-review.md)和[本版说明](docs/release-notes-0.1.4.md)。

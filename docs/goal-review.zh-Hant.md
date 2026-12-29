@@ -158,7 +158,7 @@
 | --- | --- |
 | 1 Windows 軟體、2 獨立建置原始碼 | [安裝與移除](install.zh-CN.md)涵蓋安裝及便攜版。[獨立重建](acceptance-results/windows-delivery-rebuild.json)的程式檔案樹、桌面執行檔及便攜 ZIP 一致，安裝器雜湊不同。[架構](architecture.zh-CN.md)使用 Electron、React、TypeScript、Python 與 SQLite。macOS、Linux 未驗。 |
 | 3 保護恢復與交接、4 獨立驗收、5 結果限制 | [獨立驗收流程](acceptance.md)、[實測結果](acceptance-results.md)及[隱私限制](privacy.md)均有記錄。測試程式能核對現存證據，不能認證原始紀錄的來源。 |
-| 6 開源倉庫 | 已有[中文](../README.md)和[英文](../README.en.md)說明、[調研](research.md)、[協議](protocol.zh-CN.md)、[安全政策](../SECURITY.md)、[變更紀錄](../CHANGELOG.md)、[貢獻指南](../CONTRIBUTING.md)、[持續整合](../.github/workflows/ci.yml)與[發布設定](../.github/workflows/release.yml)。工作流程檔案不證明遠端執行成功。 |
+| 6 開源倉庫 | 已有[中文](../README.md)和[英文](../README.en.md)說明、[調研](research.md)、[協議](protocol.zh-CN.md)、[安全政策](../SECURITY.md)、[變更紀錄](../CHANGELOG.md)、[貢獻指南](../CONTRIBUTING.md)、[持續整合](workflows/ci.yml.example)與[發布設定](workflows/release.yml.example)。目前以範本提供，尚未在 GitHub 啟用。 |
 | 7 簡明指南 | [圖解入門](start.html)、[操作手冊](guide.zh-CN.md)及[急救卡](first-aid.md)可在本機查閱。 |
 
 **尚未公開發行。** [本版說明](release-notes-0.1.0.md)列明安裝包未簽章。原始碼暫採 [Apache-2.0](../LICENSE)。公開前仍須檢查敏感資料與提交歷史，由擁有者確認名稱、授權及公開範圍。二進位分發另需完成[相依元件清單](dependencies.md)與[授權覆核](distribution-review.md)所列的原始碼提供方式、執行庫和安裝器元件問題。

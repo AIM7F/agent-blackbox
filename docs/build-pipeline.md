@@ -41,15 +41,17 @@ For a portable release review, extract the whole archive to a new writable locat
 
 ### Continuous integration
 
-[Windows verification](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. It checks a complete Git history, verifies agreement among package, lockfile and service versions, runs unit and process-level tests, exercises the UI in Electron, builds Windows x64 and tests the embedded service. These checks use controlled local fixtures. They cannot establish authentication, live multi-agent task completion, actual reboot behavior or macOS/Linux support.
+**[Source publication status](workflows/README.md)** · The definitions are examples. GitHub Actions has not run these jobs for this source publication.
+
+When enabled, [Windows verification](workflows/ci.yml.example) runs on pull requests and pushes to `main`. It checks a complete Git history, verifies agreement among package, lockfile and service versions, runs unit and process-level tests, exercises the UI in Electron, builds Windows x64 and tests the embedded service. These checks use controlled local fixtures. They cannot establish authentication, live multi-agent task completion, actual reboot behavior or macOS/Linux support.
 
 The job requests read access to repository contents. Checkout credentials are discarded, automatic npm caching is disabled and no provider credentials or code-signing secrets are supplied. Do not run CI on a personal machine with active coding-agent accounts. Keep the workflow on disposable GitHub-hosted runners. The pinned official action revisions can be reviewed at [checkout](https://github.com/actions/checkout/tree/3d3c42e5aac5ba805825da76410c181273ba90b1), [setup-python](https://github.com/actions/setup-python/tree/6d4fd22b20465ccc0f7354476588e8df7c9ca0e0), [setup-node](https://github.com/actions/setup-node/tree/8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce) and [upload-artifact](https://github.com/actions/upload-artifact/tree/cf430e030ddbb5b0abf93d22962f4752f3646cd9).
 
 ### Prepare a release candidate
 
 1. Obtain the owner's approval for the repository name, license, public scope and exact source revision before any public push or tag. Inspect the complete proposed Git history and index for private files.
-2. On an approved repository, use an existing version tag such as `v0.1.4`. The manual [release workflow](../.github/workflows/release.yml) requires that tag as both the run ref and the confirmation input. A branch, mismatched version or wrong commit fails validation. From a trusted GitHub CLI session, an equivalent dispatch is `gh workflow run release.yml --ref v0.1.4 -f confirm_tag=v0.1.4`.
-3. Only a **private repository** can upload a seven-day review artifact. The package includes the installer, portable ZIP, tracked-source ZIP, source and embedded-service acceptance reports, `BUILD.json` and `SHA256SUMS`. The public repository checks the build without uploading these binaries.
+2. On an approved repository with the workflows enabled, use an existing version tag such as `v0.1.4`. The manual [release workflow](workflows/release.yml.example) requires that tag as both the run ref and the confirmation input. A branch, mismatched version or wrong commit fails validation. From a trusted GitHub CLI session, an equivalent dispatch is `gh workflow run release.yml --ref v0.1.4 -f confirm_tag=v0.1.4`.
+3. Only a **private repository** can upload a seven-day review artifact. The package includes the installer, portable ZIP, tracked-source ZIP, source and embedded-service acceptance reports, `BUILD.json` and `SHA256SUMS`. If enabled on a public repository, the workflow checks the build without uploading these binaries.
 4. Match the commit in `BUILD.json` against the approved tag. Verify each SHA-256 after extraction and repeat installation, launch, recovery and uninstallation checks in a disposable Windows VM. Review any unverified acceptance items separately.
 
 The workflows have no Git push, release creation, package publication, signing or provider-login step. Artifact hashes identify one build. Changes to runners, external tools and embedded timestamps may change installer bytes across rebuilds. Public distribution is a separate owner-approved action. [GitHub workflow security](https://docs.github.com/en/actions/reference/security/secure-use)
@@ -109,6 +111,6 @@ For a copy of the introduction that works offline without the rest of the checko
 
 提交到 `main` 或创建拉取请求后，Windows 校验流程会扫描完整历史、核对版本、执行源代码与进程测试、检查桌面交互、生成安装程序并测试内置服务。CI 使用受控测试工程。真实账号登录、多代理执行、实际系统重启和其他桌面系统需要单独验收。
 
-首次公开推送或创建公开标签之前，需要项目所有者确认仓库名、许可证、公开范围和准确的源代码版本。准备候选版本时，手动选择已有版本标签，并输入完全一致的标签作为确认。只有私有仓库可以上传并保留七天的审核产物，包括安装程序、免安装 ZIP、源码 ZIP、两份验收报告、构建信息和 SHA-256 校验表。公开仓库仅验证构建，不上传这些二进制文件。
+首次公开推送或创建公开标签之前，需要项目所有者确认仓库名、许可证、公开范围和准确的源代码版本。公开源码随附[尚未启用的工作流模板](workflows/README.md)。启用后准备候选版本时，手动选择已有版本标签，并输入完全一致的标签作为确认。只有私有仓库可以上传并保留七天的审核产物，包括安装程序、免安装 ZIP、源码 ZIP、两份验收报告、构建信息和 SHA-256 校验表。公开仓库仅验证构建，不上传这些二进制文件。
 
 审核时先确认提交标识与目标标签一致，核对各文件摘要，再用独立 Windows 测试账号验证安装、启动、恢复及卸载。工作流只申请仓库内容读取权限，发布需要所有者另行确认。各次编译所用工具、系统镜像和时间戳可能不同，摘要仅用于核验当次构建。

@@ -1,6 +1,6 @@
 # Linux 与 macOS 离线工程预览 / Offline project preview
 
-[实测记录 / Acceptance results](acceptance-results.md) · [CI](../.github/workflows/ci.yml)
+[实测记录 / Acceptance results](acceptance-results.md) · [CI 模板 / CI template](workflows/ci.yml.example)
 
 先用临时工程试用。预览范围包括本地快照、历史比较、选择性恢复、恢复前备份和交接摘要导出。恢复时先查看影响范围，再确认选中的文件。**非 Windows 平台不能启动模型协作。** 包内含 Python，离线工程操作无需模型账号。
 

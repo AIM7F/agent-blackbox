@@ -70,4 +70,4 @@ npm run portable
 
 [Linux builds](docs/native-preview.md) are offline engineering previews. Check the [test results](docs/acceptance-results.md) for platform limits. This builds the Windows installer and standalone ZIP in `release/`. The local candidate is unsigned. Check a fresh save and its exclusions after an upgrade. See the [release notes](docs/release-notes-0.1.4.md#english). See [build and test instructions](docs/build-pipeline.md), [architecture](docs/architecture.md), [collaboration](docs/scheduler.md) and [independent acceptance](docs/acceptance.md).
 
-[Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE) · [Third-party dependencies](docs/dependencies.md) · [Binary distribution review](docs/distribution-review.md)
+[CI templates (inactive)](docs/workflows/README.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE) · [Third-party dependencies](docs/dependencies.md) · [Binary distribution review](docs/distribution-review.md)
