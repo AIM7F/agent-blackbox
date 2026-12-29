@@ -1,6 +1,6 @@
 # 先用练习工程试一遍
 
-[English](#english) · [图解入门](../start.html) · [实测摘要](../verification.html)
+[English](#english) · [图解入门](../start.html) · [实测摘要](../acceptance-results.md)
 
 这里有两份练习。**先将想试的文件夹复制到一个空白的本机位置。** 只选它的副本。不要选整个仓库、软件目录或记录库。两份练习都没有脚本、登录信息或预制答案。
 

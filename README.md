@@ -1,32 +1,40 @@
 # Agent Blackbox
 
-**使用 Mac？** [Mac 离线预览与测试范围](docs/mac-preview.md)涵盖 Apple 芯片和 Intel 两种包。尚未在 macOS 启动验证，自动代理协作仅在 Windows 版提供。
+**Recover one file without losing the rest of your work.** A local desktop tool for project history, coding-agent handoffs and reviewed collaboration.
 
-[English](README.en.md) · [图解入门](docs/start.html) · [安装与卸载](docs/install.zh-CN.md) · [使用手册](docs/guide.zh-CN.md) · [反重力与 Codex](docs/antigravity.md) · [换电脑](docs/move.md) · [急救卡](docs/first-aid.md) · [验收摘要](docs/verification-0.1.4.html) · [修正记录](docs/audit.zh-Hant.md) · [原始目标核对](docs/goal-review.zh-Hant.md) · [实测记录](docs/acceptance-results.md)
+[English guide](README.en.md) · [Project story](docs/project-story.md) · [中文手册](docs/guide.zh-CN.md) · [验证记录](docs/acceptance-results.md) · [Apache 2.0](LICENSE)
 
-**让工程在会话结束后还能继续。** Agent Blackbox 是一款 Windows 桌面应用。它在本机保存代码版本，帮你找回改坏的文件、整理任务交接材料，还能让多个编程代理在独立副本里协作。
+**AI 改坏了一个文件，其他改动还想留着？** 从时间线找到旧版本，选中要找回的文件，核对差异后再恢复。程序会先备份当前状态。换个 AI 接手时，还可以把工程目标、已知问题和测试结果整理成交接摘要。
 
-只想保护文件时，无需登录、联网或购买 API。软件没有项目内容上传服务。你主动启动编程代理时，代理可以使用现有账号额度，并将选定的工程内容发送给相应的服务商。
+![Readmeter 示例工程的 Windows 时间线，可浏览每个版本的文件和变动](docs/images/timeline-zh-CN.png)
 
-**Windows x64 本地预览 0.1.4。** 安装包的 SHA-256 以 `750d1dfd` 开头，便携 ZIP 以 `9179e3ef` 开头。[校验值](docs/acceptance-results/windows-move-package.json) · [新版说明](docs/release-notes-0.1.4.md)
+**当前公开的是 0.1.4 预览版源码。** [从源码构建](#从源码构建) · [复制两份小文件试用](docs/practice/README.md) · [安装与卸载](docs/install.zh-CN.md)。没有发布官方安装包，请勿安装同名 npm 包。
 
-**升级后请先核对一版。** 暂停或归档的工程会保留原来的状态。准备好后继续保护，手动保存，检查关键文件和跳过项。新版本会在保存时按现行规则检查，旧快照、工作副本和已经发出的摘要仍会保留。分享前请检查内容。[历史遗漏示例](docs/acceptance-results/windows-patch-boundaries-incomplete.json) · [0.1.2 复测](docs/acceptance-results/windows-consent-boundaries.json)
+- **离线使用**　保护代码、比较版本、恢复文件和整理摘要都在本机完成，无需登录或购买 API。
+- **可选的 Windows 协作**　让开发和测试在不同目录里工作。由独立进程审查后，用户选择要合并的修改。启动代理可能向服务商发送文件并消耗账号额度。
+- **平台限制**　Windows x64 是主要测试环境。[Mac](docs/mac-preview.md) 和 [Linux](docs/native-preview.md) 仅提供离线预览。两份 Mac 试用包尚未在 macOS 实机验证启动。
 
-[真实的 Codex 和反重力协作](docs/acceptance-results/windows-audit-mixed.json)完成于 0.1.0。另一轮中途替换工作者的试验在审查时受阻，未合并。0.1.4 使用合成输入和本地程序集成测试，尚未重跑真实模型。
+## 如何核实效果
+
+| 实验 | 观察到的结果 |
+| --- | --- |
+| [找回一份误删文件](docs/acceptance-results/windows-move-first-use.json) | 0.1.4 的 Windows 自动化练习中，找回了 `Menu.md`，保留了 `Hours.md` 的新内容，重开后核对了历史和备份。 |
+| [恢复过程中中断记录服务](docs/acceptance-results/windows-move-packaged-crashes.json) | 25 个文件、60 次进程中断。40 次保留恢复前的完整状态，20 次保留恢复后的完整状态。没有做整机断电试验。 |
+| [两个真实编程代理并行工作](docs/acceptance-results/windows-audit-mixed.json) | 0.1.0 的 Codex 与 Antigravity 完成分工、审查和合并。[另一轮中断测试](docs/acceptance-results/windows-audit-mixed-interruption.json)缺少可核验的测试证据，合并被阻止。0.1.4 尚未用真实模型复测。 |
+
+[项目起因与分工](docs/project-story.md#中文) · [协作演练](docs/antigravity.md) · [应急恢复](docs/first-aid.md) · [换电脑](docs/move.md)
 
 ## 第一次使用
 
 工程中有私密文件时，请先移出或用 [`.blackboxignore`](docs/privacy.md) 排除。仅设置 `.gitignore` 仍可能被记录。
 
-1. 安装 Windows x64 版本，或完整解压便携包后打开 `App\Agent Blackbox.exe`。
+1. 在 Windows x64 上运行本地构建的安装程序，或完整解压便携包后打开 `App\Agent Blackbox.exe`。
 2. 点**选择工程文件夹**，选中代码目录，再点**开始保护**。想先试用，可以选择 [Cafe 练习工程](docs/practice/README.md)的副本。这一步不会启动 AI。
 3. 在**工程总览**查看**保护中**和**上次成功保存**时间。打开**时间线 → 工程版本 → 浏览全部文件**，核对关键文件。若显示**未保存文件**，请先在所选目录里保存源码或文本。
 
 只需选一种安装方式。同一份工程历史会压缩并复用相同的文件内容。不同环境的历史、协作工作副本、重试和另存的文件会额外占用空间。记录库没有固定的总容量上限。[查看磁盘占用说明](docs/guide.zh-CN.md)
 
 关闭窗口默认会保留托盘保护。要停止，请在托盘里选择**完全退出**。安装版支持自选登录启动。
-
-![示例工程的真实桌面时间线，按保存时间查看文件变化](docs/images/timeline-zh-CN.png)
 
 ## 工作中断了怎么办
 
@@ -68,7 +76,7 @@ npm run build
 npm run portable
 ```
 
-构建结果位于 `release/`。本地候选包尚未签名。本仓库没有公开发行渠道，请勿从同名 npm 包安装。[Linux 构建](docs/native-preview.md)目前仅作离线工程预览。其他操作系统和处理器组合请按[实际验收记录](docs/acceptance-results.md)判断。
+构建结果位于 `release/`。本地候选包尚未签名。升级后请先核对新保存版本和跳过项。[升级说明](docs/release-notes-0.1.4.md) · [Linux 构建](docs/native-preview.md)目前仅作离线工程预览。其他操作系统和处理器组合请按[实际验收记录](docs/acceptance-results.md)判断。
 
 [架构](docs/architecture.zh-CN.md) · [构建与发布审核](docs/build-pipeline.md) · [独立验收](docs/acceptance.md) · [性能数据](docs/performance.md) · [项目调研](docs/research.md) · [版本变更](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 

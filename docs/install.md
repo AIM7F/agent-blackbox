@@ -9,7 +9,7 @@ This guide covers **Windows x64**. Both editions include Python and work without
 | **Setup** | You want Start menu access and optional launch at sign-in. | In the current Windows user's app data. |
 | **Standalone ZIP** | You want to choose a private local NTFS folder and skip installation. | In `UserData` next to the extracted `App` folder. |
 
-**Pick one edition.** Setup users can skip the portable ZIP. For the portable edition, extract once, then open the same app each time. Each extraction can create a separate program and history. Keep any previously used portable directory intact. See the [release notes](release-notes-0.1.4.md#english-summary).
+**Pick one edition.** Setup users can skip the portable ZIP. For the portable edition, extract once, then open the same app each time. Each extraction can create a separate program and history. Keep any previously used portable directory intact. See the [release notes](release-notes-0.1.4.md#english).
 
 Only use a build from a trusted source. Check any supplied checksum against the release information. If Windows cannot verify the publisher or the file looks unfamiliar, stop and verify its origin. Leave Windows security protections enabled.
 
