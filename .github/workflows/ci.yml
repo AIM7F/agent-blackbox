@@ -90,7 +90,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Documentation self-test failed." }
           python -B acceptance/check_docs.py
           if ($LASTEXITCODE -ne 0) { throw "Documentation verification failed." }
-          python -B -m unittest acceptance.test_interrupt_fixture acceptance.test_client_timeout acceptance.test_source_archive acceptance.test_guest_inventory acceptance.test_relaunch acceptance.test_first_use acceptance.test_rebuild
+          python -B -m unittest acceptance.test_interrupt_fixture acceptance.test_client_timeout acceptance.test_source_archive acceptance.test_guest_inventory acceptance.test_relaunch acceptance.test_first_use acceptance.test_rebuild acceptance.test_mac_bundle
           if ($LASTEXITCODE -ne 0) { throw "Archive and guest verifier tests failed." }
           python -B -m unittest acceptance.test_delivery_checks acceptance.test_multi_receipt acceptance.test_recovered_mixed acceptance.test_upgrade_library acceptance.test_privacy_roundtrip acceptance.test_verify_patch
           if ($LASTEXITCODE -ne 0) { throw "Delivery evidence tests failed." }
@@ -124,7 +124,10 @@ jobs:
                       yield item
 
           suite = unittest.defaultTestLoader.discover("tests", top_level_dir=".")
-          expected = WINDOWS_CASES | {"test_publish_portability": 10}
+          # Keep the archived guest receipt's inventory intact. Additional
+          # cross-platform tests exercise macOS policy with isolated fixtures.
+          expected = WINDOWS_CASES | {"test_publish_portability": 10,
+                                     "test_macos_git": 6, "test_macos_paths": 8}
           selected = list(cases(suite))
           counts = Counter(type(case).__module__.removeprefix("tests.") for case in selected)
           posix = {case.id() for case in selected if type(case).__module__ == "tests.test_publish_portability"}
@@ -133,7 +136,7 @@ jobs:
                   or not result.wasSuccessful() or result.expectedFailures
                   or len(result.skipped) != len(posix) or {case.id() for case, _ in result.skipped} != posix):
               raise SystemExit("Windows test inventory, results or POSIX exclusions disagree.")
-          print(f"{sum(WINDOWS_CASES.values())} Windows tests passed. {len(posix)} POSIX tests run separately.")
+          print(f"{sum(expected.values()) - len(posix)} Windows tests passed. {len(posix)} POSIX tests run separately.")
           '@ | python -B -
           if ($LASTEXITCODE -ne 0) { throw "Windows source tests failed." }
 
@@ -191,7 +194,7 @@ jobs:
 
       - name: Verify desktop IPC, display placement, practice, shutdown and UI inventory
         run: |
-          node --test acceptance/bridge.test.cjs acceptance/display.test.cjs acceptance/practice.test.cjs acceptance/quit.test.cjs acceptance/ui_inventory.test.cjs
+          node --test acceptance/bridge.test.cjs acceptance/display.test.cjs acceptance/mac-menu.test.cjs acceptance/practice.test.cjs acceptance/quit.test.cjs acceptance/ui_inventory.test.cjs
           if ($LASTEXITCODE -ne 0) { throw "Desktop or UI inventory tests failed." }
           $sites = node acceptance/ui_inventory.cjs --json
           if ($LASTEXITCODE -ne 0) { throw "Cannot inventory the renderer sources." }
@@ -385,7 +388,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "The review delivery did not pass verification." }
 
       - name: Store this candidate in the workflow run for seven days
-        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
+        # Public repositories publish source only. Do not expose installers
+        # as downloadable Actions artifacts while binary review is pending.
+        if: github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Agent-Blackbox-${{ inputs.review_tag }}-windows-x64-review
@@ -460,6 +465,10 @@ jobs:
           console.log(process.platform, process.arch, process.version, 'npm', npm)
           JS
           npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Exercise Mac path and Git discovery policy on the native runner
+        if: matrix.target == 'darwin'
+        run: python -B -m unittest tests.test_macos_git tests.test_macos_paths
 
       - name: Exercise all ten Linux file publication cases and isolated worker lifetimes
         if: matrix.target == 'linux'

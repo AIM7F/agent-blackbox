@@ -186,7 +186,11 @@ class GuestInventory(unittest.TestCase):
         self.assertEqual(previous.UNIT_HELPER, verify_guest.ARCHIVE_HELPER)
         self.assertNotEqual(previous.UNIT_HELPER, verify_guest.WINDOWS_HELPER)
         tests = {(p.relative_to(root)).as_posix() for p in (root / "tests").glob("test_*.py")}
-        self.assertEqual(tests, stage.POSIX_ONLY | {f"tests/test_{n}.py" for n in stage.MODULES})
+        # Exercise newer platform fixtures in source CI while verifying the
+        # archived 0.1.4 guest against the original 26-module receipt.
+        extra_source = {"test_macos_git": 6, "test_macos_paths": 8}
+        self.assertEqual(tests, stage.POSIX_ONLY | {f"tests/test_{n}.py" for n in stage.MODULES}
+                         | {f"tests/{name}.py" for name in extra_source})
         for folder, pattern, expected in (("desktop", "*.cjs", stage.WINDOWS_FIXTURES),
                                           ("blackbox", "**/*.py", stage.BACKEND)):
             names = {p.relative_to(root).as_posix() for p in (root / folder).glob(pattern)}
@@ -197,6 +201,8 @@ class GuestInventory(unittest.TestCase):
             counts[Path(file).stem] = sum(isinstance(n, ast.FunctionDef) and n.name.startswith("test_")
                                           for n in ast.walk(tree))
         self.assertEqual(counts.pop("test_publish_portability"), 10)
+        for name, expected_count in extra_source.items():
+            self.assertEqual(counts.pop(name), expected_count)
         self.assertEqual(counts, verify_guest.WINDOWS_CASES)
         self.assertEqual((len(counts), sum(counts.values())), (26, 443))
         stage.check_version(lambda name: (root / name).read_bytes())

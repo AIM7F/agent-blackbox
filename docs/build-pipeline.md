@@ -49,7 +49,7 @@ The job requests read access to repository contents. Checkout credentials are di
 
 1. Obtain the owner's approval for the repository name, license, public scope and exact source revision before any public push or tag. Inspect the complete proposed Git history and index for private files.
 2. On an approved repository, use an existing version tag such as `v0.1.4`. The manual [release workflow](../.github/workflows/release.yml) requires that tag as both the run ref and the confirmation input. A branch, mismatched version or wrong commit fails validation. From a trusted GitHub CLI session, an equivalent dispatch is `gh workflow run release.yml --ref v0.1.4 -f confirm_tag=v0.1.4`.
-3. A successful dispatch stores a seven-day review artifact inside the workflow run, subject to repository access controls. It contains the installer, portable ZIP, tracked-source ZIP, source and embedded-service acceptance reports, `BUILD.json` and `SHA256SUMS`. Review artifacts on public repositories can be accessible to other users. Keep review builds in a private repository until disclosure has been approved.
+3. Only a **private repository** can upload a seven-day review artifact. The package includes the installer, portable ZIP, tracked-source ZIP, source and embedded-service acceptance reports, `BUILD.json` and `SHA256SUMS`. The public repository checks the build without uploading these binaries.
 4. Match the commit in `BUILD.json` against the approved tag. Verify each SHA-256 after extraction and repeat installation, launch, recovery and uninstallation checks in a disposable Windows VM. Review any unverified acceptance items separately.
 
 The workflows have no Git push, release creation, package publication, signing or provider-login step. Artifact hashes identify one build. Changes to runners, external tools and embedded timestamps may change installer bytes across rebuilds. Public distribution is a separate owner-approved action. [GitHub workflow security](https://docs.github.com/en/actions/reference/security/secure-use)
@@ -109,6 +109,6 @@ For a copy of the introduction that works offline without the rest of the checko
 
 提交到 `main` 或创建拉取请求后，Windows 校验流程会扫描完整历史、核对版本、执行源代码与进程测试、检查桌面交互、生成安装程序并测试内置服务。CI 使用受控测试工程。真实账号登录、多代理执行、实际系统重启和其他桌面系统需要单独验收。
 
-首次公开推送或创建公开标签之前，需要项目所有者确认仓库名、许可证、公开范围和准确的源代码版本。准备候选版本时，手动选择已有版本标签，并输入完全一致的标签作为确认。验证通过后，工作流保留七天的审核产物，包括安装程序、免安装 ZIP、源码 ZIP、两份验收报告、构建信息和 SHA-256 校验表。公开仓库的审核产物可能被其他用户下载。批准公开前请保留在私有仓库中。
+首次公开推送或创建公开标签之前，需要项目所有者确认仓库名、许可证、公开范围和准确的源代码版本。准备候选版本时，手动选择已有版本标签，并输入完全一致的标签作为确认。只有私有仓库可以上传并保留七天的审核产物，包括安装程序、免安装 ZIP、源码 ZIP、两份验收报告、构建信息和 SHA-256 校验表。公开仓库仅验证构建，不上传这些二进制文件。
 
 审核时先确认提交标识与目标标签一致，核对各文件摘要，再用独立 Windows 测试账号验证安装、启动、恢复及卸载。工作流只申请仓库内容读取权限，发布需要所有者另行确认。各次编译所用工具、系统镜像和时间戳可能不同，摘要仅用于核验当次构建。
